@@ -10,7 +10,7 @@ use async_trait::async_trait;
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
-use tracing::warn;
+use tracing::{info, warn};
 use uuid::Uuid;
 
 use crate::audio::logs::{AudioOutputDevice, PlaybackLogBuffer, PlaybackLogEntry};
@@ -49,7 +49,12 @@ const BACKEND_LOAD_TIMEOUT: Duration = Duration::from_millis(200);
 const PLAYBACK_403_MAX_RETRIES: usize = 1;
 const PLAYBACK_403_RETRY_BACKOFFS_MS: [u64; 1] = [250];
 /// Hard cap on stream resolution so a hung resolver can never leave status stuck on `Loading`.
-const RESOLVE_STREAM_TIMEOUT: Duration = Duration::from_secs(12);
+/// Must exceed the ytmusic plugin's overall resolve deadline (45s) so the plugin reports first.
+#[cfg(not(test))]
+const RESOLVE_STREAM_TIMEOUT: Duration = Duration::from_secs(50);
+#[cfg(test)]
+const RESOLVE_STREAM_TIMEOUT: Duration = Duration::from_millis(300);
+const RESOLVE_SUPERSEDE_POLL: Duration = Duration::from_millis(100);
 const MAX_AUTO_SKIP_CONSECUTIVE_FAILURES: usize = 3;
 
 /// Live playback state snapshot returned by [`AudioBackend::get_snapshot`].
@@ -1828,11 +1833,12 @@ impl PlaybackController {
             }
             return Err(AppError::Audio(msg));
         } else {
-            match self.resolve_stream_bounded(&track, effective_quality).await {
-                Ok(stream) => stream,
+            match self.resolve_for_play(&track, effective_quality, my_gen).await {
+                Ok(Some(stream)) => stream,
+                Ok(None) => return self.get_state(),
                 Err(err) => {
                     if self.play_generation.load(Ordering::SeqCst) == my_gen {
-                        self.record_error(err.to_string());
+                        self.fail_play_and_reset(my_gen, err.to_string()).await;
                         self.logs.push(
                             "error",
                             "playback",
@@ -1897,11 +1903,12 @@ impl PlaybackController {
                     if self.play_generation.load(Ordering::SeqCst) != my_gen {
                         return self.get_state();
                     }
-                    stream = match self.resolve_stream_bounded(&track, effective_quality).await {
-                        Ok(fresh) => fresh,
+                    stream = match self.resolve_for_play(&track, effective_quality, my_gen).await {
+                        Ok(Some(fresh)) => fresh,
+                        Ok(None) => return self.get_state(),
                         Err(resolve_err) => {
                             if self.play_generation.load(Ordering::SeqCst) == my_gen {
-                                self.record_error(resolve_err.to_string());
+                                self.fail_play_and_reset(my_gen, resolve_err.to_string()).await;
                                 self.logs.push(
                                     "error",
                                     "playback",
@@ -1920,7 +1927,7 @@ impl PlaybackController {
                 }
                 Err(err) => {
                     if self.play_generation.load(Ordering::SeqCst) == my_gen {
-                        self.record_error(err.to_string());
+                        self.fail_play_and_reset(my_gen, err.to_string()).await;
                         self.logs.push(
                             "error",
                             "playback",
@@ -2109,6 +2116,79 @@ impl PlaybackController {
                         .await;
                 }
             });
+        }
+    }
+
+    /// Resolves the stream for the play request `my_gen`. Retries once on a timeout, and drops
+    /// the pending resolve as soon as a newer play request supersedes it (`Ok(None)`).
+    async fn resolve_for_play(
+        &self,
+        track: &Track,
+        quality: StreamQuality,
+        my_gen: u64,
+    ) -> AppResult<Option<AudioStream>> {
+        let mut attempt = 0usize;
+        loop {
+            let started = Instant::now();
+            let outcome = {
+                let resolve = self.resolve_stream_bounded(track, quality);
+                tokio::pin!(resolve);
+                let mut tick = tokio::time::interval(RESOLVE_SUPERSEDE_POLL);
+                loop {
+                    tokio::select! {
+                        res = &mut resolve => break Some(res),
+                        _ = tick.tick() => {
+                            if self.play_generation.load(Ordering::SeqCst) != my_gen {
+                                break None;
+                            }
+                        }
+                    }
+                }
+            };
+            let elapsed_ms = started.elapsed().as_millis() as u64;
+            match outcome {
+                None => {
+                    info!(track_id = %track.id, attempt, elapsed_ms, "stream resolve cancelled: superseded by newer request");
+                    return Ok(None);
+                }
+                Some(Ok(stream)) => {
+                    info!(track_id = %track.id, attempt, elapsed_ms, resolver = %stream.resolver_plugin_id, "stream resolved");
+                    return Ok(Some(stream));
+                }
+                Some(Err(err)) => {
+                    let timed_out = err.to_string().contains("timed out");
+                    warn!(track_id = %track.id, attempt, elapsed_ms, error = %err, "stream resolve attempt failed");
+                    if timed_out && attempt == 0 && self.play_generation.load(Ordering::SeqCst) == my_gen {
+                        attempt += 1;
+                        self.logs.push(
+                            "warn",
+                            "retry",
+                            format!("Stream resolve timed out for '{}'; retrying once", track.title),
+                        );
+                        continue;
+                    }
+                    return Err(err);
+                }
+            }
+        }
+    }
+
+    /// After a failed/timed-out resolve or load of request `my_gen`: record the error, clear
+    /// loading/position state and stop the audio engine so the next play starts clean.
+    /// No-op when a newer request owns the player.
+    async fn fail_play_and_reset(&self, my_gen: u64, message: String) {
+        if self.play_generation.load(Ordering::SeqCst) != my_gen {
+            return;
+        }
+        self.record_error(message);
+        if let Ok(mut guard) = self.state.write() {
+            guard.position_ms = 0;
+            guard.current_stream = None;
+        }
+        match tokio::time::timeout(Duration::from_secs(3), self.backend.stop()).await {
+            Ok(Ok(())) => {}
+            Ok(Err(err)) => warn!(error = %err, "backend stop after failed play failed"),
+            Err(_) => warn!("backend stop after failed play timed out"),
         }
     }
 
@@ -2994,6 +3074,98 @@ mod tests {
         assert_eq!(resolver.calls.load(Ordering::SeqCst), 2);
         assert_eq!(resolver.rejections.load(Ordering::SeqCst), 1);
         assert_eq!(backend.loads.load(Ordering::SeqCst), 2);
+    }
+
+    struct ScriptedResolver {
+        manifest: PluginManifest,
+        calls: std::sync::atomic::AtomicUsize,
+    }
+    impl Plugin for ScriptedResolver {
+        fn manifest(&self) -> &PluginManifest {
+            &self.manifest
+        }
+        fn as_stream_resolver(&self) -> Option<&dyn StreamResolverPlugin> {
+            Some(self)
+        }
+    }
+    #[async_trait]
+    impl StreamResolverPlugin for ScriptedResolver {
+        async fn resolve_stream(
+            &self,
+            track: &Track,
+            _quality: StreamQuality,
+        ) -> PluginResult<AudioStream> {
+            self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if track.id.starts_with("hang") {
+                std::future::pending::<()>().await;
+            }
+            Ok(AudioStream {
+                url: format!("https://stream.invalid/{}.m4a", track.id),
+                mime_type: "audio/mp4".into(),
+                bitrate: 128,
+                expires_at: None,
+                headers: None,
+                resolver_plugin_id: self.manifest.id.clone(),
+                resolved_track_id: Some(track.id.clone()),
+            })
+        }
+    }
+
+    fn scripted_controller() -> (PlaybackController, Arc<ScriptedResolver>) {
+        let db = Arc::new(Database::open_in_memory().unwrap());
+        let host = Arc::new(PluginHost::new(Arc::clone(&db)));
+        let resolver = Arc::new(ScriptedResolver {
+            manifest: dummy_manifest(),
+            calls: std::sync::atomic::AtomicUsize::new(0),
+        });
+        host.register(resolver.clone()).unwrap();
+        let ctrl = PlaybackController::new(host, Arc::new(SimulatedAudioBackend::default()), db);
+        (ctrl, resolver)
+    }
+
+    #[tokio::test]
+    async fn timed_out_resolve_retries_once_resets_state_and_next_track_plays() {
+        let (ctrl, resolver) = scripted_controller();
+        let bad = sample_track("hang-1", 100_000);
+        let started = Instant::now();
+        let err = ctrl.play_track(bad.clone(), Some(vec![bad]), None).await.unwrap_err();
+        assert!(err.to_string().contains("timed out"));
+        // Initial attempt + exactly one automatic retry (the retry may coalesce into the
+        // still-running in-flight resolve, so assert on elapsed time, not resolver calls).
+        assert!(started.elapsed() >= RESOLVE_STREAM_TIMEOUT * 2);
+        assert!(started.elapsed() < RESOLVE_STREAM_TIMEOUT * 3);
+        assert!(resolver.calls.load(std::sync::atomic::Ordering::SeqCst) >= 1);
+        let st = ctrl.get_state().unwrap();
+        assert_eq!(st.status, PlaybackStatus::Error);
+        assert_eq!(st.position_ms, 0);
+        assert!(st.current_stream.is_none());
+
+        // A following (local/other) track must start normally.
+        let good = sample_track("local-1", 100_000);
+        let st = ctrl.play_track(good.clone(), Some(vec![good]), None).await.unwrap();
+        assert_eq!(st.status, PlaybackStatus::Playing);
+        assert_eq!(st.current_track.unwrap().id, "local-1");
+        assert!(st.error.is_none());
+    }
+
+    #[tokio::test]
+    async fn stale_resolve_cannot_override_newer_request() {
+        let (ctrl, _resolver) = scripted_controller();
+        let slow = sample_track("hang-2", 100_000);
+        let fast = sample_track("fast-2", 100_000);
+        let q = vec![slow.clone(), fast.clone()];
+        let first = ctrl.play_track(slow, Some(q.clone()), None);
+        let second = async {
+            tokio::time::sleep(Duration::from_millis(80)).await;
+            ctrl.play_track(fast, Some(q), None).await
+        };
+        let (r1, r2) = tokio::join!(first, second);
+        assert!(r1.is_ok(), "superseded request must not error: {r1:?}");
+        r2.unwrap();
+        let st = ctrl.get_state().unwrap();
+        assert_eq!(st.status, PlaybackStatus::Playing);
+        assert_eq!(st.current_track.unwrap().id, "fast-2");
+        assert!(st.error.is_none());
     }
 
     #[tokio::test]
