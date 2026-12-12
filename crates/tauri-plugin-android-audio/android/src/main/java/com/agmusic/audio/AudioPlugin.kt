@@ -326,6 +326,7 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
             runCatching { controller.stop() }
             controller.clearMediaItems()
             controller.setMediaItem(mediaItem)
+            controller.volume = PlaybackBridgeState.userVolume
             controller.prepare()
             controller.play()
             invoke.resolve()
@@ -377,6 +378,7 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
         }
 
         val clampedVolume = args.volume.coerceIn(0.0f, 1.0f)
+        PlaybackBridgeState.userVolume = clampedVolume
         withController(invoke) { controller ->
             controller.volume = clampedVolume
             invoke.resolve()
