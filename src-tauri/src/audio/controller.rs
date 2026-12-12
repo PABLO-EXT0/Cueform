@@ -30,6 +30,8 @@ const SESSION_SAVE_INTERVAL: Duration = Duration::from_secs(5);
 const BACKEND_SYNC_CACHE_MS: Duration = Duration::from_millis(1_500);
 const SETTING_AUTOPLAY: &str = "autoplay";
 const SETTING_CROSSFADE_SECS: &str = "crossfade_secs";
+/// Device-local output volume (not in the syncable settings keys).
+const SETTING_VOLUME: &str = "volume";
 const SETTING_SKIP_SILENCE: &str = "skip_silence";
 const SETTING_SPONSORBLOCK_ENABLED: &str = "sponsorblock_enabled";
 const SETTING_AUTO_SKIP_ON_ERROR: &str = "auto_skip_on_error";
@@ -379,6 +381,17 @@ fn read_u32_setting(db: &Database, key: &str, default: u32) -> u32 {
         .unwrap_or(default)
 }
 
+/// Reads the persisted volume, falling back to full volume when missing or invalid.
+fn read_volume_setting(db: &Database) -> f32 {
+    db.get_setting(SETTING_VOLUME)
+        .ok()
+        .flatten()
+        .and_then(|v| v.trim().parse::<f32>().ok())
+        .filter(|v| v.is_finite())
+        .map(|v| v.clamp(0.0, 1.0))
+        .unwrap_or(1.0)
+}
+
 fn parse_string_list_setting(db: &Database, key: &str) -> Vec<String> {
     let Some(raw) = db.get_setting(key).ok().flatten() else {
         return Vec::new();
@@ -457,6 +470,7 @@ impl PlaybackController {
         db: Arc<Database>,
     ) -> Self {
         let crossfade_secs = read_u32_setting(&db, SETTING_CROSSFADE_SECS, 0).min(12);
+        let volume = read_volume_setting(&db);
         let skip_silence = read_bool_setting(&db, SETTING_SKIP_SILENCE, false);
         let sponsorblock_enabled = read_bool_setting(&db, SETTING_SPONSORBLOCK_ENABLED, false);
         let auto_skip_on_error = read_bool_setting(&db, SETTING_AUTO_SKIP_ON_ERROR, false);
@@ -468,7 +482,10 @@ impl PlaybackController {
             plugin_host,
             backend,
             db,
-            state: RwLock::new(PlaybackState::default()),
+            state: RwLock::new(PlaybackState {
+                volume,
+                ..PlaybackState::default()
+            }),
             sleep_timer: RwLock::new(SleepTimerInner::default()),
             last_session_save: RwLock::new(None),
             last_backend_sync: RwLock::new(None),
@@ -804,6 +821,28 @@ impl PlaybackController {
         self.play_at_index(prev_index, None).await
     }
 
+    /// Stores the volume in the settings table (skipped when unchanged to keep slider drags cheap).
+    fn persist_volume(&self, volume: f32) {
+        let value = format!("{volume:.3}");
+        if self.db.get_setting(SETTING_VOLUME).ok().flatten().as_deref() == Some(value.as_str()) {
+            return;
+        }
+        if let Err(e) = self.db.set_setting(SETTING_VOLUME, &value) {
+            self.logs
+                .push("warn", "playback", &format!("Failed to persist volume: {e}"));
+        }
+    }
+
+    /// Pushes the loaded (persisted) volume to the audio backend; call once at startup.
+    pub async fn apply_persisted_volume(&self) -> AppResult<()> {
+        let volume = self
+            .state
+            .read()
+            .map_err(|_| AppError::Audio("playback state lock poisoned".into()))?
+            .volume;
+        self.backend.set_volume(volume).await
+    }
+
     /// Sets output volume in `[0.0, 1.0]`, pausing active playback when `pause_on_mute` is enabled.
     pub async fn set_volume(&self, volume: f32) -> AppResult<PlaybackState> {
         if !volume.is_finite() {
@@ -811,6 +850,7 @@ impl PlaybackController {
         }
         let clamped = volume.clamp(0.0, 1.0);
         self.backend.set_volume(clamped).await?;
+        self.persist_volume(clamped);
 
         let should_pause = self.is_pause_on_mute() && clamped <= 0.001 && {
             let guard = self
@@ -2513,6 +2553,26 @@ mod tests {
         .unwrap();
         let backend = Arc::new(SimulatedAudioBackend::default());
         (PlaybackController::new(host, backend, Arc::clone(&db)), db)
+    }
+
+    #[tokio::test]
+    async fn volume_is_persisted_and_loaded_by_new_controller() {
+        let (ctrl, db) = setup_controller();
+        assert!((ctrl.get_state().unwrap().volume - 1.0).abs() < 1e-6);
+        ctrl.set_volume(0.35).await.unwrap();
+        assert_eq!(db.get_setting("volume").unwrap().as_deref(), Some("0.350"));
+
+        let host = Arc::new(PluginHost::new(Arc::clone(&db)));
+        let backend = Arc::new(SimulatedAudioBackend::default());
+        let reloaded = PlaybackController::new(host, backend, Arc::clone(&db));
+        assert!((reloaded.get_state().unwrap().volume - 0.35).abs() < 1e-6);
+        reloaded.apply_persisted_volume().await.unwrap();
+
+        db.set_setting("volume", "garbage").unwrap();
+        let host = Arc::new(PluginHost::new(Arc::clone(&db)));
+        let backend = Arc::new(SimulatedAudioBackend::default());
+        let bad = PlaybackController::new(host, backend, db);
+        assert!((bad.get_state().unwrap().volume - 1.0).abs() < 1e-6);
     }
 
     #[tokio::test]

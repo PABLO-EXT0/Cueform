@@ -20,6 +20,7 @@ import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
+import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -74,6 +75,14 @@ object PlaybackBridgeState {
     val autoRetryCount = AtomicInteger(0)
     val normalizationEnabled = AtomicBoolean(false)
     val skipSilenceEnabled = AtomicBoolean(false)
+
+    /**
+     * Last user-requested volume. Kept outside the player so it can be re-applied whenever a new
+     * ExoPlayer is created (service restart) and on every track change, which would otherwise
+     * leave a fresh player at 1.0.
+     */
+    @Volatile
+    var userVolume: Float = 1.0f
     val pauseOnMuteEnabled = AtomicBoolean(false)
     val resumeOnBluetoothEnabled = AtomicBoolean(false)
     val preferredAudioDeviceId = AtomicReference<String?>(null)
@@ -460,6 +469,7 @@ class PlaybackService : MediaSessionService() {
 
         PlaybackBridgeState.activePlayer = player
         player.skipSilenceEnabled = PlaybackBridgeState.skipSilenceEnabled.get()
+        player.volume = PlaybackBridgeState.userVolume
         PlaybackBridgeState.preferredAudioDeviceId.get()?.let { preferredId ->
             PlaybackBridgeState.applyPreferredDevice(applicationContext, preferredId)
         }
@@ -521,6 +531,12 @@ class PlaybackService : MediaSessionService() {
         )
 
         player.addListener(object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (player.volume != PlaybackBridgeState.userVolume) {
+                    player.volume = PlaybackBridgeState.userVolume
+                }
+            }
+
             override fun onPlayerError(error: PlaybackException) {
                 Log.e(TAG, "ExoPlayer error: ${error.errorCodeName} - ${error.message}", error)
                 val retryDelaysMs = longArrayOf(500L, 1_500L, 3_000L)
@@ -547,6 +563,9 @@ class PlaybackService : MediaSessionService() {
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 Log.i(TAG, "Playback state changed: $playbackState, isPlaying=${player.isPlaying}")
+                if (player.volume != PlaybackBridgeState.userVolume) {
+                    player.volume = PlaybackBridgeState.userVolume
+                }
                 if (playbackState == Player.STATE_READY) {
                     PlaybackBridgeState.autoRetryCount.set(0)
                     PlaybackBridgeState.lastError.set(null)

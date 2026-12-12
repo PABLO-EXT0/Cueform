@@ -280,6 +280,7 @@ pub fn run() {
             let playback_hydrate = Arc::clone(&playback);
             let db_hydrate = Arc::clone(&db);
             tauri::async_runtime::spawn(async move {
+                let _ = playback_hydrate.apply_persisted_volume().await;
                 if let Some(secs) = db_hydrate
                     .get_setting("crossfade_secs")
                     .ok()
