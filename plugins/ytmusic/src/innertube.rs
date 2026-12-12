@@ -458,8 +458,8 @@ impl InnerTubeClient {
             .await
         {
             Ok(res) => res,
-            Err(_) => Err(PluginError::Network(format!(
-                "timed out resolving stream for `{video_id}` after {}s",
+            Err(_) => Err(PluginError::DeadlineExceeded(format!(
+                "resolving stream for `{video_id}` after {}s",
                 RESOLVE_DEADLINE.as_secs()
             ))),
         }
@@ -492,7 +492,7 @@ impl InnerTubeClient {
                     return Ok(stream);
                 }
                 Ok(Err(err)) => err,
-                Err(_) => PluginError::Network("InnerTube player clients timed out".into()),
+                Err(_) => PluginError::Timeout("InnerTube player clients".into()),
             };
             if cookie.is_some() {
                 // Authenticated requests can be rejected where anonymous ones succeed: retry once
@@ -507,7 +507,7 @@ impl InnerTubeClient {
                     match tokio::time::timeout(budget, race).await {
                         Ok(Ok(stream)) => return Ok(stream),
                         Ok(Err(anon_err)) => err = anon_err,
-                        Err(_) => err = PluginError::Network("anonymous InnerTube player clients timed out".into()),
+                        Err(_) => err = PluginError::Timeout("anonymous InnerTube player clients".into()),
                     }
                 }
             }
@@ -572,8 +572,8 @@ impl InnerTubeClient {
     pub(crate) async fn resolve_video_stream(&self, video_id: &str) -> PluginResult<VideoStream> {
         match tokio::time::timeout(RESOLVE_DEADLINE, self.resolve_video_inner(video_id)).await {
             Ok(res) => res,
-            Err(_) => Err(PluginError::Network(format!(
-                "timed out resolving video stream for `{video_id}`"
+            Err(_) => Err(PluginError::DeadlineExceeded(format!(
+                "resolving video stream for `{video_id}`"
             ))),
         }
     }
@@ -598,7 +598,7 @@ impl InnerTubeClient {
             match tokio::time::timeout(INNERTUBE_RACE_DEADLINE, race).await {
                 Ok(Ok(stream)) => return Ok(stream),
                 Ok(Err(err)) => err,
-                Err(_) => PluginError::Network("InnerTube video clients timed out".into()),
+                Err(_) => PluginError::Timeout("InnerTube video clients".into()),
             }
         };
         warn!(video_id, error = %err, "InnerTube video player clients failed");

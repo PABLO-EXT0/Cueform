@@ -4,6 +4,7 @@ use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
 use agmusic_plugin_api::{
+    PluginError,
     AudioStream, PlaybackState, PlaybackStatus, RepeatMode, StreamQuality, Track,
 };
 use async_trait::async_trait;
@@ -2156,7 +2157,10 @@ impl PlaybackController {
                     return Ok(Some(stream));
                 }
                 Some(Err(err)) => {
-                    let timed_out = err.to_string().contains("timed out");
+                    // Only short, transient sub-step timeouts are retried. The plugin's own
+                    // overall deadline (and our hard cap) are final, so the worst case stays
+                    // ~RESOLVE_STREAM_TIMEOUT instead of doubling.
+                    let timed_out = matches!(err, AppError::Plugin(PluginError::Timeout(_)));
                     warn!(track_id = %track.id, attempt, elapsed_ms, error = %err, "stream resolve attempt failed");
                     if timed_out && attempt == 0 && self.play_generation.load(Ordering::SeqCst) == my_gen {
                         attempt += 1;
@@ -2180,15 +2184,20 @@ impl PlaybackController {
         if self.play_generation.load(Ordering::SeqCst) != my_gen {
             return;
         }
-        self.record_error(message);
-        if let Ok(mut guard) = self.state.write() {
-            guard.position_ms = 0;
-            guard.current_stream = None;
-        }
         match tokio::time::timeout(Duration::from_secs(3), self.backend.stop()).await {
             Ok(Ok(())) => {}
             Ok(Err(err)) => warn!(error = %err, "backend stop after failed play failed"),
             Err(_) => warn!("backend stop after failed play timed out"),
+        }
+        // The stop was awaited: a newer request may have taken over meanwhile. Re-check before
+        // touching shared state so a stale failure cannot clobber the newer play's state.
+        if self.play_generation.load(Ordering::SeqCst) != my_gen {
+            return;
+        }
+        self.record_error(message);
+        if let Ok(mut guard) = self.state.write() {
+            guard.position_ms = 0;
+            guard.current_stream = None;
         }
     }
 
@@ -2205,10 +2214,10 @@ impl PlaybackController {
         .await
         {
             Ok(res) => res,
-            Err(_) => Err(AppError::Audio(format!(
-                "timed out resolving a stream for '{}'",
+            Err(_) => Err(AppError::Plugin(PluginError::DeadlineExceeded(format!(
+                "resolving a stream for '{}'",
                 track.title
-            ))),
+            )))),
         }
     }
 
@@ -3096,6 +3105,11 @@ mod tests {
             _quality: StreamQuality,
         ) -> PluginResult<AudioStream> {
             self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if track.id.starts_with("flaky")
+                && self.calls.load(std::sync::atomic::Ordering::SeqCst) == 1
+            {
+                return Err(PluginError::Timeout("sub-step".into()));
+            }
             if track.id.starts_with("hang") {
                 std::future::pending::<()>().await;
             }
@@ -3130,11 +3144,10 @@ mod tests {
         let started = Instant::now();
         let err = ctrl.play_track(bad.clone(), Some(vec![bad]), None).await.unwrap_err();
         assert!(err.to_string().contains("timed out"));
-        // Initial attempt + exactly one automatic retry (the retry may coalesce into the
-        // still-running in-flight resolve, so assert on elapsed time, not resolver calls).
-        assert!(started.elapsed() >= RESOLVE_STREAM_TIMEOUT * 2);
-        assert!(started.elapsed() < RESOLVE_STREAM_TIMEOUT * 3);
-        assert!(resolver.calls.load(std::sync::atomic::Ordering::SeqCst) >= 1);
+        // The overall deadline is final: no retry, so the wait is ~1x the cap, not 2x.
+        assert!(started.elapsed() >= RESOLVE_STREAM_TIMEOUT);
+        assert!(started.elapsed() < RESOLVE_STREAM_TIMEOUT * 2);
+        assert_eq!(resolver.calls.load(std::sync::atomic::Ordering::SeqCst), 1);
         let st = ctrl.get_state().unwrap();
         assert_eq!(st.status, PlaybackStatus::Error);
         assert_eq!(st.position_ms, 0);
@@ -3145,6 +3158,27 @@ mod tests {
         let st = ctrl.play_track(good.clone(), Some(vec![good]), None).await.unwrap();
         assert_eq!(st.status, PlaybackStatus::Playing);
         assert_eq!(st.current_track.unwrap().id, "local-1");
+        assert!(st.error.is_none());
+    }
+
+    #[tokio::test]
+    async fn transient_timeout_is_retried_once() {
+        let (ctrl, resolver) = scripted_controller();
+        let t = sample_track("flaky-1", 100_000);
+        let st = ctrl.play_track(t.clone(), Some(vec![t]), None).await.unwrap();
+        assert_eq!(st.status, PlaybackStatus::Playing);
+        assert_eq!(resolver.calls.load(std::sync::atomic::Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn stale_failure_does_not_touch_newer_play() {
+        let (ctrl, _resolver) = scripted_controller();
+        let t = sample_track("local-9", 100_000);
+        ctrl.play_track(t.clone(), Some(vec![t]), None).await.unwrap();
+        let stale_gen = ctrl.play_generation.load(Ordering::SeqCst) - 1;
+        ctrl.fail_play_and_reset(stale_gen, "stale".into()).await;
+        let st = ctrl.get_state().unwrap();
+        assert_eq!(st.status, PlaybackStatus::Playing);
         assert!(st.error.is_none());
     }
 

@@ -26,6 +26,14 @@ pub enum PluginError {
     #[error("network error: {0}")]
     Network(String),
 
+    /// A short, transient timeout (a single sub-step); callers may retry once.
+    #[error("timed out: {0}")]
+    Timeout(String),
+
+    /// The operation's overall deadline elapsed. Final: callers must NOT retry.
+    #[error("timed out (deadline exceeded): {0}")]
+    DeadlineExceeded(String),
+
     #[error("rate limited by upstream service")]
     RateLimited,
 

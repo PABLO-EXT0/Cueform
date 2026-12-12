@@ -22,7 +22,30 @@ const STREAM_CACHE_MARGIN_SECS: i64 = 120;
 const STREAM_CACHE_MAX_TTL_SECS: i64 = 1_800;
 
 type StreamCacheKey = (String, String, StreamQuality);
-type InFlightStreamResult = Result<AudioStream, String>;
+/// Error shared with coalesced waiters; keeps the typed [`PluginError`] so callers can tell
+/// transient timeouts from final deadlines.
+#[derive(Clone, Debug)]
+enum InFlightError {
+    Plugin(PluginError),
+    Other(String),
+}
+
+impl From<AppError> for InFlightError {
+    fn from(err: AppError) -> Self {
+        match err {
+            AppError::Plugin(p) => Self::Plugin(p),
+            other => Self::Other(other.to_string()),
+        }
+    }
+}
+
+impl From<PluginError> for InFlightError {
+    fn from(err: PluginError) -> Self {
+        Self::Plugin(err)
+    }
+}
+
+type InFlightStreamResult = Result<AudioStream, InFlightError>;
 type InFlightStreamReceiver = watch::Receiver<Option<InFlightStreamResult>>;
 
 static NEXT_IN_FLIGHT_ID: AtomicU64 = AtomicU64::new(1);
@@ -671,7 +694,7 @@ impl PluginHost {
             impl Drop for CleanupGuard {
                 fn drop(&mut self) {
                     if self.tx.borrow().is_none() {
-                        let _ = self.tx.send(Some(Err("stream resolution aborted".to_string())));
+                        let _ = self.tx.send(Some(Err(InFlightError::Other("stream resolution aborted".to_string()))));
                     }
                     if let Ok(mut guard) = self.in_flight_streams.write() {
                         if guard.get(&self.key).is_some_and(|e| e.id == self.id) {
@@ -688,7 +711,7 @@ impl PluginHost {
                 tx,
             };
 
-            let outcome: Result<AudioStream, String> = async {
+            let outcome: InFlightStreamResult = async {
                 if track_owned.plugin_id != "local" && extension320::is_prefer_first(&db) {
                     if let Some(ext_stream) = extension320::resolve_from_enabled_servers(
                         &extension_http,
@@ -706,7 +729,7 @@ impl PluginHost {
                     return Err(PluginError::UnsupportedCapability(format!(
                         "{resolver_id}: stream_resolver"
                     ))
-                    .to_string());
+                    .into());
                 };
 
                 let lookup_track = if resolver_id == track_owned.plugin_id {
@@ -719,13 +742,13 @@ impl PluginHost {
                         &resolver_id,
                     )
                     .await
-                    .map_err(|e| e.to_string())?
+                    .map_err(InFlightError::from)?
                 };
 
                 let stream = resolver
                     .resolve_stream(&lookup_track, quality)
                     .await
-                    .map_err(|e| e.to_string())?;
+                    .map_err(InFlightError::from)?;
 
                 if resolver_id != track_owned.plugin_id {
                     if let Some(resolved_id) = stream.resolved_track_id.as_deref() {
@@ -1290,7 +1313,10 @@ fn cache_stream_entry(
 async fn await_in_flight(mut rx: InFlightStreamReceiver) -> AppResult<AudioStream> {
     loop {
         if let Some(res) = rx.borrow().clone() {
-            return res.map_err(|msg| AppError::Plugin(PluginError::Network(msg)));
+            return res.map_err(|err| match err {
+                InFlightError::Plugin(p) => AppError::Plugin(p),
+                InFlightError::Other(msg) => AppError::Plugin(PluginError::Network(msg)),
+            });
         }
         rx.changed().await.map_err(|_| {
             AppError::Plugin(PluginError::Network(
