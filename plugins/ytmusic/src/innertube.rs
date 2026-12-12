@@ -12,7 +12,7 @@ use reqwest::{Client, RequestBuilder};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::sync::RwLock;
-use tracing::{debug, warn};
+use tracing::{debug, info, warn};
 use url::Url;
 
 use crate::clients::{self, PlayerClientProfile};
@@ -37,7 +37,9 @@ const LOW_QUALITY_CAP_BPS: u32 = 96_000;
 const MEDIUM_QUALITY_CAP_BPS: u32 = 160_000;
 /// Overall budget for resolving a stream (InnerTube clients plus yt-dlp fallback).
 const YTDLP_MISSING_MSG: &str = "yt-dlp is not installed or not on PATH";
-pub(crate) const RESOLVE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(10);
+pub(crate) const RESOLVE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(45);
+/// Own budget for the desktop `yt-dlp` fallback (cold runs are slow); independent of the race budget.
+const YTDLP_DEADLINE: std::time::Duration = std::time::Duration::from_secs(25);
 /// Budget for the InnerTube client race alone, leaving time for the yt-dlp fallback.
 const INNERTUBE_RACE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(4);
 const BOT_WALL_COOLDOWN: std::time::Duration = std::time::Duration::from_secs(600);
@@ -456,8 +458,8 @@ impl InnerTubeClient {
             .await
         {
             Ok(res) => res,
-            Err(_) => Err(PluginError::Network(format!(
-                "timed out resolving stream for `{video_id}` after {}s",
+            Err(_) => Err(PluginError::DeadlineExceeded(format!(
+                "resolving stream for `{video_id}` after {}s",
                 RESOLVE_DEADLINE.as_secs()
             ))),
         }
@@ -485,9 +487,12 @@ impl InnerTubeClient {
         } else {
             let race = race_player_clients(&self.http, &profiles, video_id, quality, cookie.as_deref());
             let mut err = match tokio::time::timeout(INNERTUBE_RACE_DEADLINE, race).await {
-                Ok(Ok(stream)) => return Ok(stream),
+                Ok(Ok(stream)) => {
+                    info!(video_id, via = "innertube", race_ms = started.elapsed().as_millis() as u64, "stream resolved");
+                    return Ok(stream);
+                }
                 Ok(Err(err)) => err,
-                Err(_) => PluginError::Network("InnerTube player clients timed out".into()),
+                Err(_) => PluginError::Timeout("InnerTube player clients".into()),
             };
             if cookie.is_some() {
                 // Authenticated requests can be rejected where anonymous ones succeed: retry once
@@ -502,7 +507,7 @@ impl InnerTubeClient {
                     match tokio::time::timeout(budget, race).await {
                         Ok(Ok(stream)) => return Ok(stream),
                         Ok(Err(anon_err)) => err = anon_err,
-                        Err(_) => err = PluginError::Network("anonymous InnerTube player clients timed out".into()),
+                        Err(_) => err = PluginError::Timeout("anonymous InnerTube player clients".into()),
                     }
                 }
             }
@@ -515,9 +520,26 @@ impl InnerTubeClient {
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         {
             debug!(video_id, "attempting yt-dlp fallback");
-            match resolve_via_ytdlp(video_id, cookie.as_deref()).await {
-                Ok(stream) => return Ok(stream),
+            let yt_started = std::time::Instant::now();
+            let yt_res = match tokio::time::timeout(
+                YTDLP_DEADLINE,
+                resolve_via_ytdlp(video_id, cookie.as_deref()),
+            )
+            .await
+            {
+                Ok(res) => res,
+                Err(_) => Err(PluginError::Network(format!(
+                    "yt-dlp timed out after {}s",
+                    YTDLP_DEADLINE.as_secs()
+                ))),
+            };
+            match yt_res {
+                Ok(stream) => {
+                    info!(video_id, via = "yt-dlp", yt_dlp_ms = yt_started.elapsed().as_millis() as u64, total_ms = started.elapsed().as_millis() as u64, "stream resolved");
+                    return Ok(stream);
+                }
                 Err(yt_err) => {
+                    warn!(video_id, yt_dlp_ms = yt_started.elapsed().as_millis() as u64, "yt-dlp attempt failed");
                     warn!(video_id, error = %yt_err, "yt-dlp fallback failed");
                     ytdlp_err = Some(yt_err);
                 }
@@ -537,7 +559,10 @@ impl InnerTubeClient {
                 warn!(video_id, "InnerTube returned bot-wall check; enabling fallback cooldown");
                 self.mark_bot_walled().await;
             }
-            return invoke_stream_fallback(fallback_fn, video_id).await.map_err(with_note);
+            let fb_started = std::time::Instant::now();
+            let res = invoke_stream_fallback(fallback_fn, video_id).await;
+            info!(video_id, via = "host-fallback", ok = res.is_ok(), fallback_ms = fb_started.elapsed().as_millis() as u64, total_ms = started.elapsed().as_millis() as u64, "stream fallback finished");
+            return res.map_err(with_note);
         }
         Err(with_note(err))
     }
@@ -547,8 +572,8 @@ impl InnerTubeClient {
     pub(crate) async fn resolve_video_stream(&self, video_id: &str) -> PluginResult<VideoStream> {
         match tokio::time::timeout(RESOLVE_DEADLINE, self.resolve_video_inner(video_id)).await {
             Ok(res) => res,
-            Err(_) => Err(PluginError::Network(format!(
-                "timed out resolving video stream for `{video_id}`"
+            Err(_) => Err(PluginError::DeadlineExceeded(format!(
+                "resolving video stream for `{video_id}`"
             ))),
         }
     }
@@ -573,7 +598,7 @@ impl InnerTubeClient {
             match tokio::time::timeout(INNERTUBE_RACE_DEADLINE, race).await {
                 Ok(Ok(stream)) => return Ok(stream),
                 Ok(Err(err)) => err,
-                Err(_) => PluginError::Network("InnerTube video clients timed out".into()),
+                Err(_) => PluginError::Timeout("InnerTube video clients".into()),
             }
         };
         warn!(video_id, error = %err, "InnerTube video player clients failed");
@@ -709,7 +734,8 @@ where
     let mut last_err: Option<PluginError> = None;
     while let Some(joined) = set.join_next().await {
         match joined {
-            Ok((_name, Ok(stream))) => {
+            Ok((name, Ok(stream))) => {
+                debug!(video_id, client = name, "InnerTube client won race");
                 set.abort_all();
                 return Ok(stream);
             }
