@@ -114,6 +114,7 @@ pub(crate) struct InnerTubeClient {
     cookie: RwLock<Option<String>>,
     stream_fallback: RwLock<Option<StreamFallbackFn>>,
     bot_wall_until: RwLock<Option<std::time::Instant>>,
+    rejected_codecs: RwLock<HashMap<String, String>>,
     clients: std::sync::Arc<RwLock<ClientsState>>,
     clients_cache_dir: RwLock<Option<std::path::PathBuf>>,
     clients_url: String,
@@ -133,6 +134,7 @@ impl InnerTubeClient {
             cookie: RwLock::new(None),
             stream_fallback: RwLock::new(None),
             bot_wall_until: RwLock::new(None),
+            rejected_codecs: RwLock::new(HashMap::new()),
             clients: std::sync::Arc::new(RwLock::new(ClientsState::default())),
             clients_cache_dir: RwLock::new(None),
             clients_url: clients::REMOTE_CLIENTS_URL.to_string(),
@@ -172,6 +174,29 @@ impl InnerTubeClient {
 
     pub(crate) async fn clear_visitor_data(&self) {
         *self.visitor_data.write().await = None;
+    }
+
+    /// Records that the audio decoder rejected `rejected_mime` for `video_id`, so the next
+    /// stream resolution attempt for `video_id` skips that codec family.
+    pub(crate) async fn record_codec_rejection(&self, video_id: &str, rejected_mime: &str) {
+        let lower = rejected_mime.to_ascii_lowercase();
+        let family = if lower.contains("mp4")
+            || lower.contains("m4a")
+            || lower.contains("aac")
+            || lower.contains("mp4a")
+        {
+            Some("aac")
+        } else if lower.contains("opus") || lower.contains("webm") {
+            Some("opus")
+        } else {
+            None
+        };
+        if let Some(codec) = family {
+            self.rejected_codecs
+                .write()
+                .await
+                .insert(video_id.to_string(), codec.to_string());
+        }
     }
 
     pub(crate) fn with_clients_cache_dir(mut self, dir: std::path::PathBuf) -> Self {
@@ -479,6 +504,7 @@ impl InnerTubeClient {
                         StreamQuality::default(),
                         vd.as_deref(),
                         ck.as_deref(),
+                        None,
                     )
                     .await
                 };
@@ -535,9 +561,10 @@ impl InnerTubeClient {
         video_id: &str,
         quality: StreamQuality,
     ) -> PluginResult<AudioStream> {
+        let excluded_codec = self.rejected_codecs.write().await.remove(video_id);
         let fallback = self.stream_fallback.read().await.clone();
         if let Some(fallback_fn) = fallback.as_ref() {
-            if self.is_bot_walled().await {
+            if excluded_codec.is_none() && self.is_bot_walled().await {
                 debug!(video_id, "InnerTube bot-wall cooldown active; skipping directly to fallback");
                 return invoke_stream_fallback(fallback_fn, video_id).await;
             }
@@ -550,7 +577,14 @@ impl InnerTubeClient {
             debug!(video_id, "no PO-token-free InnerTube clients; going straight to fallback");
             PluginError::NotFound("no InnerTube client available without a PO token".into())
         } else {
-            let race = race_player_clients(&self.http, &profiles, video_id, quality, cookie.as_deref());
+            let race = race_player_clients(
+                &self.http,
+                &profiles,
+                video_id,
+                quality,
+                cookie.as_deref(),
+                excluded_codec.as_deref(),
+            );
             let mut err = match tokio::time::timeout(INNERTUBE_RACE_DEADLINE, race).await {
                 Ok(Ok(stream)) => {
                     info!(video_id, via = "innertube", race_ms = started.elapsed().as_millis() as u64, "stream resolved");
@@ -568,7 +602,14 @@ impl InnerTubeClient {
                     .min(INNERTUBE_RACE_DEADLINE);
                 if budget >= std::time::Duration::from_secs(1) {
                     warn!(video_id, error = %err, "authenticated InnerTube player clients failed; retrying anonymously");
-                    let race = race_player_clients(&self.http, &profiles, video_id, quality, None);
+                    let race = race_player_clients(
+                        &self.http,
+                        &profiles,
+                        video_id,
+                        quality,
+                        None,
+                        excluded_codec.as_deref(),
+                    );
                     match tokio::time::timeout(budget, race).await {
                         Ok(Ok(stream)) => return Ok(stream),
                         Ok(Err(anon_err)) => err = anon_err,
@@ -588,7 +629,7 @@ impl InnerTubeClient {
             let yt_started = std::time::Instant::now();
             let yt_res = match tokio::time::timeout(
                 YTDLP_DEADLINE,
-                resolve_via_ytdlp(video_id, cookie.as_deref()),
+                resolve_via_ytdlp(video_id, cookie.as_deref(), excluded_codec.as_deref()),
             )
             .await
             {
@@ -750,16 +791,29 @@ async fn race_player_clients(
     video_id: &str,
     quality: StreamQuality,
     cookie: Option<&str>,
+    excluded_codec: Option<&str>,
 ) -> PluginResult<AudioStream> {
+    let excluded = excluded_codec.map(str::to_string);
     race_player_clients_with(
         http,
         profiles,
         video_id,
         cookie,
-        move |http_c, vid, profile, ck| async move {
-            let vd = fetch_visitor_data(&http_c, &profile).await;
-            fetch_profile_stream(&http_c, &vid, &profile, quality, vd.as_deref(), ck.as_deref())
+        move |http_c, vid, profile, ck| {
+            let excluded_inner = excluded.clone();
+            async move {
+                let vd = fetch_visitor_data(&http_c, &profile).await;
+                fetch_profile_stream(
+                    &http_c,
+                    &vid,
+                    &profile,
+                    quality,
+                    vd.as_deref(),
+                    ck.as_deref(),
+                    excluded_inner.as_deref(),
+                )
                 .await
+            }
         },
     )
     .await
@@ -896,10 +950,12 @@ async fn fetch_profile_stream(
     quality: StreamQuality,
     visitor_data: Option<&str>,
     cookie: Option<&str>,
+    excluded_codec: Option<&str>,
 ) -> PluginResult<AudioStream> {
     let payload = send_player_request(http, video_id, profile, visitor_data, cookie).await?;
     let formats = extract_adaptive_audio_formats(&payload);
-    let selected = select_best_audio_format(&formats, quality).ok_or_else(|| {
+    let selected =
+        select_best_audio_format_excluding(&formats, quality, excluded_codec).ok_or_else(|| {
         let reason = payload
             .pointer("/playabilityStatus/reason")
             .and_then(Value::as_str)
@@ -1282,30 +1338,94 @@ pub(crate) fn extract_adaptive_audio_formats(payload: &Value) -> Vec<AdaptiveAud
 
 fn codec_preference_rank(mime_type: &str) -> u8 {
     let lower = mime_type.to_ascii_lowercase();
-    if lower.starts_with("audio/mp4") || lower.starts_with("audio/webm") {
-        1
-    } else {
+    if lower.contains("mp4a.40.5")
+        || lower.contains("mp4a.40.29")
+        || lower.contains("mp4a.40.42")
+        || lower.contains("ac-3")
+        || lower.contains("ec-3")
+        || lower.contains("drms")
+    {
         0
+    } else if lower.contains("opus") || lower.starts_with("audio/webm") {
+        3
+    } else if lower.starts_with("audio/mp4") {
+        2
+    } else {
+        1
+    }
+}
+
+fn format_matches_excluded_codec(mime_type: &str, excluded_codec: &str) -> bool {
+    let lower = mime_type.to_ascii_lowercase();
+    match excluded_codec {
+        "aac" => {
+            lower.contains("mp4")
+                || lower.contains("m4a")
+                || lower.contains("aac")
+                || lower.contains("mp4a")
+        }
+        "opus" => lower.contains("opus") || lower.contains("webm"),
+        _ => false,
     }
 }
 
 /// Selects the best audio format for the requested [`StreamQuality`] tier.
+#[cfg(test)]
 pub(crate) fn select_best_audio_format(
     formats: &[AdaptiveAudioFormat],
     quality: StreamQuality,
 ) -> Option<&AdaptiveAudioFormat> {
+    select_best_audio_format_excluding(formats, quality, None)
+}
+
+/// Selects the best audio format for `quality`, optionally excluding a codec family (`"aac"` or `"opus"`)
+/// and preferring codecs supported by the desktop Symphonia decoder.
+pub(crate) fn select_best_audio_format_excluding<'a>(
+    formats: &'a [AdaptiveAudioFormat],
+    quality: StreamQuality,
+    excluded_codec: Option<&str>,
+) -> Option<&'a AdaptiveAudioFormat> {
     if formats.is_empty() {
         return None;
     }
 
+    let after_excluded: Vec<&'a AdaptiveAudioFormat> = match excluded_codec {
+        Some(excluded) => {
+            let filtered: Vec<&'a AdaptiveAudioFormat> = formats
+                .iter()
+                .filter(|f| !format_matches_excluded_codec(&f.mime_type, excluded))
+                .collect();
+            if filtered.is_empty() {
+                formats.iter().collect()
+            } else {
+                filtered
+            }
+        }
+        None => formats.iter().collect(),
+    };
+
+    let candidates: Vec<&'a AdaptiveAudioFormat> = {
+        let supported: Vec<&'a AdaptiveAudioFormat> = after_excluded
+            .iter()
+            .copied()
+            .filter(|f| codec_preference_rank(&f.mime_type) > 0)
+            .collect();
+        if supported.is_empty() {
+            after_excluded
+        } else {
+            supported
+        }
+    };
+
     match quality {
         StreamQuality::Low => {
-            let within_cap = formats
+            let within_cap = candidates
                 .iter()
+                .copied()
                 .filter(|f| f.bitrate_bps > 0 && f.bitrate_bps <= LOW_QUALITY_CAP_BPS)
                 .max_by_key(|f| (f.bitrate_bps, codec_preference_rank(&f.mime_type)));
             within_cap.or_else(|| {
-                formats.iter().min_by_key(|f| {
+                candidates.iter().copied().min_by_key(|f| {
                     let missing_penalty = u8::from(f.bitrate_bps == 0);
                     (
                         missing_penalty,
@@ -1316,12 +1436,13 @@ pub(crate) fn select_best_audio_format(
             })
         }
         StreamQuality::Medium => {
-            let within_cap = formats
+            let within_cap = candidates
                 .iter()
+                .copied()
                 .filter(|f| f.bitrate_bps > 0 && f.bitrate_bps <= MEDIUM_QUALITY_CAP_BPS)
                 .max_by_key(|f| (f.bitrate_bps, codec_preference_rank(&f.mime_type)));
             within_cap.or_else(|| {
-                formats.iter().min_by_key(|f| {
+                candidates.iter().copied().min_by_key(|f| {
                     let missing_penalty = u8::from(f.bitrate_bps == 0);
                     (
                         missing_penalty,
@@ -1331,8 +1452,9 @@ pub(crate) fn select_best_audio_format(
                 })
             })
         }
-        StreamQuality::High => formats
+        StreamQuality::High => candidates
             .iter()
+            .copied()
             .max_by_key(|f| (f.bitrate_bps, codec_preference_rank(&f.mime_type))),
     }
 }
@@ -1529,14 +1651,22 @@ async fn run_ytdlp_json(
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-async fn resolve_via_ytdlp(video_id: &str, cookie: Option<&str>) -> PluginResult<AudioStream> {
+async fn resolve_via_ytdlp(
+    video_id: &str,
+    cookie: Option<&str>,
+    excluded_codec: Option<&str>,
+) -> PluginResult<AudioStream> {
     let watch_url = format!("https://music.youtube.com/watch?v={video_id}");
-    let stdout = run_ytdlp_json(
-        watch_url,
-        "bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]/bestaudio/best",
-        cookie,
-    )
-    .await?;
+    let selector = match excluded_codec {
+        Some("aac") => {
+            "bestaudio[acodec^=opus]/bestaudio[ext=webm]/bestaudio[acodec!=none][acodec!^=mp4a]/bestaudio/best"
+        }
+        Some("opus") => {
+            "bestaudio[acodec=mp4a.40.2]/bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]/bestaudio/best"
+        }
+        _ => "bestaudio[acodec^=opus]/bestaudio[ext=webm]/bestaudio[acodec=mp4a.40.2]/bestaudio[ext=m4a]/bestaudio/best",
+    };
+    let stdout = run_ytdlp_json(watch_url, selector, cookie).await?;
     parse_ytdlp_json(video_id, &stdout)
 }
 

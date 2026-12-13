@@ -543,40 +543,60 @@ impl PluginHost {
         }
     }
 
-    /// Evicts cached stream URLs for `(plugin_id, track_id)` and notifies enabled stream
-    /// resolvers so they can refresh session tokens / `visitorData` before the next attempt.
-    pub async fn notify_stream_rejected(&self, plugin_id: &str, track_id: &str) {
-        self.invalidate_stream(plugin_id, track_id);
-
+    fn collect_stream_resolvers(&self, plugin_id: &str) -> Vec<Arc<dyn Plugin>> {
         let default_id = self
             .default_resolver_id
             .read()
             .ok()
             .and_then(|g| g.clone());
 
-        let resolvers: Vec<Arc<dyn Plugin>> = {
-            let Ok(guard) = self.plugins.read() else {
-                return;
-            };
-            let mut list = Vec::new();
-            if let Some(entry) = guard.get(plugin_id).filter(|e| e.enabled) {
+        let Ok(guard) = self.plugins.read() else {
+            return Vec::new();
+        };
+        let mut list = Vec::new();
+        if let Some(entry) = guard.get(plugin_id).filter(|e| e.enabled) {
+            if entry.plugin.as_stream_resolver().is_some() {
+                list.push(Arc::clone(&entry.plugin));
+            }
+        }
+        if let Some(def_id) = default_id.as_deref().filter(|id| *id != plugin_id) {
+            if let Some(entry) = guard.get(def_id).filter(|e| e.enabled) {
                 if entry.plugin.as_stream_resolver().is_some() {
                     list.push(Arc::clone(&entry.plugin));
                 }
             }
-            if let Some(def_id) = default_id.as_deref().filter(|id| *id != plugin_id) {
-                if let Some(entry) = guard.get(def_id).filter(|e| e.enabled) {
-                    if entry.plugin.as_stream_resolver().is_some() {
-                        list.push(Arc::clone(&entry.plugin));
-                    }
-                }
-            }
-            list
-        };
+        }
+        list
+    }
 
-        for plugin in resolvers {
+    /// Evicts cached stream URLs for `(plugin_id, track_id)` and notifies enabled stream
+    /// resolvers so they can refresh session tokens / `visitorData` before the next attempt.
+    pub async fn notify_stream_rejected(&self, plugin_id: &str, track_id: &str) {
+        self.invalidate_stream(plugin_id, track_id);
+
+        for plugin in self.collect_stream_resolvers(plugin_id) {
             if let Some(resolver) = plugin.as_stream_resolver() {
                 resolver.on_stream_rejected(track_id).await;
+            }
+        }
+    }
+
+    /// Evicts cached stream URLs for `(plugin_id, track_id)` and notifies enabled stream
+    /// resolvers that the decoder rejected `rejected_mime` so the next resolution can pick an
+    /// alternate codec family.
+    pub async fn notify_stream_codec_rejected(
+        &self,
+        plugin_id: &str,
+        track_id: &str,
+        rejected_mime: &str,
+    ) {
+        self.invalidate_stream(plugin_id, track_id);
+
+        for plugin in self.collect_stream_resolvers(plugin_id) {
+            if let Some(resolver) = plugin.as_stream_resolver() {
+                resolver
+                    .on_stream_codec_rejected(track_id, rejected_mime)
+                    .await;
             }
         }
     }

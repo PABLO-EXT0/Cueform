@@ -253,7 +253,7 @@ pub async fn resolve_via_desktop_ytdlp(
     cmd.kill_on_drop(true);
     cmd.args([
         "-f",
-        "bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]/bestaudio/best",
+        "bestaudio[acodec^=opus]/bestaudio[ext=webm]/bestaudio[acodec=mp4a.40.2]/bestaudio[ext=m4a]/bestaudio/best",
         "--no-playlist",
         "--dump-single-json",
         "--no-warnings",

@@ -953,12 +953,12 @@ fn extension_hint_from_stream(stream: &AudioStream, file_ext: Option<&str>) -> O
         Some("mp3".to_string())
     } else if mime.contains("flac") {
         Some("flac".to_string())
-    } else if mime.contains("ogg") || mime.contains("vorbis") {
+    } else if mime.contains("webm") {
+        Some("webm".to_string())
+    } else if mime.contains("ogg") || mime.contains("vorbis") || mime.contains("opus") {
         Some("ogg".to_string())
     } else if mime.contains("wav") {
         Some("wav".to_string())
-    } else if mime.contains("webm") {
-        Some("webm".to_string())
     } else {
         None
     }
