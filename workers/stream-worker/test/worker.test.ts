@@ -93,6 +93,22 @@ describe('Subsonic / Navidrome lossless backend', () => {
                     suffix: 'flac',
                     bitRate: 1024,
                   },
+                  {
+                    id: 'song-320',
+                    title: 'Blinding Lights (320)',
+                    artist: 'The Weeknd',
+                    duration: 200,
+                    suffix: 'mp3',
+                    bitRate: 320,
+                  },
+                  {
+                    id: 'song-low',
+                    title: 'Blinding Lights (Low)',
+                    artist: 'The Weeknd',
+                    duration: 200,
+                    suffix: 'opus',
+                    bitRate: 128,
+                  },
                 ],
               },
             },
@@ -134,12 +150,20 @@ describe('Subsonic / Navidrome lossless backend', () => {
     );
     expect(searchRes.status).toBe(200);
     const searchJson = (await searchRes.json()) as { tracks: Array<{ id: string; lossless?: boolean }> };
+    expect(searchJson.tracks.map((t) => t.id)).toEqual([
+      'subsonic:song-42',
+      'subsonic:song-320',
+    ]);
     expect(searchJson.tracks[0]).toMatchObject({
       id: 'subsonic:song-42',
       title: 'Blinding Lights',
       artist: 'The Weeknd',
       duration: 200,
       lossless: true,
+    });
+    expect(searchJson.tracks[1]).toMatchObject({
+      id: 'subsonic:song-320',
+      lossless: false,
     });
 
     const streamRes = await handleRequest(

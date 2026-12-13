@@ -307,6 +307,7 @@ pub fn run() {
 
             let downloads_backfill = Arc::clone(&downloads);
             tauri::async_runtime::spawn_blocking(move || {
+                downloads_backfill.migrate_legacy_filenames();
                 downloads_backfill.backfill_missing_durations();
             });
 

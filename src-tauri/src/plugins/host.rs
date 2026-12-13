@@ -12,7 +12,6 @@ use tracing::warn;
 
 use crate::core::Database;
 use crate::error::{AppError, AppResult};
-use crate::plugins::extension320;
 use crate::plugins::matcher::TrackMatcher;
 
 const SETTING_DEFAULT_RESOLVER: &str = "default_resolver_id";
@@ -89,7 +88,6 @@ pub struct PluginHost {
     default_resolver_id: RwLock<Option<String>>,
     stream_cache: Arc<RwLock<HashMap<StreamCacheKey, (AudioStream, i64)>>>,
     in_flight_streams: Arc<RwLock<HashMap<StreamCacheKey, InFlightEntry>>>,
-    extension_http: reqwest::Client,
 }
 
 impl PluginHost {
@@ -102,7 +100,6 @@ impl PluginHost {
             default_resolver_id: RwLock::new(saved_default),
             stream_cache: Arc::new(RwLock::new(HashMap::new())),
             in_flight_streams: Arc::new(RwLock::new(HashMap::new())),
-            extension_http: extension320::build_extension_http_client(),
         }
     }
 
@@ -752,10 +749,15 @@ impl PluginHost {
             return await_in_flight(existing_rx).await;
         }
 
+        let priority_resolvers = if track.plugin_id != "local" {
+            self.collect_priority_stream_resolvers(&resolver_id)
+        } else {
+            Vec::new()
+        };
+
         let db = Arc::clone(&self.db);
         let stream_cache = Arc::clone(&self.stream_cache);
         let in_flight_streams = Arc::clone(&self.in_flight_streams);
-        let extension_http = self.extension_http.clone();
         let track_owned = track.clone();
         let key_for_task = cache_key.clone();
 
@@ -787,18 +789,10 @@ impl PluginHost {
             };
 
             let outcome: InFlightStreamResult = async {
-                let try_extension = track_owned.plugin_id != "local"
-                    && extension320::is_prefer_first(&db)
-                    && extension320::has_enabled_servers(&db);
-
-                if try_extension {
+                if !priority_resolvers.is_empty() {
                     let ext_fut = tokio::time::timeout(
                         EXTENSION_RACE_GRACE,
-                        extension320::resolve_from_enabled_servers(
-                            &extension_http,
-                            &db,
-                            &track_owned,
-                        ),
+                        try_priority_resolvers(&priority_resolvers, &track_owned, quality),
                     );
                     let fallback_fut = resolve_via_plugin_inner(
                         &db,
@@ -952,6 +946,28 @@ impl PluginHost {
         });
 
         Ok(matching.into_iter().map(|(_, p)| p).collect())
+    }
+
+    fn collect_priority_stream_resolvers(&self, exclude_id: &str) -> Vec<Arc<dyn Plugin>> {
+        let Ok(guard) = self.plugins.read() else {
+            return Vec::new();
+        };
+        let mut resolvers: Vec<(String, Arc<dyn Plugin>)> = guard
+            .iter()
+            .filter(|(id, entry)| {
+                id.as_str() != exclude_id
+                    && entry.enabled
+                    && entry.plugin.manifest().entry.is_some()
+                    && entry
+                        .plugin
+                        .manifest()
+                        .has_capability(PluginCapability::StreamResolver)
+                    && entry.plugin.as_stream_resolver().is_some()
+            })
+            .map(|(id, entry)| (id.clone(), Arc::clone(&entry.plugin)))
+            .collect();
+        resolvers.sort_by(|(a, _), (b, _)| a.cmp(b));
+        resolvers.into_iter().map(|(_, p)| p).collect()
     }
 
     fn pick_stream_resolver(&self, preferred_plugin_id: &str) -> AppResult<Arc<dyn Plugin>> {
@@ -1360,42 +1376,40 @@ mod tests {
 
     #[tokio::test]
     async fn parallel_extension_race_prefers_extension_when_fast_and_falls_back_when_missing() {
-        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-        use tokio::net::TcpListener;
-
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let port = listener.local_addr().unwrap().port();
-        tokio::spawn(async move {
-            loop {
-                let Ok((mut socket, _)) = listener.accept().await else {
-                    break;
-                };
-                tokio::spawn(async move {
-                    let mut reader = BufReader::new(&mut socket);
-                    let mut line = String::new();
-                    let _ = reader.read_line(&mut line).await;
-                    let target = line.split_whitespace().nth(1).unwrap_or("");
-                    let body = if target.starts_with("/search") && target.contains("Blinding") {
-                        r#"{"tracks":[{"id":"ext-1","title":"Blinding Lights","artist":"The Weeknd","duration":200}]}"#
-                    } else if target.starts_with("/search") {
-                        r#"{"tracks":[]}"#
-                    } else if target.starts_with("/stream/ext-1?quality=lossless") {
-                        r#"{"url":"https://cdn.example/blinding.flac","format":"flac","quality":"lossless","codec":"flac"}"#
-                    } else {
-                        ""
-                    };
-                    let resp = if body.is_empty() {
-                        "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".to_string()
-                    } else {
-                        format!(
-                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
-                            body.len()
-                        )
-                    };
-                    let _ = socket.write_all(resp.as_bytes()).await;
-                });
+        struct JsPriorityResolver {
+            manifest: PluginManifest,
+        }
+        #[async_trait]
+        impl Plugin for JsPriorityResolver {
+            fn manifest(&self) -> &PluginManifest {
+                &self.manifest
             }
-        });
+            fn as_stream_resolver(&self) -> Option<&dyn StreamResolverPlugin> {
+                Some(self)
+            }
+        }
+        #[async_trait]
+        impl StreamResolverPlugin for JsPriorityResolver {
+            async fn resolve_stream(
+                &self,
+                track: &Track,
+                _quality: StreamQuality,
+            ) -> PluginResult<AudioStream> {
+                if track.title.contains("Blinding") {
+                    Ok(AudioStream {
+                        url: "https://cdn.example/blinding.flac".into(),
+                        mime_type: "audio/flac".into(),
+                        bitrate: 1411,
+                        expires_at: None,
+                        headers: None,
+                        resolver_plugin_id: self.manifest.id.clone(),
+                        resolved_track_id: Some("ext-1".into()),
+                    })
+                } else {
+                    Err(PluginError::NotFound("no match".into()))
+                }
+            }
+        }
 
         struct SlowFallbackResolver {
             manifest: PluginManifest,
@@ -1430,12 +1444,16 @@ mod tests {
         }
 
         let db = Arc::new(Database::open_in_memory().unwrap());
-        extension320::add_server(&db, "Local".into(), format!("http://127.0.0.1:{port}")).unwrap();
-        extension320::set_prefer_first(&db, true).unwrap();
-
         let host = Arc::new(PluginHost::new(Arc::clone(&db)));
         host.register(Arc::new(SlowFallbackResolver {
             manifest: make_manifest("ytmusic", vec![PluginCapability::StreamResolver]),
+        }))
+        .unwrap();
+        let mut js_manifest =
+            make_manifest("lossless-worker", vec![PluginCapability::StreamResolver]);
+        js_manifest.entry = Some("main.js".into());
+        host.register(Arc::new(JsPriorityResolver {
+            manifest: js_manifest,
         }))
         .unwrap();
 
@@ -1470,6 +1488,22 @@ mod tests {
         let s2 = host.resolve_stream(&missing_track, StreamQuality::High).await.unwrap();
         assert_eq!(s2.url, "https://fallback.example/yt-2.webm");
     }
+}
+
+async fn try_priority_resolvers(
+    resolvers: &[Arc<dyn Plugin>],
+    track: &Track,
+    quality: StreamQuality,
+) -> Option<AudioStream> {
+    for resolver_plugin in resolvers {
+        let Some(resolver) = resolver_plugin.as_stream_resolver() else {
+            continue;
+        };
+        if let Ok(stream) = resolver.resolve_stream(track, quality).await {
+            return Some(stream);
+        }
+    }
+    None
 }
 
 fn cache_stream_entry(

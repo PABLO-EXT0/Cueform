@@ -438,6 +438,69 @@ impl DownloadManager {
             }
         }
     }
+
+    /// Renames existing legacy `<plugin_id>_<track_id>.<ext>` downloads to `<Artist> - <Title>.<ext>`
+    /// and writes audio tags (Title / Artist / Album) where supported.
+    pub fn migrate_legacy_filenames(&self) {
+        let items = match self.db.list_downloads() {
+            Ok(list) => list,
+            Err(err) => {
+                warn!(error = %err, "failed to list downloads for filename migration");
+                return;
+            }
+        };
+
+        for item in items {
+            if item.status != "completed" || item.file_path.is_empty() {
+                continue;
+            }
+            let path = PathBuf::from(&item.file_path);
+            if !path.is_file() {
+                continue;
+            }
+            let legacy_stem = format!(
+                "{}_{}",
+                sanitize_filename_component(&item.track.plugin_id),
+                sanitize_filename_component(&item.track.id)
+            );
+            if path.file_stem().and_then(|s| s.to_str()) != Some(legacy_stem.as_str()) {
+                continue;
+            }
+            let ext = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| extension_from_mime(&item.mime_type));
+            let parent = path.parent().unwrap_or(&self.downloads_dir);
+            let new_name = build_download_filename(parent, &item.track, ext, Some(&path));
+            let new_path = parent.join(new_name);
+            if new_path != path {
+                if let Err(err) = std::fs::rename(&path, &new_path) {
+                    warn!(
+                        old = %path.display(),
+                        new = %new_path.display(),
+                        error = %err,
+                        "failed to rename legacy download"
+                    );
+                    continue;
+                }
+                if let Err(err) = self.db.update_download_file_path(
+                    &item.track.plugin_id,
+                    &item.track.id,
+                    &new_path.to_string_lossy(),
+                ) {
+                    warn!(
+                        track_id = %item.track.id,
+                        error = %err,
+                        "failed to persist migrated download path"
+                    );
+                    let _ = std::fs::rename(&new_path, &path);
+                    continue;
+                }
+                write_audio_metadata(&new_path, &item.track);
+            }
+        }
+    }
 }
 
 /// Probes a local audio file's duration in milliseconds using `lofty`, falling back to `symphonia` on desktop.
@@ -763,11 +826,18 @@ async fn run_download_task(
             }
 
             let ext = extension_from_mime(&stream.mime_type);
-            let base_name = format!(
-                "{}_{}.{}",
-                sanitize_filename_component(&track.plugin_id),
-                sanitize_filename_component(&track.id),
-                ext
+            let existing_path = ctx
+                .db
+                .get_download(&track.plugin_id, &track.id)
+                .ok()
+                .flatten()
+                .filter(|d| !d.file_path.is_empty())
+                .map(|d| PathBuf::from(d.file_path));
+            let base_name = build_download_filename(
+                &ctx.downloads_dir,
+                &track,
+                ext,
+                existing_path.as_deref(),
             );
             let final_path = ctx.downloads_dir.join(base_name);
             let part_path = part_path_for(&final_path);
@@ -822,6 +892,12 @@ async fn run_download_task(
                         .await
                         .map_err(|err| format!("failed to finalize downloaded file: {err}"))?;
                     cleanup_stale_part_files(&ctx.downloads_dir, &track.plugin_id, &track.id).await;
+                    let meta_path = final_path.clone();
+                    let meta_track = track.clone();
+                    let _ = tokio::task::spawn_blocking(move || {
+                        write_audio_metadata(&meta_path, &meta_track);
+                    })
+                    .await;
                     return Ok(TaskOutcome::Completed {
                         final_path,
                         mime_type: stream.mime_type,
@@ -1368,7 +1444,11 @@ fn parse_content_range_total(header: Option<&reqwest::header::HeaderValue>) -> O
 
 pub(crate) fn extension_from_mime(mime_type: &str) -> &'static str {
     let lower = mime_type.to_ascii_lowercase();
-    if lower.contains("webm") {
+    if lower.contains("flac") {
+        "flac"
+    } else if lower.contains("wav") {
+        "wav"
+    } else if lower.contains("webm") {
         "webm"
     } else if lower.contains("mp4") || lower.contains("m4a") || lower.contains("aac") {
         "m4a"
@@ -1398,6 +1478,119 @@ pub(crate) fn sanitize_filename_component(input: &str) -> String {
         sanitized
     }
 }
+
+pub(crate) fn sanitize_display_filename(input: &str) -> String {
+    let cleaned: String = input
+        .chars()
+        .map(|c| {
+            if c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect();
+    let collapsed = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    let trimmed = collapsed.trim_matches(|c: char| c == '.' || c.is_whitespace());
+    let truncated: String = trimmed.chars().take(120).collect();
+    truncated
+        .trim_end_matches(|c: char| c == '.' || c.is_whitespace())
+        .to_string()
+}
+
+pub(crate) fn build_download_filename(
+    downloads_dir: &Path,
+    track: &Track,
+    ext: &str,
+    owned_path: Option<&Path>,
+) -> String {
+    let title = track.title.trim();
+    let artist = track
+        .artists
+        .first()
+        .map(String::as_str)
+        .map(str::trim)
+        .filter(|a| !a.is_empty());
+
+    let raw_stem = match artist {
+        Some(a) if !title.is_empty() => {
+            let prefix = format!("{} - ", a.to_ascii_lowercase());
+            if title.to_ascii_lowercase().starts_with(&prefix) {
+                title.to_string()
+            } else {
+                format!("{a} - {title}")
+            }
+        }
+        Some(a) => a.to_string(),
+        None => title.to_string(),
+    };
+
+    let stem = {
+        let s = sanitize_display_filename(&raw_stem);
+        if s.is_empty() {
+            format!(
+                "{}_{}",
+                sanitize_filename_component(&track.plugin_id),
+                sanitize_filename_component(&track.id)
+            )
+        } else {
+            s
+        }
+    };
+
+    let primary = format!("{stem}.{ext}");
+    let primary_path = downloads_dir.join(&primary);
+    let owned_matches = owned_path.is_some_and(|p| p == primary_path);
+    if owned_matches || !primary_path.exists() {
+        return primary;
+    }
+
+    let short_id: String = sanitize_filename_component(&track.id)
+        .chars()
+        .take(12)
+        .collect();
+    format!("{stem} [{short_id}].{ext}")
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn write_audio_metadata(path: &Path, track: &Track) {
+    use lofty::config::WriteOptions;
+    use lofty::prelude::{Accessor, AudioFile, TaggedFileExt};
+    use lofty::tag::Tag;
+
+    let Ok(mut tagged_file) = lofty::read_from_path(path) else {
+        return;
+    };
+    let tag_type = tagged_file.primary_tag_type();
+    if tagged_file.primary_tag_mut().is_none() {
+        tagged_file.insert_tag(Tag::new(tag_type));
+    }
+    let Some(tag) = tagged_file.primary_tag_mut() else {
+        return;
+    };
+
+    let title = track.title.trim();
+    if !title.is_empty() {
+        tag.set_title(title.to_string());
+    }
+    let artists: Vec<&str> = track
+        .artists
+        .iter()
+        .map(String::as_str)
+        .map(str::trim)
+        .filter(|a| !a.is_empty())
+        .collect();
+    if !artists.is_empty() {
+        tag.set_artist(artists.join(", "));
+    }
+    if let Some(album) = track.album.as_deref().map(str::trim).filter(|a| !a.is_empty()) {
+        tag.set_album(album.to_string());
+    }
+    let _ = tagged_file.save_to_path(path, WriteOptions::default());
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+fn write_audio_metadata(_path: &Path, _track: &Track) {}
 
 fn part_path_for(final_path: &Path) -> PathBuf {
     let mut os = final_path.as_os_str().to_os_string();
@@ -1588,12 +1781,87 @@ mod tests {
         assert_eq!(extension_from_mime("audio/mpeg"), "mp3");
         assert_eq!(extension_from_mime("audio/ogg"), "ogg");
         assert_eq!(sanitize_filename_component("yt/123?a=b"), "yt_123_a_b");
+        assert_eq!(extension_from_mime("audio/flac"), "flac");
+        assert_eq!(
+            sanitize_display_filename("  Artist: \"Title\" / Track*?  "),
+            "Artist Title Track"
+        );
 
         let gv = "https://rr1.googlevideo.com/videoplayback?itag=251&clen=1048576";
         assert_eq!(parse_googlevideo_clen(gv).map(|(_, c)| c), Some(1_048_576));
         let gv_ranged = "https://rr1.googlevideo.com/videoplayback?itag=251&clen=1048576&range=0-100";
         assert!(parse_googlevideo_clen(gv_ranged).is_none());
         assert!(parse_googlevideo_clen("https://cdn.example.com/a.mp3?clen=100").is_none());
+    }
+
+    #[test]
+    fn build_download_filename_formats_readable_names_handles_collisions_and_migrates_legacy() {
+        let dir = std::env::temp_dir().join(format!("agmusic-name-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let track = Track {
+            id: "dQw4w9WgXcQ".into(),
+            plugin_id: "ytmusic".into(),
+            title: "Song: Demo?".into(),
+            artists: vec!["Artist/One".into()],
+            album: Some("Alb".into()),
+            album_id: None,
+            duration_ms: 120_000,
+            isrc: None,
+            artwork_url: None,
+            explicit: None,
+        };
+        let first = build_download_filename(&dir, &track, "m4a", None);
+        assert_eq!(first, "Artist One - Song Demo.m4a");
+
+        // Pre-existing file from another track triggers [short_id] disambiguation.
+        std::fs::write(dir.join(&first), b"other").unwrap();
+        let colliding = build_download_filename(&dir, &track, "m4a", None);
+        assert_eq!(colliding, "Artist One - Song Demo [dQw4w9WgXcQ].m4a");
+
+        // Pre-existing file owned by the same track is reused cleanly.
+        let owned = dir.join(&first);
+        assert_eq!(build_download_filename(&dir, &track, "m4a", Some(&owned)), first);
+
+        // Legacy ytmusic_<id>.m4a file migrates cleanly to readable filename and updates DB.
+        let db = Arc::new(Database::open_in_memory().unwrap());
+        let host = Arc::new(PluginHost::new(Arc::clone(&db)));
+        let mgr = DownloadManager::new(Arc::clone(&db), host, dir.clone()).unwrap();
+        let legacy_track = Track {
+            id: "abc_123".into(),
+            plugin_id: "ytmusic".into(),
+            title: "No More Talk".into(),
+            artists: vec!["Yeat".into()],
+            album: None,
+            album_id: None,
+            duration_ms: 180_000,
+            isrc: None,
+            artwork_url: None,
+            explicit: None,
+        };
+        let legacy_path = dir.join("ytmusic_abc_123.m4a");
+        std::fs::write(&legacy_path, b"audio-bytes").unwrap();
+        db.upsert_download(
+            &legacy_track,
+            &legacy_path.to_string_lossy(),
+            "audio/mp4",
+            128,
+            11,
+            11,
+            "completed",
+            None,
+        )
+        .unwrap();
+
+        mgr.migrate_legacy_filenames();
+
+        let migrated_path = dir.join("Yeat - No More Talk.m4a");
+        assert!(!legacy_path.exists());
+        assert!(migrated_path.exists());
+        let done = db.get_completed_download("ytmusic", "abc_123").unwrap().unwrap();
+        assert_eq!(done.file_path, migrated_path.to_string_lossy());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
@@ -2115,7 +2383,7 @@ ERROR: network error: HTTP 500 Internal Server Error";
         assert_eq!(paused_list.len(), 1);
         assert_eq!(paused_list[0].status, "paused");
 
-        let part_path = temp_dir.join("test_track-pause.m4a.part");
+        let part_path = part_path_for(Path::new(&paused_list[0].file_path));
         assert!(part_path.exists());
         assert_eq!(std::fs::metadata(&part_path).unwrap().len(), 1024);
 

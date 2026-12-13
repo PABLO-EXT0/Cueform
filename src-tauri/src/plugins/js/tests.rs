@@ -12,6 +12,7 @@ use crate::plugins::PluginHost;
 struct MockBackend {
     fetches: Mutex<Vec<FetchRequest>>,
     secrets: Mutex<HashMap<String, String>>,
+    settings: Mutex<HashMap<String, String>>,
     logs: Mutex<Vec<String>>,
 }
 
@@ -27,8 +28,8 @@ impl HostBackend for MockBackend {
         self.secrets.lock().unwrap().insert(format!("{id}:{key}"), v.into());
         Ok(())
     }
-    fn get_setting(&self, _: &str, _: &str) -> Option<String> {
-        None
+    fn get_setting(&self, id: &str, key: &str) -> Option<String> {
+        self.settings.lock().unwrap().get(&format!("{id}:{key}")).cloned()
     }
     fn oauth_access_token(&self, _: &str) -> Result<Option<String>, String> {
         Ok(Some("tok".into()))
@@ -609,4 +610,110 @@ async fn js_catalog_and_stream_resolver_and_hot_reload_work() {
 
     assert!(h.unregister("demo-cat").unwrap());
     assert!(!h.has_plugin("demo-cat"));
+}
+
+#[tokio::test]
+async fn js_priority_stream_resolver_overrides_fallback_and_falls_back_when_null() {
+    use agmusic_plugin_api::{
+        AudioStream, Plugin, PluginManifest, PluginResult, StreamQuality, StreamResolverPlugin,
+    };
+    use async_trait::async_trait;
+
+    struct FallbackResolver(PluginManifest);
+    #[async_trait]
+    impl Plugin for FallbackResolver {
+        fn manifest(&self) -> &PluginManifest {
+            &self.0
+        }
+        fn as_stream_resolver(&self) -> Option<&dyn StreamResolverPlugin> {
+            Some(self)
+        }
+    }
+    #[async_trait]
+    impl StreamResolverPlugin for FallbackResolver {
+        async fn resolve_stream(&self, track: &Track, _: StreamQuality) -> PluginResult<AudioStream> {
+            Ok(AudioStream {
+                url: format!("https://yt.example/{}.webm", track.id),
+                mime_type: "audio/webm; codecs=\"opus\"".into(),
+                bitrate: 160,
+                expires_at: None,
+                headers: None,
+                resolver_plugin_id: self.0.id.clone(),
+                resolved_track_id: Some(track.id.clone()),
+            })
+        }
+    }
+
+    let root = temp_dir("priority-resolver");
+    let manifest_json = r#"{
+        "id": "worker-ext",
+        "name": "Worker Ext",
+        "version": "1.0.0",
+        "description": "d",
+        "author": "a",
+        "capabilities": ["stream_resolver"],
+        "apiVersion": 3,
+        "entry": "main.js",
+        "permissions": {}
+    }"#;
+    let js = r#"
+        function resolveStream(track, quality) {
+            if (!host.getSetting("enabledUrl")) return null;
+            if (track.title === "Has FLAC") {
+                return { url: "https://worker.workers.dev/a.flac", mimeType: "audio/flac", bitrate: 1411, resolvedTrackId: "subsonic:1" };
+            }
+            return null;
+        }
+    "#;
+    write_plugin(&root, "worker-ext", manifest_json, js);
+
+    let h = host();
+    h.register(Arc::new(FallbackResolver(PluginManifest {
+        id: "ytmusic".into(),
+        name: "YouTube Music".into(),
+        version: "1.0.0".into(),
+        description: "d".into(),
+        author: "a".into(),
+        capabilities: vec![PluginCapability::StreamResolver],
+        ..Default::default()
+    })))
+    .unwrap();
+    let backend = Arc::new(MockBackend::default());
+    load_installed_plugins(&h, &root, "0.1.0", backend.clone());
+
+    let track_hit = Track {
+        id: "yt-1".into(),
+        plugin_id: "ytmusic".into(),
+        title: "Has FLAC".into(),
+        artists: vec!["Artist".into()],
+        album: None,
+        album_id: None,
+        duration_ms: 180_000,
+        isrc: None,
+        artwork_url: None,
+        explicit: None,
+    };
+    // Without worker setting, JS plugin returns null and host falls back to ytmusic.
+    let s_unconfigured = h.resolve_stream(&track_hit, StreamQuality::High).await.unwrap();
+    assert_eq!(s_unconfigured.resolver_plugin_id, "ytmusic");
+
+    // Once worker setting is configured, matching track resolves from JS plugin as FLAC.
+    backend
+        .settings
+        .lock()
+        .unwrap()
+        .insert("worker-ext:enabledUrl".into(), "https://worker.workers.dev".into());
+    let mut track_hit2 = track_hit.clone();
+    track_hit2.id = "yt-2".into();
+    let s_flac = h.resolve_stream(&track_hit2, StreamQuality::High).await.unwrap();
+    assert_eq!(s_flac.mime_type, "audio/flac");
+    assert_eq!(s_flac.bitrate, 1411);
+    assert_eq!(s_flac.resolver_plugin_id, "worker-ext");
+
+    // Track with no match on worker falls back cleanly to ytmusic.
+    let mut track_miss = track_hit;
+    track_miss.id = "yt-3".into();
+    track_miss.title = "YT Only".into();
+    let s_miss = h.resolve_stream(&track_miss, StreamQuality::High).await.unwrap();
+    assert_eq!(s_miss.resolver_plugin_id, "ytmusic");
 }
