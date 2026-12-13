@@ -1,5 +1,6 @@
 pub mod cache;
 pub mod db;
+pub mod diagnostics;
 pub mod discord;
 pub mod downloads;
 pub mod secrets;

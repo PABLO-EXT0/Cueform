@@ -20,6 +20,7 @@ import type {
   Lyrics,
   MergePlaylistResult,
   OfflinePlaylist,
+  DiagnosticsReport,
   PlaybackLogEntry,
   PlaybackState,
   Playlist,
@@ -739,6 +740,16 @@ export function getPlaybackLogs(limit?: number): Promise<PlaybackLogEntry[]> {
   return tauriInvoke<PlaybackLogEntry[]>('get_playback_logs', {
     limit: limit ?? null,
   });
+}
+
+/** Runs the Diagnostics checks (tools, resolvers, audio output, recent errors). */
+export function runDiagnostics(): Promise<DiagnosticsReport> {
+  return tauriInvoke<DiagnosticsReport>('run_diagnostics');
+}
+
+/** Tears down and recreates the audio output so playback recovers without a restart. */
+export function resetAudioOutput(): Promise<void> {
+  return tauriInvoke<void>('reset_audio_output');
 }
 
 /** Clears stored playback logs. */

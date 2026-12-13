@@ -78,6 +78,22 @@ pub struct AudioOutputDevice {
     pub is_active: bool,
 }
 
+/// Snapshot of the audio output path used by the Diagnostics panel.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioOutputDiagnostics {
+    pub backend: String,
+    pub device_name: Option<String>,
+    pub sample_rate: Option<u32>,
+    pub channels: Option<u16>,
+    /// Whether the audio engine thread answered a ping in time (`None` = not applicable).
+    pub engine_responsive: Option<bool>,
+    pub engine_response_ms: Option<u64>,
+    /// How many times the audio engine has been (re)created in this session.
+    pub engine_generation: u64,
+    pub note: Option<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

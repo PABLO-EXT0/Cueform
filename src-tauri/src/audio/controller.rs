@@ -14,7 +14,7 @@ use tokio::sync::broadcast;
 use tracing::{info, warn};
 use uuid::Uuid;
 
-use crate::audio::logs::{AudioOutputDevice, PlaybackLogBuffer, PlaybackLogEntry};
+use crate::audio::logs::{AudioOutputDevice, AudioOutputDiagnostics, PlaybackLogBuffer, PlaybackLogEntry};
 use crate::audio::sponsorblock::{SkipSegment, SponsorBlockClient};
 use crate::core::discord::DiscordRpcService;
 use crate::core::{Database, PlaybackSession};
@@ -44,6 +44,18 @@ const SETTING_DISLIKED_TRACKS: &str = "disliked_tracks";
 const SETTING_HIDE_EXPLICIT: &str = "hide_explicit";
 const SETTING_HIDE_VIDEO_SONGS: &str = "hide_video_songs";
 const SETTING_HIDE_SHORTS: &str = "hide_shorts";
+const MAX_RECENT_ERRORS: usize = 20;
+const BACKEND_STOP_TIMEOUT: Duration = Duration::from_secs(3);
+const BACKEND_RESET_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// A playback error captured by `record_error` for the Diagnostics report.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RecentError {
+    pub timestamp: i64,
+    pub message: String,
+}
+
 /// A 403 is retried at most once (fresh resolve); repeated 403s mean a PO-token wall, not expiry.
 #[cfg(not(test))]
 const BACKEND_LOAD_TIMEOUT: Duration = Duration::from_secs(15);
@@ -140,6 +152,20 @@ pub trait AudioBackend: Send + Sync {
 
     async fn set_resume_on_bluetooth(&self, _enabled: bool) -> AppResult<()> {
         Ok(())
+    }
+
+    /// Tears down and recreates the audio output (thread/stream/player) after the engine
+    /// stopped responding, so the next load starts from a clean slate.
+    async fn reset_output(&self) -> AppResult<()> {
+        Ok(())
+    }
+
+    /// Describes the output path (device, rate) and whether the engine still responds.
+    async fn output_diagnostics(&self) -> AudioOutputDiagnostics {
+        AudioOutputDiagnostics {
+            backend: "simulated".into(),
+            ..Default::default()
+        }
     }
 }
 
@@ -445,6 +471,7 @@ pub struct PlaybackController {
     play_generation: AtomicU64,
     crossfaded_generation: AtomicU64,
     logs: Arc<PlaybackLogBuffer>,
+    recent_errors: std::sync::Mutex<std::collections::VecDeque<RecentError>>,
     sponsorblock: Arc<SponsorBlockClient>,
     discord: Arc<DiscordRpcService>,
     crossfade_secs: AtomicU32,
@@ -492,6 +519,7 @@ impl PlaybackController {
             play_generation: AtomicU64::new(0),
             crossfaded_generation: AtomicU64::new(0),
             logs: Arc::new(PlaybackLogBuffer::new()),
+            recent_errors: std::sync::Mutex::new(std::collections::VecDeque::new()),
             sponsorblock: Arc::new(SponsorBlockClient::new()),
             discord: Arc::new(DiscordRpcService::new()),
             crossfade_secs: AtomicU32::new(crossfade_secs),
@@ -2224,10 +2252,19 @@ impl PlaybackController {
         if self.play_generation.load(Ordering::SeqCst) != my_gen {
             return;
         }
-        match tokio::time::timeout(Duration::from_secs(3), self.backend.stop()).await {
-            Ok(Ok(())) => {}
-            Ok(Err(err)) => warn!(error = %err, "backend stop after failed play failed"),
-            Err(_) => warn!("backend stop after failed play timed out"),
+        let needs_reset = match tokio::time::timeout(BACKEND_STOP_TIMEOUT, self.backend.stop()).await {
+            Ok(Ok(())) => false,
+            Ok(Err(err)) => {
+                warn!(error = %err, "backend stop after failed play failed");
+                true
+            }
+            Err(_) => {
+                warn!("backend stop after failed play timed out");
+                true
+            }
+        };
+        if needs_reset {
+            self.reset_backend_output().await;
         }
         // The stop was awaited: a newer request may have taken over meanwhile. Re-check before
         // touching shared state so a stale failure cannot clobber the newer play's state.
@@ -2261,11 +2298,73 @@ impl PlaybackController {
         }
     }
 
+    /// The audio engine is unresponsive (stop failed or timed out): recreate its output so the
+    /// next track, including downloaded files, can play without restarting the app.
+    async fn reset_backend_output(&self) {
+        match tokio::time::timeout(BACKEND_RESET_TIMEOUT, self.backend.reset_output()).await {
+            Ok(Ok(())) => {
+                warn!("audio output was unresponsive and has been recreated");
+                self.logs.push(
+                    "warn",
+                    "recovery",
+                    "Audio engine was unresponsive; output was recreated",
+                );
+            }
+            Ok(Err(err)) => {
+                warn!(error = %err, "failed to recreate audio output");
+                self.logs
+                    .push("error", "recovery", format!("Failed to recreate audio output: {err}"));
+            }
+            Err(_) => {
+                warn!("recreating audio output timed out");
+                self.logs
+                    .push("error", "recovery", "Recreating audio output timed out");
+            }
+        }
+    }
+
     fn record_error(&self, message: String) {
+        if let Ok(mut recent) = self.recent_errors.lock() {
+            if recent.len() >= MAX_RECENT_ERRORS {
+                recent.pop_front();
+            }
+            recent.push_back(RecentError {
+                timestamp: Utc::now().timestamp(),
+                message: message.clone(),
+            });
+        }
         if let Ok(mut guard) = self.state.write() {
             guard.status = PlaybackStatus::Error;
             guard.error = Some(message);
         }
+    }
+
+    /// Most recent playback errors recorded via `record_error` (oldest first).
+    pub fn recent_errors(&self) -> Vec<RecentError> {
+        self.recent_errors
+            .lock()
+            .map(|g| g.iter().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    /// Recreates the audio output (user-triggered recovery from the Diagnostics panel).
+    pub async fn reset_audio_output(&self) -> AppResult<()> {
+        self.play_generation.fetch_add(1, Ordering::SeqCst);
+        let _ = tokio::time::timeout(BACKEND_STOP_TIMEOUT, self.backend.stop()).await;
+        self.backend.reset_output().await?;
+        self.logs.push("info", "recovery", "Audio output recreated manually");
+        if let Ok(mut guard) = self.state.write() {
+            guard.status = PlaybackStatus::Idle;
+            guard.error = None;
+            guard.position_ms = 0;
+            guard.current_stream = None;
+        }
+        Ok(())
+    }
+
+    /// Audio output diagnostics (device, sample rate, engine responsiveness).
+    pub async fn output_diagnostics(&self) -> AudioOutputDiagnostics {
+        self.backend.output_diagnostics().await
     }
 
     fn check_and_expire_minute_sleep_timer(&self) -> bool {
@@ -3219,6 +3318,57 @@ mod tests {
         assert_eq!(st.status, PlaybackStatus::Playing);
         assert_eq!(st.current_track.unwrap().id, "local-1");
         assert!(st.error.is_none());
+    }
+
+    /// Backend whose stop hangs (wedged output thread) and whose load fails.
+    struct WedgedBackend {
+        resets: std::sync::atomic::AtomicUsize,
+    }
+    #[async_trait]
+    impl AudioBackend for WedgedBackend {
+        async fn load_and_play(&self, _t: &Track, _s: &AudioStream) -> AppResult<()> {
+            Err(AppError::Audio("engine wedged".into()))
+        }
+        async fn pause(&self) -> AppResult<()> {
+            Ok(())
+        }
+        async fn resume(&self) -> AppResult<()> {
+            Ok(())
+        }
+        async fn seek(&self, _p: u64) -> AppResult<()> {
+            Ok(())
+        }
+        async fn set_volume(&self, _v: f32) -> AppResult<()> {
+            Ok(())
+        }
+        async fn stop(&self) -> AppResult<()> {
+            std::future::pending::<()>().await;
+            Ok(())
+        }
+        async fn reset_output(&self) -> AppResult<()> {
+            self.resets.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn stop_timeout_after_failed_play_recreates_audio_output() {
+        let db = Arc::new(Database::open_in_memory().unwrap());
+        let host = Arc::new(PluginHost::new(Arc::clone(&db)));
+        let resolver = Arc::new(ScriptedResolver {
+            manifest: dummy_manifest(),
+            calls: std::sync::atomic::AtomicUsize::new(0),
+        });
+        host.register(resolver).unwrap();
+        let backend = Arc::new(WedgedBackend {
+            resets: std::sync::atomic::AtomicUsize::new(0),
+        });
+        let ctrl = PlaybackController::new(host, backend.clone(), db);
+        let t = sample_track("local-wedge", 100_000);
+        let _ = ctrl.play_track(t.clone(), Some(vec![t]), None).await;
+        assert_eq!(backend.resets.load(Ordering::SeqCst), 1);
+        assert_eq!(ctrl.recent_errors().len(), 1);
+        assert_eq!(ctrl.get_state().unwrap().status, PlaybackStatus::Error);
     }
 
     #[tokio::test]

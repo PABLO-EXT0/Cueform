@@ -97,6 +97,16 @@ impl ClientsState {
     }
 }
 
+/// Result of probing one InnerTube player client (Diagnostics).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ClientProbe {
+    pub client: String,
+    pub ok: bool,
+    pub elapsed_ms: u64,
+    pub detail: Option<String>,
+}
+
 /// Pure Rust InnerTube HTTP client for YouTube Music catalog and audio stream resolution.
 pub(crate) struct InnerTubeClient {
     http: Client,
@@ -444,6 +454,61 @@ impl InnerTubeClient {
             .await?;
 
         Ok(parse_related_tracks_response(&payload, video_id))
+    }
+
+    /// Diagnostics: runs every PO-token-free player client separately against `video_id`
+    /// (concurrently, each bounded) and reports success/failure with timings.
+    pub(crate) async fn probe_player_clients(&self, video_id: &str) -> Vec<ClientProbe> {
+        const PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+        let profiles = self.active_clients().await;
+        let cookie = self.cookie.read().await.clone();
+        let mut set = tokio::task::JoinSet::new();
+        for profile in profiles {
+            let http = self.http.clone();
+            let vid = video_id.to_string();
+            let ck = cookie.clone();
+            set.spawn(async move {
+                let started = std::time::Instant::now();
+                let name = profile.name.clone();
+                let attempt = async {
+                    let vd = fetch_visitor_data(&http, &profile).await;
+                    fetch_profile_stream(
+                        &http,
+                        &vid,
+                        &profile,
+                        StreamQuality::default(),
+                        vd.as_deref(),
+                        ck.as_deref(),
+                    )
+                    .await
+                };
+                let res = tokio::time::timeout(PROBE_TIMEOUT, attempt).await;
+                let elapsed_ms = started.elapsed().as_millis() as u64;
+                match res {
+                    Ok(Ok(_)) => ClientProbe { client: name, ok: true, elapsed_ms, detail: None },
+                    Ok(Err(err)) => ClientProbe {
+                        client: name,
+                        ok: false,
+                        elapsed_ms,
+                        detail: Some(err.to_string()),
+                    },
+                    Err(_) => ClientProbe {
+                        client: name,
+                        ok: false,
+                        elapsed_ms,
+                        detail: Some(format!("timed out after {}s", PROBE_TIMEOUT.as_secs())),
+                    },
+                }
+            });
+        }
+        let mut out = Vec::new();
+        while let Some(joined) = set.join_next().await {
+            if let Ok(probe) = joined {
+                out.push(probe);
+            }
+        }
+        out.sort_by(|a, b| a.client.cmp(&b.client));
+        out
     }
 
     /// Resolves a direct ad-free audio stream URL for `video_id`: races the InnerTube clients
