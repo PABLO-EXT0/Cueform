@@ -1462,21 +1462,38 @@ impl PlaybackController {
                     if let Ok(mut sync_guard) = self.last_backend_sync.write() {
                         *sync_guard = Some(Instant::now());
                     }
-                    let mut guard = self
-                        .state
-                        .write()
-                        .map_err(|_| AppError::Audio("playback state lock poisoned".into()))?;
-                    if guard.status == PlaybackStatus::Playing {
-                        if snap.duration_ms > 0 {
-                            guard.duration_ms = snap.duration_ms;
+                    let (snapshot, persist_duration) = {
+                        let mut guard = self
+                            .state
+                            .write()
+                            .map_err(|_| AppError::Audio("playback state lock poisoned".into()))?;
+                        let mut persist_duration = None;
+                        if guard.status == PlaybackStatus::Playing {
+                            if snap.duration_ms > 0 {
+                                guard.duration_ms = snap.duration_ms;
+                                if let Some(ref mut t) = guard.current_track {
+                                    if t.duration_ms == 0 {
+                                        t.duration_ms = snap.duration_ms;
+                                        persist_duration = Some((
+                                            t.plugin_id.clone(),
+                                            t.id.clone(),
+                                            snap.duration_ms,
+                                        ));
+                                    }
+                                }
+                            }
+                            guard.position_ms = if guard.duration_ms > 0 {
+                                snap.position_ms.min(guard.duration_ms)
+                            } else {
+                                snap.position_ms
+                            };
                         }
-                        guard.position_ms = if guard.duration_ms > 0 {
-                            snap.position_ms.min(guard.duration_ms)
-                        } else {
-                            snap.position_ms
-                        };
+                        (guard.clone(), persist_duration)
+                    };
+                    if let Some((pid, tid, dur_ms)) = persist_duration {
+                        let _ = self.db.update_track_duration(&pid, &tid, dur_ms);
                     }
-                    return Ok(guard.clone());
+                    return Ok(snapshot);
                 }
             }
         }
@@ -1532,15 +1549,23 @@ impl PlaybackController {
                 _ => {}
             }
 
-            let (active_track, active_pos_ms, active_dur_ms, is_playing_now) = {
+            let (active_track, active_pos_ms, active_dur_ms, is_playing_now, persist_duration) = {
                 let Ok(mut guard) = self.state.write() else {
                     return;
                 };
                 if guard.status == PlaybackStatus::Loading {
                     return;
                 }
+                let mut persist_duration = None;
                 if snap.duration_ms > 0 {
                     guard.duration_ms = snap.duration_ms;
+                    if let Some(ref mut t) = guard.current_track {
+                        if t.duration_ms == 0 {
+                            t.duration_ms = snap.duration_ms;
+                            persist_duration =
+                                Some((t.plugin_id.clone(), t.id.clone(), snap.duration_ms));
+                        }
+                    }
                 }
                 guard.position_ms = if guard.duration_ms > 0 {
                     snap.position_ms.min(guard.duration_ms)
@@ -1559,8 +1584,12 @@ impl PlaybackController {
                     guard.position_ms,
                     guard.duration_ms,
                     guard.status == PlaybackStatus::Playing,
+                    persist_duration,
                 )
             };
+            if let Some((pid, tid, dur_ms)) = persist_duration {
+                let _ = self.db.update_track_duration(&pid, &tid, dur_ms);
+            }
 
             if !snap.ended && is_playing_now {
                 if let Some(ref track) = active_track {

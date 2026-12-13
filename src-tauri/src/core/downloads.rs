@@ -409,6 +409,95 @@ impl DownloadManager {
         );
         Ok(())
     }
+
+    /// Probes any completed downloads whose cached track duration is `0:00` and repairs `track_cache`.
+    pub fn backfill_missing_durations(&self) {
+        let items = match self.db.list_downloads() {
+            Ok(list) => list,
+            Err(err) => {
+                warn!(error = %err, "failed to list downloads for duration backfill");
+                return;
+            }
+        };
+        for item in items {
+            if item.status != "completed" || item.track.duration_ms > 0 || item.file_path.is_empty() {
+                continue;
+            }
+            let path = Path::new(&item.file_path);
+            if !path.is_file() {
+                continue;
+            }
+            if let Some(dur_ms) = resolve_completed_duration_ms(path, item.bitrate, item.bytes_total) {
+                if let Err(err) = self.db.update_track_duration(
+                    &item.track.plugin_id,
+                    &item.track.id,
+                    dur_ms,
+                ) {
+                    warn!(track_id = %item.track.id, error = %err, "failed to backfill track duration");
+                }
+            }
+        }
+    }
+}
+
+/// Probes a local audio file's duration in milliseconds using `lofty`, falling back to `symphonia` on desktop.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub fn probe_audio_duration_ms(path: &Path) -> Option<u64> {
+    use lofty::prelude::AudioFile;
+    use lofty::probe::Probe;
+    use symphonia::core::formats::probe::Hint;
+    use symphonia::core::formats::{FormatOptions, TrackType};
+    use symphonia::core::io::MediaSourceStream;
+    use symphonia::core::meta::MetadataOptions;
+
+    if let Ok(tagged) = Probe::open(path).and_then(|p| p.read()) {
+        let ms = tagged.properties().duration().as_millis() as u64;
+        if ms > 0 {
+            return Some(ms);
+        }
+    }
+
+    let file = std::fs::File::open(path).ok()?;
+    let mut hint = Hint::new();
+    if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
+        hint.with_extension(ext);
+    }
+    let mss = MediaSourceStream::new(Box::new(file), Default::default());
+    let format = symphonia::default::get_probe()
+        .probe(&hint, mss, FormatOptions::default(), MetadataOptions::default())
+        .ok()?;
+    let selected = format
+        .default_track(TrackType::Audio)
+        .or_else(|| format.first_track_known_codec(TrackType::Audio))?;
+    let dur = selected
+        .time_base
+        .zip(selected.duration)
+        .and_then(|(tb, d)| tb.calc_duration(d))?;
+    let ms = dur.as_nanos().max(0) as u64 / 1_000_000;
+    (ms > 0).then_some(ms)
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub fn probe_audio_duration_ms(_path: &Path) -> Option<u64> {
+    None
+}
+
+fn resolve_completed_duration_ms(path: &Path, bitrate_kbps: u32, total_bytes: u64) -> Option<u64> {
+    if let Some(ms) = probe_audio_duration_ms(path).filter(|&d| d > 0) {
+        return Some(ms);
+    }
+    let bytes = if total_bytes > 0 {
+        total_bytes
+    } else {
+        std::fs::metadata(path).ok().map(|m| m.len()).unwrap_or(0)
+    };
+    if bitrate_kbps > 0 && bytes > 0 {
+        let est_ms = bytes.saturating_mul(8) / u64::from(bitrate_kbps);
+        if est_ms > 0 {
+            return Some(est_ms);
+        }
+    }
+    None
 }
 
 struct DownloadTaskContext {
@@ -795,6 +884,13 @@ async fn run_download_task(
             bitrate,
             total_bytes,
         }) => {
+            if track.duration_ms == 0 {
+                if let Some(dur_ms) = resolve_completed_duration_ms(&final_path, bitrate, total_bytes) {
+                    let _ = ctx
+                        .db
+                        .update_track_duration(&track.plugin_id, &track.id, dur_ms);
+                }
+            }
             if let Err(err) = ctx.db.mark_download_completed(
                 &track.plugin_id,
                 &track.id,

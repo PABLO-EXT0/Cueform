@@ -1516,5 +1516,16 @@ mod tests {
         assert_eq!(parsed.width, Some(1280));
         assert_eq!(parsed.height, Some(720));
         assert!(parsed.mime_type.contains("avc1"));
+
+        let ytdlp_webm = json!({
+            "url": "https://rr1.googlevideo.com/video720webm",
+            "ext": "webm",
+            "vcodec": "vp9",
+            "width": 1280,
+            "height": 720
+        })
+        .to_string();
+        let parsed_webm = parse_ytdlp_video_json("vid-2", &ytdlp_webm).expect("yt-dlp webm video");
+        assert_eq!(parsed_webm.mime_type, "video/webm; codecs=\"vp9\"");
     }
 }

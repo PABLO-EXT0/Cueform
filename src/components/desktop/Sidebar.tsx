@@ -15,6 +15,7 @@ import { usePlayerStore } from '../../stores/usePlayerStore';
 import { usePluginStore } from '../../stores/usePluginStore';
 import { useToastStore } from '../../stores/useToastStore';
 import { toErrorMessage } from '../../stores/utils';
+import { SelectMenu } from '../shared/SelectMenu';
 import { VesperMark } from '../shared/VesperMark';
 
 export type { AppTab } from '../../stores/useNavigationStore';
@@ -261,18 +262,17 @@ export function Sidebar({ activeTab, onSelectTab, queueCount }: SidebarProps) {
           >
             Catalog source
           </label>
-          <select
+          <SelectMenu
             id="catalog-select"
+            ariaLabel="Catalog source"
             value={activeCatalogPluginId ?? ''}
-            onChange={(e) => setActiveCatalogPlugin(e.target.value || null)}
-            className="w-full appearance-none rounded-full border border-[rgba(244,241,234,0.08)] bg-[#131210] px-3 py-2 text-xs text-[#F4F1EA] outline-none focus:border-[rgba(212,175,106,0.5)]"
-          >
-            {enabledCatalogs.map((plugin) => (
-              <option key={plugin.manifest.id} value={plugin.manifest.id}>
-                {plugin.manifest.name}
-              </option>
-            ))}
-          </select>
+            options={enabledCatalogs.map((plugin) => ({
+              value: plugin.manifest.id,
+              label: plugin.manifest.name,
+            }))}
+            onChange={(val) => setActiveCatalogPlugin(val || null)}
+            buttonClassName="bg-[#131210]"
+          />
         </div>
       )}
 

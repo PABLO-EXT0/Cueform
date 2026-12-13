@@ -685,6 +685,7 @@ impl InnerTubeClient {
     }
 
     async fn resolve_video_inner(&self, video_id: &str) -> PluginResult<VideoStream> {
+        let started = std::time::Instant::now();
         let cookie = self.cookie.read().await.clone();
         let profiles = self.active_clients().await;
         let err = if profiles.is_empty() {
@@ -701,11 +702,43 @@ impl InnerTubeClient {
                         .await
                 },
             );
-            match tokio::time::timeout(INNERTUBE_RACE_DEADLINE, race).await {
+            let mut err = match tokio::time::timeout(INNERTUBE_RACE_DEADLINE, race).await {
                 Ok(Ok(stream)) => return Ok(stream),
                 Ok(Err(err)) => err,
                 Err(_) => PluginError::Timeout("InnerTube video clients".into()),
+            };
+            if cookie.is_some() {
+                let budget = RESOLVE_DEADLINE
+                    .saturating_sub(started.elapsed())
+                    .saturating_sub(std::time::Duration::from_secs(2))
+                    .min(INNERTUBE_RACE_DEADLINE);
+                if budget >= std::time::Duration::from_secs(1) {
+                    warn!(video_id, error = %err, "authenticated InnerTube video clients failed; retrying anonymously");
+                    let race = race_player_clients_with(
+                        &self.http,
+                        &profiles,
+                        video_id,
+                        None,
+                        |http_c, vid, profile, ck| async move {
+                            let vd = fetch_visitor_data(&http_c, &profile).await;
+                            fetch_profile_video_stream(
+                                &http_c,
+                                &vid,
+                                &profile,
+                                vd.as_deref(),
+                                ck.as_deref(),
+                            )
+                            .await
+                        },
+                    );
+                    match tokio::time::timeout(budget, race).await {
+                        Ok(Ok(stream)) => return Ok(stream),
+                        Ok(Err(anon_err)) => err = anon_err,
+                        Err(_) => err = PluginError::Timeout("anonymous InnerTube video clients".into()),
+                    }
+                }
             }
+            err
         };
         warn!(video_id, error = %err, "InnerTube video player clients failed");
 
@@ -714,9 +747,13 @@ impl InnerTubeClient {
             debug!(video_id, "attempting yt-dlp video fallback");
             match resolve_video_via_ytdlp(video_id, cookie.as_deref()).await {
                 Ok(stream) => return Ok(stream),
-                Err(yt_err) => warn!(video_id, error = %yt_err, "yt-dlp video fallback failed"),
+                Err(yt_err) => {
+                    warn!(video_id, error = %yt_err, "yt-dlp video fallback failed");
+                    return Err(PluginError::Network(format!("{err}; yt-dlp video fallback failed: {yt_err}")));
+                }
             }
         }
+        #[allow(unreachable_code)]
         Err(err)
     }
 
@@ -1675,7 +1712,7 @@ async fn resolve_video_via_ytdlp(video_id: &str, cookie: Option<&str>) -> Plugin
     let watch_url = format!("https://www.youtube.com/watch?v={video_id}");
     let stdout = run_ytdlp_json(
         watch_url,
-        "bestvideo[ext=mp4][vcodec^=avc1][height<=720]/best[ext=mp4][vcodec^=avc1][height<=720]/bestvideo[ext=mp4][height<=720]/best[ext=mp4][height<=720]/best[ext=mp4]",
+        "bestvideo[ext=mp4][vcodec^=avc1][height<=720]/best[ext=mp4][vcodec^=avc1][height<=720]/bestvideo[ext=mp4][height<=720]/best[ext=mp4][height<=720]/bestvideo[height<=720]/best[height<=720]/best",
         cookie,
     )
     .await?;
@@ -1781,8 +1818,24 @@ pub(crate) fn parse_ytdlp_video_json(video_id: &str, raw_json: &str) -> PluginRe
         })?
         .to_string();
 
+    let ext = info
+        .get("ext")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_ascii_lowercase();
     let vcodec = info.get("vcodec").and_then(Value::as_str).unwrap_or("");
-    let mime_type = if vcodec.to_ascii_lowercase().starts_with("avc1") {
+    let vcodec_lower = vcodec.to_ascii_lowercase();
+    let mime_type = if ext == "webm"
+        || vcodec_lower.starts_with("vp9")
+        || vcodec_lower.starts_with("vp09")
+        || (vcodec_lower.starts_with("av01") && ext != "mp4")
+    {
+        if !vcodec.is_empty() && vcodec != "none" {
+            format!("video/webm; codecs=\"{vcodec}\"")
+        } else {
+            "video/webm".to_string()
+        }
+    } else if vcodec_lower.starts_with("avc1") {
         format!("video/mp4; codecs=\"{vcodec}\"")
     } else {
         "video/mp4".to_string()

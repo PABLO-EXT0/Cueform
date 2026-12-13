@@ -49,6 +49,7 @@ import { formatBytes } from './LibraryView';
 import { DiagnosticsModal } from './DiagnosticsModal';
 import { PlaybackLogsModal } from './PlaybackLogsModal';
 import { PluginsView } from './PluginsView';
+import { SelectMenu } from './SelectMenu';
 import { RemoteControlSection } from './RemoteControlSection';
 import { RemotePhoneSection } from '../mobile/RemotePhoneSection';
 
@@ -767,24 +768,23 @@ export function SettingsView() {
               </p>
             </div>
             <div className="flex items-center gap-2">
-              <select
-                aria-label="Audio output device"
+              <SelectMenu
+                ariaLabel="Audio output device"
                 disabled={!inTauri}
                 value={
                   audioDevices.find((d) => d.isActive && !d.isDefault)?.id ?? ''
                 }
-                onChange={(e) =>
-                  void selectAudioOutputDevice(e.target.value || null)
-                }
-                className="min-h-[38px] max-w-[220px] rounded-full border border-[rgba(244,241,234,0.08)] bg-[#0E0D0B] px-3 py-1.5 text-xs font-medium text-[#F4F1EA] outline-none focus:border-[rgba(212,175,106,0.5)] disabled:opacity-45"
-              >
-                <option value="">System default</option>
-                {audioDevices.map((device) => (
-                  <option key={device.id} value={device.id}>
-                    {device.name} ({device.kind})
-                  </option>
-                ))}
-              </select>
+                options={[
+                  { value: '', label: 'System default' },
+                  ...audioDevices.map((device) => ({
+                    value: device.id,
+                    label: `${device.name} (${device.kind})`,
+                  })),
+                ]}
+                onChange={(val) => void selectAudioOutputDevice(val || null)}
+                align="right"
+                className="w-[220px]"
+              />
               <button
                 type="button"
                 aria-label="Refresh audio output devices"
@@ -848,11 +848,16 @@ export function SettingsView() {
       {/* 2. High-bitrate source (extension) */}
       <section className="space-y-4 rounded-[var(--r-card)] border border-[rgba(244,241,234,0.08)] bg-[#131210] p-4 md:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Radio className="h-4 w-4 text-[#D4AF6A]" strokeWidth={1.5} />
-            <h2 className="text-base font-semibold text-[#F4F1EA]">
-              High-bitrate source (extension)
-            </h2>
+          <div>
+            <div className="flex items-center gap-2">
+              <Radio className="h-4 w-4 text-[#D4AF6A]" strokeWidth={1.5} />
+              <h2 className="text-base font-semibold text-[#F4F1EA]">
+                High-bitrate source (extension)
+              </h2>
+            </div>
+            <p className="mt-1 text-xs text-[#A09A8E]">
+              External HTTP stream servers for 320 kbps or FLAC audio (separate from JS Plugins below).
+            </p>
           </div>
           <span className="rounded-[4px] border border-[rgba(212,175,106,0.36)] bg-[#1C1B18] px-2 py-0.5 text-[11px] font-medium tabular-nums text-[#D4AF6A]">
             {extensionConfig.preferLossless ? 'FLAC / 320 kbps' : '320 kbps'}
