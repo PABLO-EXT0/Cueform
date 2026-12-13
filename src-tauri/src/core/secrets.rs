@@ -233,15 +233,40 @@ impl SecretStore for OsKeyringSecretStore {
 /// Composite [`SecretStore`] that prefers `primary` (OS keyring) and falls back to `fallback`
 /// (app-private JSON file) when the OS keyring rejects values (such as cookies > 2560 UTF-16 bytes
 /// on Windows Credential Manager) or lacks a running secret service daemon.
+///
+/// Resolved entries are cached in memory so background loops (e.g. Cloud Sync ticks) do not open
+/// repeated OS keyring / D-Bus Secret Service sessions for unchanged secrets.
 #[derive(Debug)]
 pub struct HybridSecretStore<P, F> {
     primary: P,
     fallback: F,
+    cache: RwLock<HashMap<String, Option<String>>>,
 }
 
 impl<P, F> HybridSecretStore<P, F> {
     pub fn new(primary: P, fallback: F) -> Self {
-        Self { primary, fallback }
+        Self {
+            primary,
+            fallback,
+            cache: RwLock::new(HashMap::new()),
+        }
+    }
+
+    fn read_cache(&self, key: &str) -> AppResult<Option<Option<String>>> {
+        let guard = self
+            .cache
+            .read()
+            .map_err(|_| AppError::SecretStore("secret cache lock poisoned".to_string()))?;
+        Ok(guard.get(key).cloned())
+    }
+
+    fn write_cache(&self, key: &str, value: Option<String>) -> AppResult<()> {
+        let mut guard = self
+            .cache
+            .write()
+            .map_err(|_| AppError::SecretStore("secret cache lock poisoned".to_string()))?;
+        guard.insert(key.to_string(), value);
+        Ok(())
     }
 }
 
@@ -251,6 +276,7 @@ impl<P: SecretStore, F: SecretStore> SecretStore for HybridSecretStore<P, F> {
         match self.primary.set_secret(key, value) {
             Ok(()) => {
                 let _ = self.fallback.delete_secret(key);
+                self.write_cache(key, Some(value.to_string()))?;
                 Ok(())
             }
             Err(primary_err) => {
@@ -261,6 +287,7 @@ impl<P: SecretStore, F: SecretStore> SecretStore for HybridSecretStore<P, F> {
                 );
                 self.fallback.set_secret(key, value)?;
                 let _ = self.primary.delete_secret(key);
+                self.write_cache(key, Some(value.to_string()))?;
                 Ok(())
             }
         }
@@ -268,10 +295,28 @@ impl<P: SecretStore, F: SecretStore> SecretStore for HybridSecretStore<P, F> {
 
     fn get_secret(&self, key: &str) -> AppResult<Option<String>> {
         validate_key(key)?;
-        if let Ok(Some(val)) = self.primary.get_secret(key) {
-            return Ok(Some(val));
+        if let Some(cached) = self.read_cache(key)? {
+            return Ok(cached);
         }
-        self.fallback.get_secret(key)
+
+        match self.primary.get_secret(key) {
+            Ok(Some(val)) => {
+                self.write_cache(key, Some(val.clone()))?;
+                Ok(Some(val))
+            }
+            Ok(None) => {
+                let fb = self.fallback.get_secret(key)?;
+                self.write_cache(key, fb.clone())?;
+                Ok(fb)
+            }
+            Err(_) => {
+                let fb = self.fallback.get_secret(key)?;
+                if let Some(ref val) = fb {
+                    self.write_cache(key, Some(val.clone()))?;
+                }
+                Ok(fb)
+            }
+        }
     }
 
     fn delete_secret(&self, key: &str) -> AppResult<()> {
@@ -279,18 +324,16 @@ impl<P: SecretStore, F: SecretStore> SecretStore for HybridSecretStore<P, F> {
         let primary_res = self.primary.delete_secret(key);
         let fallback_res = self.fallback.delete_secret(key);
         match (primary_res, fallback_res) {
-            (Ok(()), Ok(())) => Ok(()),
-            (Err(_), Ok(())) => Ok(()),
+            (Ok(()), Ok(())) | (Err(_), Ok(())) => {
+                self.write_cache(key, None)?;
+                Ok(())
+            }
             (_, Err(err)) => Err(err),
         }
     }
 
     fn has_secret(&self, key: &str) -> AppResult<bool> {
-        validate_key(key)?;
-        if matches!(self.primary.has_secret(key), Ok(true)) {
-            return Ok(true);
-        }
-        self.fallback.has_secret(key)
+        Ok(self.get_secret(key)?.is_some())
     }
 }
 
@@ -455,5 +498,80 @@ mod tests {
         assert_eq!(store.get_secret("ytmusic.cookie").unwrap(), None);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn hybrid_secret_store_caches_reads_and_invalidates_on_mutations() {
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+        #[derive(Debug, Default)]
+        struct CountingStore {
+            inner: MemorySecretStore,
+            get_calls: AtomicUsize,
+            has_calls: AtomicUsize,
+            fail_gets: AtomicBool,
+        }
+
+        impl SecretStore for CountingStore {
+            fn set_secret(&self, key: &str, value: &str) -> AppResult<()> {
+                self.inner.set_secret(key, value)
+            }
+
+            fn get_secret(&self, key: &str) -> AppResult<Option<String>> {
+                self.get_calls.fetch_add(1, Ordering::Relaxed);
+                if self.fail_gets.load(Ordering::Relaxed) {
+                    return Err(AppError::SecretStore("keyring locked".to_string()));
+                }
+                self.inner.get_secret(key)
+            }
+
+            fn delete_secret(&self, key: &str) -> AppResult<()> {
+                self.inner.delete_secret(key)
+            }
+
+            fn has_secret(&self, key: &str) -> AppResult<bool> {
+                self.has_calls.fetch_add(1, Ordering::Relaxed);
+                self.inner.has_secret(key)
+            }
+        }
+
+        let primary = CountingStore::default();
+        primary.inner.set_secret("existing", "tok-1").unwrap();
+        let fallback = MemorySecretStore::new();
+        let store = HybridSecretStore::new(primary, fallback);
+
+        // First read of present key hits primary once; subsequent gets/has_secret use cache.
+        assert_eq!(store.get_secret("existing").unwrap().as_deref(), Some("tok-1"));
+        assert_eq!(store.get_secret("existing").unwrap().as_deref(), Some("tok-1"));
+        assert!(store.has_secret("existing").unwrap());
+        assert_eq!(store.primary.get_calls.load(Ordering::Relaxed), 1);
+        assert_eq!(store.primary.has_calls.load(Ordering::Relaxed), 0);
+
+        // First read of missing key (Ok(None)) caches None so repeated checks don't hit primary.
+        assert_eq!(store.get_secret("missing").unwrap(), None);
+        assert!(!store.has_secret("missing").unwrap());
+        assert_eq!(store.get_secret("missing").unwrap(), None);
+        assert_eq!(store.primary.get_calls.load(Ordering::Relaxed), 2);
+
+        // set_secret updates the cache immediately without extra primary reads.
+        store.set_secret("missing", "tok-2").unwrap();
+        assert!(store.has_secret("missing").unwrap());
+        assert_eq!(store.get_secret("missing").unwrap().as_deref(), Some("tok-2"));
+        assert_eq!(store.primary.get_calls.load(Ordering::Relaxed), 2);
+
+        // delete_secret updates the cache to None without extra primary reads.
+        store.delete_secret("existing").unwrap();
+        assert!(!store.has_secret("existing").unwrap());
+        assert_eq!(store.get_secret("existing").unwrap(), None);
+        assert_eq!(store.primary.get_calls.load(Ordering::Relaxed), 2);
+
+        // Transient primary Err with empty fallback does NOT poison cache; once recovered, value loads.
+        store.primary.inner.set_secret("transient", "tok-3").unwrap();
+        store.primary.fail_gets.store(true, Ordering::Relaxed);
+        assert_eq!(store.get_secret("transient").unwrap(), None);
+        store.primary.fail_gets.store(false, Ordering::Relaxed);
+        assert_eq!(store.get_secret("transient").unwrap().as_deref(), Some("tok-3"));
+        assert_eq!(store.get_secret("transient").unwrap().as_deref(), Some("tok-3"));
+        assert_eq!(store.primary.get_calls.load(Ordering::Relaxed), 4);
     }
 }
