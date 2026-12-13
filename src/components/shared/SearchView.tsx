@@ -35,6 +35,7 @@ import { FilterChips } from './FilterChips';
 import { PullToRefresh } from './PullToRefresh';
 import { TrackRow } from './TrackRow';
 import { Art } from './Art';
+import { SelectMenu } from './SelectMenu';
 import { SkeletonRow } from './Skeleton';
 
 const SEARCH_TYPES: { id: SearchType; label: string }[] = [
@@ -385,7 +386,16 @@ export function LyricsDrawer() {
 
 /** Catalog search with autocomplete, search history, category filters, and detail navigation. */
 export function SearchView() {
+  const plugins = usePluginStore((s) => s.plugins);
   const activeCatalogPluginId = usePluginStore((s) => s.activeCatalogPluginId);
+  const setActiveCatalogPlugin = usePluginStore((s) => s.setActiveCatalogPlugin);
+  const enabledCatalogs = useMemo(
+    () =>
+      plugins.filter(
+        (p) => p.enabled && p.manifest.capabilities.includes('catalog'),
+      ),
+    [plugins],
+  );
   const play = usePlayerStore((s) => s.play);
   const openAlbum = useNavigationStore((s) => s.openAlbum);
   const openArtist = useNavigationStore((s) => s.openArtist);
@@ -592,7 +602,8 @@ export function SearchView() {
         )}
 
         <div className="space-y-3">
-          <form onSubmit={handleSubmit} className="relative">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <form onSubmit={handleSubmit} className="relative min-w-0 flex-1">
             <Search
               className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6D685E]"
               strokeWidth={1.5}
@@ -649,6 +660,21 @@ export function SearchView() {
               </div>
             )}
           </form>
+            {enabledCatalogs.length > 1 && (
+              <SelectMenu
+                ariaLabel="Search catalog source"
+                value={activeCatalogPluginId ?? ''}
+                options={enabledCatalogs.map((p) => ({
+                  value: p.manifest.id,
+                  label: p.manifest.name,
+                }))}
+                onChange={(val) => setActiveCatalogPlugin(val || null)}
+                align="right"
+                className="w-[180px] shrink-0"
+                buttonClassName="min-h-[48px]"
+              />
+            )}
+          </div>
 
           <FilterChips label="Search filters" options={SEARCH_TYPES} value={searchType} onChange={setSearchType} />
         </div>

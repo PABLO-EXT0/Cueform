@@ -20,6 +20,7 @@ const SCROBBLER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(25
 const CROSS_PLUGIN_MIN_SCORE: f32 = 0.65;
 const STREAM_CACHE_MARGIN_SECS: i64 = 120;
 const STREAM_CACHE_MAX_TTL_SECS: i64 = 1_800;
+const EXTENSION_RACE_GRACE: std::time::Duration = std::time::Duration::from_millis(2_500);
 
 type StreamCacheKey = (String, String, StreamQuality);
 /// Error shared with coalesced waiters; keeps the typed [`PluginError`] so callers can tell
@@ -145,6 +146,60 @@ impl PluginHost {
 
     pub fn has_plugin(&self, plugin_id: &str) -> bool {
         self.plugins.read().map(|g| g.contains_key(plugin_id)).unwrap_or(false)
+    }
+
+    /// Unregisters a runtime plugin, evicts cached streams, and resets the default resolver if needed.
+    pub fn unregister(&self, plugin_id: &str) -> AppResult<bool> {
+        let (removed, fallback_resolver) = {
+            let mut guard = self
+                .plugins
+                .write()
+                .map_err(|_| AppError::Plugin(PluginError::Internal("plugin map poisoned".into())))?;
+            let existed = guard.remove(plugin_id).is_some();
+            let fallback = if guard
+                .get("ytmusic")
+                .is_some_and(|e| e.enabled && e.plugin.as_stream_resolver().is_some())
+            {
+                Some("ytmusic".to_string())
+            } else {
+                guard
+                    .iter()
+                    .find(|(_, e)| e.enabled && e.plugin.as_stream_resolver().is_some())
+                    .map(|(id, _)| id.clone())
+            };
+            (existed, fallback)
+        };
+
+        if !removed {
+            return Ok(false);
+        }
+
+        self.clear_stream_cache();
+
+        let reset_default = {
+            let mut default_guard = self.default_resolver_id.write().map_err(|_| {
+                AppError::Plugin(PluginError::Internal("resolver lock poisoned".into()))
+            })?;
+            if default_guard.as_deref() == Some(plugin_id) {
+                *default_guard = fallback_resolver.clone();
+                true
+            } else {
+                false
+            }
+        };
+
+        if reset_default {
+            match fallback_resolver {
+                Some(ref next) => {
+                    let _ = self.db.set_setting(SETTING_DEFAULT_RESOLVER, next);
+                }
+                None => {
+                    let _ = self.db.delete_setting(SETTING_DEFAULT_RESOLVER);
+                }
+            }
+        }
+
+        Ok(true)
     }
 
     #[cfg(test)]
@@ -732,62 +787,57 @@ impl PluginHost {
             };
 
             let outcome: InFlightStreamResult = async {
-                if track_owned.plugin_id != "local" && extension320::is_prefer_first(&db) {
-                    if let Some(ext_stream) = extension320::resolve_from_enabled_servers(
-                        &extension_http,
+                let try_extension = track_owned.plugin_id != "local"
+                    && extension320::is_prefer_first(&db)
+                    && extension320::has_enabled_servers(&db);
+
+                if try_extension {
+                    let ext_fut = tokio::time::timeout(
+                        EXTENSION_RACE_GRACE,
+                        extension320::resolve_from_enabled_servers(
+                            &extension_http,
+                            &db,
+                            &track_owned,
+                        ),
+                    );
+                    let fallback_fut = resolve_via_plugin_inner(
                         &db,
+                        &resolver_plugin,
+                        &resolver_id,
                         &track_owned,
-                    )
-                    .await
-                    {
+                        quality,
+                    );
+                    tokio::pin!(ext_fut);
+                    tokio::pin!(fallback_fut);
+                    let mut fallback_done: Option<InFlightStreamResult> = None;
+                    let ext_result = loop {
+                        tokio::select! {
+                            res = &mut ext_fut => break res,
+                            fb = &mut fallback_fut, if fallback_done.is_none() => {
+                                fallback_done = Some(fb);
+                            }
+                        }
+                    };
+                    if let Ok(Some(ext_stream)) = ext_result {
                         cache_stream_entry(&stream_cache, &key_for_task, &ext_stream);
                         return Ok(ext_stream);
                     }
+                    let stream = match fallback_done {
+                        Some(fb) => fb?,
+                        None => fallback_fut.await?,
+                    };
+                    cache_stream_entry(&stream_cache, &key_for_task, &stream);
+                    return Ok(stream);
                 }
 
-                let Some(resolver) = resolver_plugin.as_stream_resolver() else {
-                    return Err(PluginError::UnsupportedCapability(format!(
-                        "{resolver_id}: stream_resolver"
-                    ))
-                    .into());
-                };
-
-                let lookup_track = if resolver_id == track_owned.plugin_id {
-                    track_owned.clone()
-                } else {
-                    match_cross_plugin_track_with_db(
-                        &db,
-                        &track_owned,
-                        &resolver_plugin,
-                        &resolver_id,
-                    )
-                    .await
-                    .map_err(InFlightError::from)?
-                };
-
-                let stream = resolver
-                    .resolve_stream(&lookup_track, quality)
-                    .await
-                    .map_err(InFlightError::from)?;
-
-                if resolver_id != track_owned.plugin_id {
-                    if let Some(resolved_id) = stream.resolved_track_id.as_deref() {
-                        let confidence = if lookup_track.id == resolved_id {
-                            TrackMatcher::score_candidate(&track_owned, &lookup_track).max(0.8)
-                        } else {
-                            0.8
-                        };
-                        if let Err(err) = TrackMatcher::cache_match(
-                            &db,
-                            &track_owned,
-                            &resolver_id,
-                            resolved_id,
-                            confidence,
-                        ) {
-                            warn!(error = %err, "failed to cache resolved stream match");
-                        }
-                    }
-                }
+                let stream = resolve_via_plugin_inner(
+                    &db,
+                    &resolver_plugin,
+                    &resolver_id,
+                    &track_owned,
+                    quality,
+                )
+                .await?;
 
                 cache_stream_entry(&stream_cache, &key_for_task, &stream);
 
@@ -1307,6 +1357,119 @@ mod tests {
         assert_eq!(a.url, b.url);
         assert_eq!(plugin.calls.load(Ordering::SeqCst), 1);
     }
+
+    #[tokio::test]
+    async fn parallel_extension_race_prefers_extension_when_fast_and_falls_back_when_missing() {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    break;
+                };
+                tokio::spawn(async move {
+                    let mut reader = BufReader::new(&mut socket);
+                    let mut line = String::new();
+                    let _ = reader.read_line(&mut line).await;
+                    let target = line.split_whitespace().nth(1).unwrap_or("");
+                    let body = if target.starts_with("/search") && target.contains("Blinding") {
+                        r#"{"tracks":[{"id":"ext-1","title":"Blinding Lights","artist":"The Weeknd","duration":200}]}"#
+                    } else if target.starts_with("/search") {
+                        r#"{"tracks":[]}"#
+                    } else if target.starts_with("/stream/ext-1?quality=lossless") {
+                        r#"{"url":"https://cdn.example/blinding.flac","format":"flac","quality":"lossless","codec":"flac"}"#
+                    } else {
+                        ""
+                    };
+                    let resp = if body.is_empty() {
+                        "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".to_string()
+                    } else {
+                        format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                            body.len()
+                        )
+                    };
+                    let _ = socket.write_all(resp.as_bytes()).await;
+                });
+            }
+        });
+
+        struct SlowFallbackResolver {
+            manifest: PluginManifest,
+        }
+        #[async_trait]
+        impl Plugin for SlowFallbackResolver {
+            fn manifest(&self) -> &PluginManifest {
+                &self.manifest
+            }
+            fn as_stream_resolver(&self) -> Option<&dyn StreamResolverPlugin> {
+                Some(self)
+            }
+        }
+        #[async_trait]
+        impl StreamResolverPlugin for SlowFallbackResolver {
+            async fn resolve_stream(
+                &self,
+                track: &Track,
+                _quality: StreamQuality,
+            ) -> PluginResult<AudioStream> {
+                tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+                Ok(AudioStream {
+                    url: format!("https://fallback.example/{}.webm", track.id),
+                    mime_type: "audio/webm; codecs=\"opus\"".into(),
+                    bitrate: 160,
+                    expires_at: None,
+                    headers: None,
+                    resolver_plugin_id: self.manifest.id.clone(),
+                    resolved_track_id: Some(track.id.clone()),
+                })
+            }
+        }
+
+        let db = Arc::new(Database::open_in_memory().unwrap());
+        extension320::add_server(&db, "Local".into(), format!("http://127.0.0.1:{port}")).unwrap();
+        extension320::set_prefer_first(&db, true).unwrap();
+
+        let host = Arc::new(PluginHost::new(Arc::clone(&db)));
+        host.register(Arc::new(SlowFallbackResolver {
+            manifest: make_manifest("ytmusic", vec![PluginCapability::StreamResolver]),
+        }))
+        .unwrap();
+
+        let matched_track = Track {
+            id: "yt-1".into(),
+            plugin_id: "ytmusic".into(),
+            title: "Blinding Lights".into(),
+            artists: vec!["The Weeknd".into()],
+            album: None,
+            album_id: None,
+            duration_ms: 200_000,
+            isrc: None,
+            artwork_url: None,
+            explicit: None,
+        };
+        let s1 = host.resolve_stream(&matched_track, StreamQuality::High).await.unwrap();
+        assert_eq!(s1.mime_type, "audio/flac");
+        assert_eq!(s1.bitrate, 1411);
+
+        let missing_track = Track {
+            id: "yt-2".into(),
+            plugin_id: "ytmusic".into(),
+            title: "Only On YouTube".into(),
+            artists: vec!["Indie".into()],
+            album: None,
+            album_id: None,
+            duration_ms: 150_000,
+            isrc: None,
+            artwork_url: None,
+            explicit: None,
+        };
+        let s2 = host.resolve_stream(&missing_track, StreamQuality::High).await.unwrap();
+        assert_eq!(s2.url, "https://fallback.example/yt-2.webm");
+    }
 }
 
 fn cache_stream_entry(
@@ -1328,6 +1491,51 @@ fn cache_stream_entry(
         }
         cache_guard.insert(key.clone(), (stream.clone(), cached_until));
     }
+}
+
+async fn resolve_via_plugin_inner(
+    db: &Database,
+    resolver_plugin: &Arc<dyn Plugin>,
+    resolver_id: &str,
+    track_owned: &Track,
+    quality: StreamQuality,
+) -> InFlightStreamResult {
+    let Some(resolver) = resolver_plugin.as_stream_resolver() else {
+        return Err(PluginError::UnsupportedCapability(format!(
+            "{resolver_id}: stream_resolver"
+        ))
+        .into());
+    };
+
+    let lookup_track = if resolver_id == track_owned.plugin_id {
+        track_owned.clone()
+    } else {
+        match_cross_plugin_track_with_db(db, track_owned, resolver_plugin, resolver_id)
+            .await
+            .map_err(InFlightError::from)?
+    };
+
+    let stream = resolver
+        .resolve_stream(&lookup_track, quality)
+        .await
+        .map_err(InFlightError::from)?;
+
+    if resolver_id != track_owned.plugin_id {
+        if let Some(resolved_id) = stream.resolved_track_id.as_deref() {
+            let confidence = if lookup_track.id == resolved_id {
+                TrackMatcher::score_candidate(track_owned, &lookup_track).max(0.8)
+            } else {
+                0.8
+            };
+            if let Err(err) =
+                TrackMatcher::cache_match(db, track_owned, resolver_id, resolved_id, confidence)
+            {
+                warn!(error = %err, "failed to cache resolved stream match");
+            }
+        }
+    }
+
+    Ok(stream)
 }
 
 async fn await_in_flight(mut rx: InFlightStreamReceiver) -> AppResult<AudioStream> {

@@ -1,8 +1,11 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use agmusic_plugin_api::{
-    ImportPage, ImportSource, LyricLine, Lyrics, LyricsPlugin, Plugin, PluginCapability, PluginError,
-    PluginManifest, PluginResult, PlaylistImportPlugin, ScrobblerPlugin, Track,
+    Album, AlbumDetail, Artist, ArtistDetail, AudioStream, CatalogPlugin, FeedSection, ImportPage,
+    ImportSource, LyricLine, Lyrics, LyricsPlugin, Plugin, PluginCapability, PluginError,
+    PluginManifest, PluginResult, Playlist, PlaylistImportPlugin, ScrobblerPlugin, SearchResult,
+    SearchType, StreamQuality, StreamResolverPlugin, Track,
 };
 use async_trait::async_trait;
 use serde::Deserialize;
@@ -15,18 +18,21 @@ const MAX_LYRIC_LINE_CHARS: usize = 500;
 const MAX_PLAIN_CHARS: usize = 200_000;
 const MAX_IMPORT_SOURCES: usize = 500;
 const MAX_IMPORT_PAGE_TRACKS: usize = 500;
+const MAX_CATALOG_ITEMS: usize = 200;
+const MAX_FEED_SECTIONS: usize = 30;
 const MAX_FIELD_CHARS: usize = 500;
+const MAX_URL_CHARS: usize = 2_048;
 
 /// A plugin implemented by a JavaScript entry file running in the QuickJS sandbox.
 ///
-/// Supported capabilities in API v2:
-/// - `scrobbler`: global functions `nowPlaying(track)` and `scrobble(track, playedAtUnix)`.
-/// - `lyrics`: global function `getLyrics(track)` returning `{ synced?: [{timeMs, text}], plain?: string }`
-///   (or `null`/`undefined` when nothing was found).
-///
-/// - `playlist_import`: global functions `listSources()` returning `[{id, name, trackCount?}]` and
-///   `fetchPlaylist(sourceId, cursor)` returning `{tracks: [track], next?: string}`. The host does
-///   the catalog matching and creates the local playlists.
+/// Supported capabilities in API v3:
+/// - `catalog`: `search(query, searchType)`, `getHomeFeed()`, `getUserPlaylists()`,
+///   `getPlaylistTracks(playlistId)`, `getAlbum(albumId)`, `getArtist(artistId)`, and optional
+///   `getSearchSuggestions(query)`, `getRelatedTracks(trackId)`.
+/// - `stream_resolver`: `resolveStream(track, quality)`.
+/// - `scrobbler`: `nowPlaying(track)` and `scrobble(track, playedAtUnix)`.
+/// - `lyrics`: `getLyrics(track)` returning `{ synced?: [{timeMs, text}], plain?: string }`.
+/// - `playlist_import`: `listSources()` and `fetchPlaylist(sourceId, cursor)`.
 ///
 /// Any of the functions may be async.
 pub struct JsPlugin {
@@ -45,10 +51,14 @@ impl JsPlugin {
         for cap in &manifest.capabilities {
             if !matches!(
                 cap,
-                PluginCapability::Scrobbler | PluginCapability::Lyrics | PluginCapability::PlaylistImport
+                PluginCapability::Catalog
+                    | PluginCapability::StreamResolver
+                    | PluginCapability::Scrobbler
+                    | PluginCapability::Lyrics
+                    | PluginCapability::PlaylistImport
             ) {
                 return Err(PluginError::InvalidManifest(format!(
-                    "capability {cap:?} is not supported for JS plugins in API v2"
+                    "capability {cap:?} is not supported for JS plugins"
                 )));
             }
         }
@@ -73,6 +83,16 @@ impl JsPlugin {
 impl Plugin for JsPlugin {
     fn manifest(&self) -> &PluginManifest {
         &self.manifest
+    }
+
+    fn as_catalog(&self) -> Option<&dyn CatalogPlugin> {
+        self.manifest.has_capability(PluginCapability::Catalog).then_some(self)
+    }
+
+    fn as_stream_resolver(&self) -> Option<&dyn StreamResolverPlugin> {
+        self.manifest
+            .has_capability(PluginCapability::StreamResolver)
+            .then_some(self)
     }
 
     fn as_scrobbler(&self) -> Option<&dyn ScrobblerPlugin> {
@@ -269,5 +289,427 @@ impl PlaylistImportPlugin for JsPlugin {
             Some(json) => parse_import_page(&self.manifest.id, &json),
             None => Ok(ImportPage::default()),
         }
+    }
+}
+
+fn clip_url(s: Option<String>) -> Option<String> {
+    s.map(|u| u.trim().chars().take(MAX_URL_CHARS).collect::<String>())
+        .filter(|u| u.starts_with("http://") || u.starts_with("https://"))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct JsTrack {
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    artists: Vec<String>,
+    #[serde(default)]
+    album: Option<String>,
+    #[serde(default)]
+    album_id: Option<String>,
+    #[serde(default)]
+    duration_ms: Option<f64>,
+    #[serde(default)]
+    isrc: Option<String>,
+    #[serde(default)]
+    artwork_url: Option<String>,
+    #[serde(default)]
+    explicit: Option<bool>,
+}
+
+impl JsTrack {
+    fn into_model(self, plugin_id: &str) -> Option<Track> {
+        let id = clip(&self.id);
+        let title = clip(&self.title);
+        if id.is_empty() || title.is_empty() {
+            return None;
+        }
+        Some(Track {
+            id,
+            plugin_id: plugin_id.to_string(),
+            title,
+            artists: self.artists.iter().map(|a| clip(a)).filter(|a| !a.is_empty()).collect(),
+            album: self.album.map(|a| clip(&a)).filter(|a| !a.is_empty()),
+            album_id: self.album_id.map(|a| clip(&a)).filter(|a| !a.is_empty()),
+            duration_ms: self
+                .duration_ms
+                .filter(|d| d.is_finite() && *d >= 0.0)
+                .map_or(0, |d| d as u64),
+            isrc: self.isrc.map(|s| clip(&s)).filter(|s| !s.is_empty()),
+            artwork_url: clip_url(self.artwork_url),
+            explicit: self.explicit,
+        })
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct JsAlbum {
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    artists: Vec<String>,
+    #[serde(default)]
+    artwork_url: Option<String>,
+    #[serde(default)]
+    release_year: Option<u16>,
+    #[serde(default)]
+    track_count: Option<u32>,
+}
+
+impl JsAlbum {
+    fn into_model(self, plugin_id: &str) -> Option<Album> {
+        let id = clip(&self.id);
+        let title = clip(&self.title);
+        if id.is_empty() || title.is_empty() {
+            return None;
+        }
+        Some(Album {
+            id,
+            plugin_id: plugin_id.to_string(),
+            title,
+            artists: self.artists.iter().map(|a| clip(a)).filter(|a| !a.is_empty()).collect(),
+            artwork_url: clip_url(self.artwork_url),
+            release_year: self.release_year,
+            track_count: self.track_count,
+        })
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct JsArtist {
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    artwork_url: Option<String>,
+    #[serde(default)]
+    followers: Option<u64>,
+}
+
+impl JsArtist {
+    fn into_model(self, plugin_id: &str) -> Option<Artist> {
+        let id = clip(&self.id);
+        let name = clip(&self.name);
+        if id.is_empty() || name.is_empty() {
+            return None;
+        }
+        Some(Artist {
+            id,
+            plugin_id: plugin_id.to_string(),
+            name,
+            artwork_url: clip_url(self.artwork_url),
+            followers: self.followers,
+        })
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct JsPlaylist {
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    description: Option<String>,
+    #[serde(default)]
+    owner: Option<String>,
+    #[serde(default)]
+    artwork_url: Option<String>,
+    #[serde(default)]
+    track_count: u32,
+}
+
+impl JsPlaylist {
+    fn into_model(self, plugin_id: &str) -> Option<Playlist> {
+        let id = clip(&self.id);
+        let title = clip(&self.title);
+        if id.is_empty() || title.is_empty() {
+            return None;
+        }
+        Some(Playlist {
+            id,
+            plugin_id: plugin_id.to_string(),
+            title,
+            description: self.description.map(|s| clip(&s)).filter(|s| !s.is_empty()),
+            owner: self.owner.map(|s| clip(&s)).filter(|s| !s.is_empty()),
+            artwork_url: clip_url(self.artwork_url),
+            track_count: self.track_count,
+        })
+    }
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct JsSearchResult {
+    #[serde(default)]
+    tracks: Vec<JsTrack>,
+    #[serde(default)]
+    albums: Vec<JsAlbum>,
+    #[serde(default)]
+    artists: Vec<JsArtist>,
+    #[serde(default)]
+    playlists: Vec<JsPlaylist>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct JsFeedSection {
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    tracks: Vec<JsTrack>,
+    #[serde(default)]
+    albums: Vec<JsAlbum>,
+    #[serde(default)]
+    playlists: Vec<JsPlaylist>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct JsAlbumDetail {
+    album: JsAlbum,
+    #[serde(default)]
+    tracks: Vec<JsTrack>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct JsArtistDetail {
+    artist: JsArtist,
+    #[serde(default)]
+    top_tracks: Vec<JsTrack>,
+    #[serde(default)]
+    albums: Vec<JsAlbum>,
+    #[serde(default)]
+    singles: Vec<JsAlbum>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct JsAudioStream {
+    url: String,
+    #[serde(default)]
+    mime_type: Option<String>,
+    #[serde(default)]
+    bitrate: Option<u32>,
+    #[serde(default)]
+    expires_at: Option<i64>,
+    #[serde(default)]
+    headers: Option<HashMap<String, String>>,
+    #[serde(default)]
+    resolved_track_id: Option<String>,
+}
+
+fn enc_json<T: serde::Serialize + ?Sized>(val: &T) -> PluginResult<String> {
+    serde_json::to_string(val).map_err(|e| PluginError::Internal(e.to_string()))
+}
+
+#[async_trait]
+impl CatalogPlugin for JsPlugin {
+    async fn search(&self, query: &str, search_type: SearchType) -> PluginResult<SearchResult> {
+        let Some(json) = self
+            .call("search", vec![enc_json(query)?, enc_json(&search_type)?])
+            .await?
+        else {
+            return Ok(SearchResult::default());
+        };
+        let raw: Option<JsSearchResult> = serde_json::from_str(&json)
+            .map_err(|e| PluginError::Internal(format!("invalid search result: {e}")))?;
+        let raw = raw.unwrap_or_default();
+        let pid = &self.manifest.id;
+        Ok(SearchResult {
+            tracks: raw.tracks.into_iter().take(MAX_CATALOG_ITEMS).filter_map(|t| t.into_model(pid)).collect(),
+            albums: raw.albums.into_iter().take(MAX_CATALOG_ITEMS).filter_map(|a| a.into_model(pid)).collect(),
+            artists: raw.artists.into_iter().take(MAX_CATALOG_ITEMS).filter_map(|a| a.into_model(pid)).collect(),
+            playlists: raw.playlists.into_iter().take(MAX_CATALOG_ITEMS).filter_map(|p| p.into_model(pid)).collect(),
+        })
+    }
+
+    async fn get_home_feed(&self) -> PluginResult<Vec<FeedSection>> {
+        let json = match self.call("getHomeFeed", vec![]).await {
+            Ok(Some(j)) => j,
+            Ok(None) | Err(PluginError::Unsupported(_)) => return Ok(Vec::new()),
+            Err(e) => return Err(e),
+        };
+        let raw: Option<Vec<JsFeedSection>> = serde_json::from_str(&json)
+            .map_err(|e| PluginError::Internal(format!("invalid getHomeFeed result: {e}")))?;
+        let pid = &self.manifest.id;
+        Ok(raw
+            .unwrap_or_default()
+            .into_iter()
+            .take(MAX_FEED_SECTIONS)
+            .enumerate()
+            .filter_map(|(i, s)| {
+                let title = clip(&s.title);
+                if title.is_empty() {
+                    return None;
+                }
+                let id = clip(&s.id);
+                Some(FeedSection {
+                    id: if id.is_empty() { format!("{pid}-feed-{i}") } else { id },
+                    title,
+                    tracks: s.tracks.into_iter().take(MAX_CATALOG_ITEMS).filter_map(|t| t.into_model(pid)).collect(),
+                    albums: s.albums.into_iter().take(MAX_CATALOG_ITEMS).filter_map(|a| a.into_model(pid)).collect(),
+                    playlists: s.playlists.into_iter().take(MAX_CATALOG_ITEMS).filter_map(|p| p.into_model(pid)).collect(),
+                })
+            })
+            .collect())
+    }
+
+    async fn get_user_playlists(&self) -> PluginResult<Vec<Playlist>> {
+        let json = match self.call("getUserPlaylists", vec![]).await {
+            Ok(Some(j)) => j,
+            Ok(None) | Err(PluginError::Unsupported(_)) => return Ok(Vec::new()),
+            Err(e) => return Err(e),
+        };
+        let raw: Option<Vec<JsPlaylist>> = serde_json::from_str(&json)
+            .map_err(|e| PluginError::Internal(format!("invalid getUserPlaylists result: {e}")))?;
+        let pid = &self.manifest.id;
+        Ok(raw
+            .unwrap_or_default()
+            .into_iter()
+            .take(MAX_CATALOG_ITEMS)
+            .filter_map(|p| p.into_model(pid))
+            .collect())
+    }
+
+    async fn get_playlist_tracks(&self, playlist_id: &str) -> PluginResult<Vec<Track>> {
+        let Some(json) = self
+            .call("getPlaylistTracks", vec![enc_json(playlist_id)?])
+            .await?
+        else {
+            return Ok(Vec::new());
+        };
+        let raw: Option<Vec<JsTrack>> = serde_json::from_str(&json)
+            .map_err(|e| PluginError::Internal(format!("invalid getPlaylistTracks result: {e}")))?;
+        let pid = &self.manifest.id;
+        Ok(raw
+            .unwrap_or_default()
+            .into_iter()
+            .take(MAX_CATALOG_ITEMS)
+            .filter_map(|t| t.into_model(pid))
+            .collect())
+    }
+
+    async fn get_album(&self, album_id: &str) -> PluginResult<AlbumDetail> {
+        let json = self
+            .call("getAlbum", vec![enc_json(album_id)?])
+            .await?
+            .ok_or_else(|| PluginError::NotFound(format!("album `{album_id}` not found")))?;
+        let raw: JsAlbumDetail = serde_json::from_str(&json)
+            .map_err(|e| PluginError::Internal(format!("invalid getAlbum result: {e}")))?;
+        let pid = &self.manifest.id;
+        let album = raw
+            .album
+            .into_model(pid)
+            .ok_or_else(|| PluginError::Internal("getAlbum returned invalid album".into()))?;
+        Ok(AlbumDetail {
+            album,
+            tracks: raw
+                .tracks
+                .into_iter()
+                .take(MAX_CATALOG_ITEMS)
+                .filter_map(|t| t.into_model(pid))
+                .collect(),
+        })
+    }
+
+    async fn get_artist(&self, artist_id: &str) -> PluginResult<ArtistDetail> {
+        let json = self
+            .call("getArtist", vec![enc_json(artist_id)?])
+            .await?
+            .ok_or_else(|| PluginError::NotFound(format!("artist `{artist_id}` not found")))?;
+        let raw: JsArtistDetail = serde_json::from_str(&json)
+            .map_err(|e| PluginError::Internal(format!("invalid getArtist result: {e}")))?;
+        let pid = &self.manifest.id;
+        let artist = raw
+            .artist
+            .into_model(pid)
+            .ok_or_else(|| PluginError::Internal("getArtist returned invalid artist".into()))?;
+        Ok(ArtistDetail {
+            artist,
+            top_tracks: raw.top_tracks.into_iter().take(MAX_CATALOG_ITEMS).filter_map(|t| t.into_model(pid)).collect(),
+            albums: raw.albums.into_iter().take(MAX_CATALOG_ITEMS).filter_map(|a| a.into_model(pid)).collect(),
+            singles: raw.singles.into_iter().take(MAX_CATALOG_ITEMS).filter_map(|a| a.into_model(pid)).collect(),
+        })
+    }
+
+    async fn get_search_suggestions(&self, query: &str) -> PluginResult<Vec<String>> {
+        let json = match self.call("getSearchSuggestions", vec![enc_json(query)?]).await {
+            Ok(Some(j)) => j,
+            Ok(None) | Err(PluginError::Unsupported(_)) => return Ok(Vec::new()),
+            Err(e) => return Err(e),
+        };
+        let raw: Option<Vec<String>> = serde_json::from_str(&json)
+            .map_err(|e| PluginError::Internal(format!("invalid getSearchSuggestions result: {e}")))?;
+        Ok(raw
+            .unwrap_or_default()
+            .into_iter()
+            .take(25)
+            .map(|s| clip(&s))
+            .filter(|s| !s.is_empty())
+            .collect())
+    }
+
+    async fn get_related_tracks(&self, track_id: &str) -> PluginResult<Vec<Track>> {
+        let json = match self.call("getRelatedTracks", vec![enc_json(track_id)?]).await {
+            Ok(Some(j)) => j,
+            Ok(None) | Err(PluginError::Unsupported(_)) => return Ok(Vec::new()),
+            Err(e) => return Err(e),
+        };
+        let raw: Option<Vec<JsTrack>> = serde_json::from_str(&json)
+            .map_err(|e| PluginError::Internal(format!("invalid getRelatedTracks result: {e}")))?;
+        let pid = &self.manifest.id;
+        Ok(raw
+            .unwrap_or_default()
+            .into_iter()
+            .take(MAX_CATALOG_ITEMS)
+            .filter_map(|t| t.into_model(pid))
+            .collect())
+    }
+}
+
+#[async_trait]
+impl StreamResolverPlugin for JsPlugin {
+    async fn resolve_stream(
+        &self,
+        track: &Track,
+        quality: StreamQuality,
+    ) -> PluginResult<AudioStream> {
+        let json = self
+            .call("resolveStream", vec![track_json(track)?, enc_json(&quality)?])
+            .await?
+            .ok_or_else(|| {
+                PluginError::NotFound(format!("no stream returned for `{}`", track.id))
+            })?;
+        let raw: JsAudioStream = serde_json::from_str(&json)
+            .map_err(|e| PluginError::Internal(format!("invalid resolveStream result: {e}")))?;
+        let url = clip_url(Some(raw.url)).ok_or_else(|| {
+            PluginError::Internal("resolveStream returned non-http(s) url".into())
+        })?;
+        Ok(AudioStream {
+            url,
+            mime_type: raw
+                .mime_type
+                .map(|m| clip(&m))
+                .filter(|m| !m.is_empty())
+                .unwrap_or_else(|| "audio/mp4".to_string()),
+            bitrate: raw.bitrate.unwrap_or(128),
+            expires_at: raw.expires_at,
+            headers: raw.headers.filter(|h| !h.is_empty()),
+            resolver_plugin_id: self.manifest.id.clone(),
+            resolved_track_id: raw.resolved_track_id.map(|id| clip(&id)).filter(|id| !id.is_empty()),
+        })
     }
 }

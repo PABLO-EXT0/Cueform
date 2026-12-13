@@ -175,19 +175,26 @@ pub fn run() {
                 plugins::oauth::OAuthManager::new(Arc::clone(&db), Arc::clone(&secrets))
                     .map_err(|e| format!("oauth init failed: {e}"))?,
             );
-            plugins::bootstrap::register_installed_plugins(
-                &plugin_host,
-                &app_data_dir.join("plugins"),
+            let js_backend = plugins::bootstrap::build_js_backend(
                 Arc::clone(&db),
                 Some(Arc::clone(&secrets)),
                 Some(Arc::clone(&oauth)),
             );
+            plugins::bootstrap::register_installed_plugins_with_backend(
+                &plugin_host,
+                &app_data_dir.join("plugins"),
+                js_backend.clone(),
+            );
 
-            let store_service = Arc::new(plugins::store::StoreService::new(
+            let mut store_svc = plugins::store::StoreService::new(
                 Arc::clone(&db),
                 app_data_dir.join("plugins"),
                 env!("CARGO_PKG_VERSION"),
-            )?);
+            )?;
+            if let Some(backend) = js_backend {
+                store_svc = store_svc.with_live_host(Arc::clone(&plugin_host), backend);
+            }
+            let store_service = Arc::new(store_svc);
             store_service.spawn_scheduler();
             app.manage(Arc::clone(&store_service));
 

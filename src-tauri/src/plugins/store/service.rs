@@ -49,6 +49,8 @@ pub struct StoreService {
     plugins_dir: PathBuf,
     app_version: String,
     client: Client,
+    /// Optional live host + JS backend for hot-reloading plugins without restart.
+    live: Option<(Arc<crate::plugins::PluginHost>, Arc<dyn crate::plugins::js::HostBackend>)>,
     /// Serializes install/update/rollback/uninstall.
     lock: tokio::sync::Mutex<()>,
 }
@@ -70,8 +72,47 @@ impl StoreService {
             plugins_dir,
             app_version: app_version.to_string(),
             client,
+            live: None,
             lock: tokio::sync::Mutex::new(()),
         })
+    }
+
+    /// Attaches the live [`PluginHost`] and sandbox [`HostBackend`] for zero-restart hot-reload.
+    pub fn with_live_host(
+        mut self,
+        host: Arc<crate::plugins::PluginHost>,
+        backend: Arc<dyn crate::plugins::js::HostBackend>,
+    ) -> Self {
+        self.live = Some((host, backend));
+        self
+    }
+
+    fn hot_reload(&self, id: &str) -> bool {
+        let Some((ref host, ref backend)) = self.live else {
+            return false;
+        };
+        match crate::plugins::js::load_single_plugin(
+            host,
+            &self.plugins_dir,
+            id,
+            &self.app_version,
+            backend,
+        ) {
+            Ok(()) => {
+                info!(plugin = %id, "hot-reloaded JS plugin");
+                true
+            }
+            Err(err) => {
+                warn!(plugin = %id, %err, "hot-reload failed; restart required");
+                false
+            }
+        }
+    }
+
+    fn hot_unload(&self, id: &str) {
+        if let Some((ref host, _)) = self.live {
+            let _ = host.unregister(id);
+        }
     }
 
     // ---- persisted state -------------------------------------------------------------
@@ -254,8 +295,14 @@ impl StoreService {
             },
         );
         self.save_installed(&map)?;
-        info!(plugin = %entry.id, version = %entry.version, verified, "installed store plugin");
-        Ok(InstallResult { id: entry.id.clone(), version: manifest.version, verified, restart_required: true })
+        let reloaded = self.hot_reload(&entry.id);
+        info!(plugin = %entry.id, version = %entry.version, verified, reloaded, "installed store plugin");
+        Ok(InstallResult {
+            id: entry.id.clone(),
+            version: manifest.version,
+            verified,
+            restart_required: !reloaded,
+        })
     }
 
     pub async fn install(
@@ -317,6 +364,7 @@ impl StoreService {
                 Decision::NeedsApproval(a) => a.clone(),
                 _ => Vec::new(),
             };
+            let mut restart_required = false;
             if apply && decision == Decision::AutoApply {
                 let _g = self.lock.lock().await;
                 // Re-read under the lock: the record may have changed since the snapshot.
@@ -325,7 +373,9 @@ impl StoreService {
                     continue;
                 }
                 match self.install_entry(entry, &rec.repo_url).await {
-                    Ok(_) => {}
+                    Ok(res) => {
+                        restart_required = res.restart_required;
+                    }
                     Err(e) => {
                         warn!(plugin = %id, error = %e, "auto-update failed");
                         status = UpdateStatus::Available;
@@ -340,6 +390,7 @@ impl StoreService {
                 to_version: entry.version.clone(),
                 status,
                 added_permissions: added,
+                restart_required,
             });
         }
         Ok(found)
@@ -352,6 +403,7 @@ impl StoreService {
         map.remove(id);
         self.save_installed(&map)?;
         let _ = self.db.delete_setting(&format!("{SETTING_AUTO_UPDATE_PREFIX}{id}"));
+        self.hot_unload(id);
         Ok(())
     }
 
@@ -372,7 +424,13 @@ impl StoreService {
         self.save_installed(&map)?;
         // Do not immediately re-update to the version just rolled back from.
         self.set_auto_update(id, false)?;
-        Ok(InstallResult { id: id.to_string(), version: manifest.version, verified, restart_required: true })
+        let reloaded = self.hot_reload(id);
+        Ok(InstallResult {
+            id: id.to_string(),
+            version: manifest.version,
+            verified,
+            restart_required: !reloaded,
+        })
     }
 
     /// Spawns the startup + every-6h background update check (auto-applies per policy).

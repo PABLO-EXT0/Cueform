@@ -15,7 +15,7 @@ pub enum PluginCapability {
 }
 
 /// Current plugin API version understood by this host.
-pub const PLUGIN_API_VERSION: u32 = 2;
+pub const PLUGIN_API_VERSION: u32 = 3;
 
 /// Permissions a plugin declares. Everything is denied unless listed here.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

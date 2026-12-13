@@ -1,6 +1,7 @@
-import { CheckCircle2, Power, RefreshCw, Sliders } from 'lucide-react';
+import { CheckCircle2, LogIn, Power, RefreshCw, Sliders } from 'lucide-react';
 import { useState } from 'react';
 import { PluginImportDialog } from '../plugins/PluginImportDialog';
+import { PluginOAuthModal } from '../plugins/PluginOAuthModal';
 import { PluginSettingsModal } from '../plugins/PluginSettingsModal';
 import { PluginStoreTab } from '../plugins/PluginStoreTab';
 import { usePluginStore } from '../../stores/usePluginStore';
@@ -19,9 +20,11 @@ export function PluginsView() {
   const [tab, setTab] = useState<'installed' | 'store'>('installed');
   const [importPluginId, setImportPluginId] = useState<string | null>(null);
   const [configPluginId, setConfigPluginId] = useState<string | null>(null);
+  const [oauthPluginId, setOauthPluginId] = useState<string | null>(null);
   const plugins = usePluginStore((s) => s.plugins);
   const importPlugin = plugins.find((p) => p.manifest.id === importPluginId) ?? null;
   const configPlugin = plugins.find((p) => p.manifest.id === configPluginId) ?? null;
+  const oauthPlugin = plugins.find((p) => p.manifest.id === oauthPluginId) ?? null;
   const loading = usePluginStore((s) => s.loading);
   const activeCatalogPluginId = usePluginStore((s) => s.activeCatalogPluginId);
   const fetchPlugins = usePluginStore((s) => s.fetchPlugins);
@@ -152,6 +155,18 @@ export function PluginsView() {
                     </button>
                   )}
 
+                  {manifest.oauth && (
+                    <button
+                      type="button"
+                      disabled={!enabled}
+                      onClick={() => setOauthPluginId(manifest.id)}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[rgba(212,175,106,0.36)] bg-[rgba(212,175,106,0.12)] px-3 py-2 text-xs font-medium text-[#D4AF6A] transition-colors hover:bg-[rgba(212,175,106,0.2)] disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <LogIn className="h-3.5 w-3.5" strokeWidth={1.5} />
+                      <span>Account</span>
+                    </button>
+                  )}
+
                   {manifest.settings && manifest.settings.length > 0 && (
                     <button
                       type="button"
@@ -210,6 +225,9 @@ export function PluginsView() {
       )}
       {configPlugin && (
         <PluginSettingsModal plugin={configPlugin} onClose={() => setConfigPluginId(null)} />
+      )}
+      {oauthPlugin && (
+        <PluginOAuthModal plugin={oauthPlugin} onClose={() => setOauthPluginId(null)} />
       )}
     </div>
   );

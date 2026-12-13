@@ -67,6 +67,22 @@ fn load_one(
     host.register(Arc::new(plugin)).map_err(|e| e.to_string())
 }
 
+/// Loads (or hot-reloads) a single installed JS plugin from `<plugins_dir>/<id>/`.
+pub fn load_single_plugin(
+    host: &PluginHost,
+    plugins_dir: &Path,
+    id: &str,
+    app_version: &str,
+    backend: &Arc<dyn HostBackend>,
+) -> Result<(), String> {
+    let dir = plugins_dir.join(id);
+    if !dir.is_dir() {
+        return Err(format!("plugin directory `{}` not found", dir.display()));
+    }
+    let _ = host.unregister(id);
+    load_one(host, &dir, id, app_version, backend)
+}
+
 /// Scans `<plugins_dir>/<id>/plugin.json` and registers every valid JS plugin with `host`.
 /// One broken plugin never prevents the others (or the built-ins) from loading.
 pub fn load_installed_plugins(

@@ -82,6 +82,7 @@ export interface StoreUpdateInfo {
   toVersion: string;
   status: StoreUpdateStatus;
   addedPermissions: string[];
+  restartRequired?: boolean;
 }
 
 export interface StoreInstallResult {
