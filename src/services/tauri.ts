@@ -10,8 +10,6 @@ import type {
   CloudSyncResult,
   CloudSyncStatus,
   DownloadItem,
-  ExtensionConfig,
-  ExtensionTestResult,
   FeedSection,
   ImportBackupResult,
   ImportCsvResult,
@@ -651,43 +649,6 @@ export function resolveTrackVideo(
   });
 }
 
-/** Loads the configured high-bitrate extension servers and priority flag. */
-export function getExtensionConfig(): Promise<ExtensionConfig> {
-  return tauriInvoke<ExtensionConfig>('get_extension_config');
-}
-
-/** Adds a Cloudflare Worker extension server URL and returns the updated configuration. */
-export function addExtensionServer(
-  name: string,
-  baseUrl: string,
-): Promise<ExtensionConfig> {
-  return tauriInvoke<ExtensionConfig>('add_extension_server', {
-    name,
-    baseUrl,
-  });
-}
-
-/** Removes a configured extension server by ID and returns the updated configuration. */
-export function removeExtensionServer(id: string): Promise<ExtensionConfig> {
-  return tauriInvoke<ExtensionConfig>('remove_extension_server', { id });
-}
-
-/** Sets whether extension servers should be queried before YouTube during stream resolution. */
-export function setExtensionPreferFirst(
-  preferFirst: boolean,
-): Promise<ExtensionConfig> {
-  return tauriInvoke<ExtensionConfig>('set_extension_prefer_first', {
-    preferFirst,
-  });
-}
-
-/** Tests connectivity and sample bitrate against a deployed extension base URL. */
-export function testExtensionServer(
-  baseUrl: string,
-): Promise<ExtensionTestResult> {
-  return tauriInvoke<ExtensionTestResult>('test_extension_server', { baseUrl });
-}
-
 // --- Wave 2 Playback, Audio Devices, Logs, Cache, CSV, Stats & Discord RPC ---
 
 /** Configures crossfade duration in seconds (`0`..=`12`). */
@@ -755,15 +716,6 @@ export function resetAudioOutput(): Promise<void> {
 /** Clears stored playback logs. */
 export function clearPlaybackLogs(): Promise<void> {
   return tauriInvoke<void>('clear_playback_logs');
-}
-
-/** Sets whether high-bitrate extension servers prefer lossless FLAC/ALAC streams when available. */
-export function setExtensionPreferLossless(
-  preferLossless: boolean,
-): Promise<ExtensionConfig> {
-  return tauriInvoke<ExtensionConfig>('set_extension_prefer_lossless', {
-    preferLossless,
-  });
 }
 
 /** Returns current song and artwork cache byte usage and configured limits. */

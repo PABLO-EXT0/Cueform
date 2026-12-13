@@ -239,17 +239,17 @@ pub fn parse_ytdlp_json_stream(stdout: &str) -> Result<AudioStream, PluginError>
     })
 }
 
-/// Resolves a playable YouTube/YTMusic audio stream via desktop `yt-dlp`.
-pub async fn resolve_via_desktop_ytdlp(
-    app: &AppHandle,
-    url: &str,
-    cookie: Option<String>,
-) -> Result<AudioStream, PluginError> {
-    let bin = find_or_download_ytdlp(app)
-        .await
-        .map_err(|err| PluginError::Network(err.to_string()))?;
+fn is_retryable_cookie_error(msg: &str) -> bool {
+    let lower = msg.to_ascii_lowercase();
+    lower.contains("the page needs to be reloaded") || lower.contains("sign in to confirm")
+}
 
-    let mut cmd = tokio::process::Command::new(&bin);
+async fn run_ytdlp_once(
+    bin: &Path,
+    url: &str,
+    cookie: Option<&str>,
+) -> Result<AudioStream, PluginError> {
+    let mut cmd = tokio::process::Command::new(bin);
     cmd.kill_on_drop(true);
     cmd.args([
         "-f",
@@ -259,10 +259,10 @@ pub async fn resolve_via_desktop_ytdlp(
         "--no-warnings",
     ]);
 
-    let _cookie_guard = if let Some(raw_cookie) = cookie.filter(|c| !c.trim().is_empty()) {
+    let _cookie_guard = if let Some(raw_cookie) = cookie {
         let cookie_path =
             std::env::temp_dir().join(format!("agmusic-cookies-{}.txt", uuid::Uuid::new_v4()));
-        let body = format_netscape_cookies(&raw_cookie);
+        let body = format_netscape_cookies(raw_cookie);
         tokio::fs::write(&cookie_path, body)
             .await
             .map_err(|err| PluginError::Internal(format!("failed to stage cookie file: {err}")))?;
@@ -297,6 +297,35 @@ pub async fn resolve_via_desktop_ytdlp(
 
     let stdout = String::from_utf8_lossy(&output.stdout);
     parse_ytdlp_json_stream(&stdout)
+}
+
+/// Resolves a playable YouTube/YTMusic audio stream via desktop `yt-dlp`.
+pub async fn resolve_via_desktop_ytdlp(
+    app: &AppHandle,
+    url: &str,
+    cookie: Option<String>,
+) -> Result<AudioStream, PluginError> {
+    let bin = find_or_download_ytdlp(app)
+        .await
+        .map_err(|err| PluginError::Network(err.to_string()))?;
+
+    let cleaned_cookie = cookie
+        .map(|c| c.trim().to_string())
+        .filter(|c| !c.is_empty());
+
+    match run_ytdlp_once(&bin, url, cleaned_cookie.as_deref()).await {
+        Ok(stream) => Ok(stream),
+        Err(PluginError::Network(ref msg))
+            if cleaned_cookie.is_some() && is_retryable_cookie_error(msg) =>
+        {
+            tracing::warn!(
+                error = %msg,
+                "yt-dlp failed with cookie session error, retrying anonymously"
+            );
+            run_ytdlp_once(&bin, url, None).await
+        }
+        Err(err) => Err(err),
+    }
 }
 
 #[cfg(test)]
@@ -334,5 +363,18 @@ mod tests {
                 .map(String::as_str),
             Some("Mozilla/5.0")
         );
+    }
+
+    #[test]
+    fn retryable_cookie_error_matches_reload_and_signin_prompts() {
+        assert!(is_retryable_cookie_error(
+            "yt-dlp fallback failed: ERROR: [youtube] qp7U1B3bdEA: The page needs to be reloaded."
+        ));
+        assert!(is_retryable_cookie_error(
+            "ERROR: Sign in to confirm you’re not a bot"
+        ));
+        assert!(!is_retryable_cookie_error(
+            "ERROR: Video unavailable"
+        ));
     }
 }

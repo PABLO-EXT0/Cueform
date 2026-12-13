@@ -108,29 +108,6 @@ export interface ResolvedVideo {
   mimeType: string;
 }
 
-/** Configured high-bitrate extension server entry. */
-export interface ExtensionServer {
-  id: string;
-  name: string;
-  baseUrl: string;
-  enabled: boolean;
-}
-
-/** Persisted extension resolver configuration. */
-export interface ExtensionConfig {
-  preferFirst: boolean;
-  preferLossless: boolean;
-  servers: ExtensionServer[];
-}
-
-/** Connectivity and sample bitrate test result for an extension server. */
-export interface ExtensionTestResult {
-  ok: boolean;
-  latencyMs: number;
-  sampleBitrateKbps?: number;
-  message: string;
-}
-
 /** Available audio output endpoint reported by the host audio backend. */
 export interface AudioOutputDevice {
   id: string;
