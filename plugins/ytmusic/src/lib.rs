@@ -212,6 +212,10 @@ impl StreamResolverPlugin for YtMusicPlugin {
     async fn on_stream_rejected(&self, _track_id: &str) {
         self.client.clear_visitor_data().await;
     }
+
+    async fn on_stream_codec_unsupported(&self, track_id: &str, mime_type: &str) {
+        self.client.mark_codec_unsupported(track_id.trim(), mime_type);
+    }
 }
 
 fn build_cross_provider_query(track: &Track) -> String {
@@ -311,7 +315,7 @@ mod tests {
         parse_album_detail_response, parse_artist_detail_response, parse_duration_ms,
         parse_home_feed_response, parse_playlist_tracks_response, parse_related_tracks_response,
         parse_search_response, parse_search_suggestions_response, parse_ytdlp_json,
-        parse_ytdlp_video_json, search_params, select_best_audio_format, select_best_video_format,
+        parse_ytdlp_video_json, search_params, select_best_audio_format, select_best_audio_format_excluding, codec_exclusion_bit, codec_preference_rank, select_best_video_format,
         sha1_hex, AdaptiveAudioFormat,
     };
 
@@ -654,7 +658,8 @@ mod tests {
         assert_eq!(low.bitrate_bps, 52_000);
 
         let medium = select_best_audio_format(&formats, StreamQuality::Medium).expect("medium");
-        assert_eq!(medium.bitrate_bps, 130_000);
+        // Opus (52k) wins over AAC (130k) within the cap: codec preference dominates bitrate.
+        assert_eq!(medium.bitrate_bps, 52_000);
 
         let high = select_best_audio_format(&formats, StreamQuality::High).expect("high");
         assert_eq!(high.bitrate_bps, 165_000);
@@ -677,8 +682,22 @@ mod tests {
                 bitrate_bps: 256_000,
             },
         ];
-        let best_premium = select_best_audio_format(&premium_formats, StreamQuality::High).expect("256k");
-        assert_eq!(best_premium.bitrate_bps, 256_000);
+        // Opus is preferred over AAC even when AAC has a higher bitrate (Symphonia can't decode some AAC).
+        let best_premium = select_best_audio_format(&premium_formats, StreamQuality::High).expect("opus");
+        assert_eq!(best_premium.bitrate_bps, 160_000);
+        assert!(best_premium.mime_type.starts_with("audio/webm"));
+
+        // With Opus excluded (decoder rejected it), fall back to the best AAC.
+        let aac_only = select_best_audio_format_excluding(
+            &premium_formats,
+            StreamQuality::High,
+            codec_exclusion_bit("audio/webm; codecs=\"opus\""),
+        )
+        .expect("aac fallback");
+        assert_eq!(aac_only.bitrate_bps, 256_000);
+        assert_eq!(codec_preference_rank("audio/webm"), 2);
+        assert_eq!(codec_preference_rank("audio/mp4"), 1);
+        assert_eq!(codec_preference_rank("audio/ogg"), 0);
 
         // Codec preference tie-breaker at identical bitrate
         let tied = vec![

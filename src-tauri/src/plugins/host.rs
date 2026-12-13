@@ -581,6 +581,29 @@ impl PluginHost {
         }
     }
 
+    /// Evicts cached streams for `(plugin_id, track_id)` and tells `resolver_plugin_id` that the
+    /// player could not decode `mime_type`, so the next resolution picks another codec.
+    pub async fn notify_stream_codec_unsupported(
+        &self,
+        plugin_id: &str,
+        track_id: &str,
+        resolver_plugin_id: &str,
+        resolved_track_id: &str,
+        mime_type: &str,
+    ) {
+        self.invalidate_stream(plugin_id, track_id);
+        let plugin = self.plugins.read().ok().and_then(|g| {
+            g.get(resolver_plugin_id)
+                .filter(|e| e.enabled)
+                .map(|e| Arc::clone(&e.plugin))
+        });
+        if let Some(resolver) = plugin.as_ref().and_then(|p| p.as_stream_resolver()) {
+            resolver
+                .on_stream_codec_unsupported(resolved_track_id, mime_type)
+                .await;
+        }
+    }
+
     /// Returns `true` if a non-expired cached stream URL exists for `(plugin_id, track_id, quality)`.
     pub fn has_cached_stream(&self, plugin_id: &str, track_id: &str, quality: StreamQuality) -> bool {
         let now = Utc::now().timestamp();

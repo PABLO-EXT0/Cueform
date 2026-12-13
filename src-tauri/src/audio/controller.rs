@@ -1923,7 +1923,9 @@ impl PlaybackController {
             return self.get_state();
         }
 
-        for attempt in 0..=PLAYBACK_403_MAX_RETRIES {
+        let mut codec_retried = false;
+        let mut attempt = 0usize;
+        loop {
             let load = match tokio::time::timeout(
                 BACKEND_LOAD_TIMEOUT,
                 self.backend.load_and_play(&track, &stream),
@@ -1938,6 +1940,52 @@ impl PlaybackController {
             };
             match load {
                 Ok(()) => break,
+                Err(err) if should_retry_with_other_codec(&err.to_string(), codec_retried, is_offline) => {
+                    codec_retried = true;
+                    if self.play_generation.load(Ordering::SeqCst) != my_gen {
+                        return self.get_state();
+                    }
+                    warn!(
+                        track_id = %track.id,
+                        mime = %stream.mime_type,
+                        error = %err,
+                        "decoder rejected audio codec; retrying with next-best format"
+                    );
+                    self.logs.push(
+                        "warn",
+                        "retry",
+                        format!(
+                            "Unsupported codec {} for '{}' ({err}); retrying with another format",
+                            stream.mime_type, track.title
+                        ),
+                    );
+                    let resolved_id = stream
+                        .resolved_track_id
+                        .clone()
+                        .unwrap_or_else(|| track.id.clone());
+                    self.plugin_host
+                        .notify_stream_codec_unsupported(
+                            &track.plugin_id,
+                            &track.id,
+                            &stream.resolver_plugin_id,
+                            &resolved_id,
+                            &stream.mime_type,
+                        )
+                        .await;
+                    stream = match self.resolve_for_play(&track, effective_quality, my_gen).await {
+                        Ok(Some(fresh)) => fresh,
+                        Ok(None) => return self.get_state(),
+                        Err(resolve_err) => {
+                            if self.play_generation.load(Ordering::SeqCst) == my_gen {
+                                self.fail_play_and_reset(my_gen, resolve_err.to_string()).await;
+                            }
+                            return Err(resolve_err);
+                        }
+                    };
+                    if self.play_generation.load(Ordering::SeqCst) != my_gen {
+                        return self.get_state();
+                    }
+                }
                 Err(err)
                     if !is_offline
                         && attempt < PLAYBACK_403_MAX_RETRIES
@@ -1993,6 +2041,7 @@ impl PlaybackController {
                     if self.play_generation.load(Ordering::SeqCst) != my_gen {
                         return self.get_state();
                     }
+                    attempt += 1;
                 }
                 Err(err) => {
                     if self.play_generation.load(Ordering::SeqCst) == my_gen {
@@ -2498,6 +2547,17 @@ impl PlaybackController {
     }
 }
 
+/// True when the decoder cannot handle the stream's codec/profile (e.g. Symphonia "aac too complex").
+fn is_unsupported_codec_error(err: &str) -> bool {
+    let lower = err.to_ascii_lowercase();
+    lower.contains("unsupported audio codec") || lower.contains("unsupported feature")
+}
+
+/// Retry once with a different codec when the decoder rejected this one.
+fn should_retry_with_other_codec(err: &str, already_retried: bool, is_offline: bool) -> bool {
+    !already_retried && !is_offline && is_unsupported_codec_error(err)
+}
+
 fn is_retryable_stream_auth_error(err: &str) -> bool {
     let lower = err.to_ascii_lowercase();
     lower.contains("403")
@@ -2581,6 +2641,15 @@ fn pick_next_queue_index(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn codec_fallback_decision() {
+        let aac = "unsupported audio codec: unsupported feature: aac: aac too complex";
+        assert!(super::should_retry_with_other_codec(aac, false, false));
+        assert!(!super::should_retry_with_other_codec(aac, true, false));
+        assert!(!super::should_retry_with_other_codec(aac, false, true));
+        assert!(!super::should_retry_with_other_codec("HTTP 403 forbidden", false, false));
+    }
+
     use agmusic_plugin_api::{
         CatalogPlugin, Plugin, PluginCapability, PluginManifest, PluginResult, SearchResult,
         SearchType, StreamResolverPlugin,
