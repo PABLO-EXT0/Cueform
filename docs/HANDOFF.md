@@ -24,7 +24,7 @@
   - `core/discord.rs`: Pure-Rust non-blocking Discord Rich Presence IPC worker thread (`discord-rich-presence = "1.1"`, hardcoded default App ID `1579132044141662360`) showing active track metadata or `"In Vesper"` idle state with the Vesper logo and `vortexmc.space` button on desktop; zero-cost no-op stub on Android/iOS.
   - `plugins/`:
     - `plugins/ytmusic`: Pure-Rust InnerTube client (`ANDROID_VR`, `VISIONOS`, `TVHTML5_SIMPLY`, `IOS`) with optional cookie auth (`SAPISIDHASH` -> 256 kbps YouTube Music Premium streams with anonymous fallback), verified HTTP range probing for video streams, and AppImage-sanitized desktop `yt-dlp` fallback (`plugins/desktop_ytdlp.rs`).
-    - `src-tauri/src/plugins/extension320.rs`: Opt-in 320 kbps & Lossless (FLAC / ALAC via `?quality=lossless` with automatic fallback) extension source implementing Echo's Saavn extension contract (`GET /search?q=`, `GET /stream/{id}`). Automatic fallback to YouTube Music on no-match/timeout/error.
+    - `src-tauri/src/plugins/extension320.rs`: Opt-in 320 kbps & Lossless (FLAC / ALAC via `?quality=lossless` with automatic fallback) extension source implementing the Vesper high-bitrate stream worker contract (`GET /search?q=`, `GET /stream/{id}`). Automatic fallback to YouTube Music on no-match/timeout/error.
   - `core/downloads.rs`: High-concurrency (`8` concurrent tracks, `6`-chunk `2 MiB` pipelined `googlevideo` transfers, `pool_max_idle_per_host(32)`).
   - `core/sync.rs`: Private GitHub Gist bidirectional sync (`agmusic-sync.json`) syncing **playlists (LWW + tombstones), liked tracks (LWW timestamps + unlike tombstones), cross-device downloads (LWW + tombstones, Wi-Fi-only gating on Android), and ALL syncable settings** listed below. Uses `30s` foreground polling, focus/visibility sync triggers, content-aware Gist diffs, and race-free queued resyncs.
   - `core/secrets.rs`: `HybridSecretStore` on desktop (OS Keyring primary + `FileSecretStore` fallback so large YouTube Music cookies >2560 UTF-16 bytes work on Windows) and `FileSecretStore` on Android.
@@ -98,7 +98,7 @@ Keys stored in SQLite `settings` and synchronized via `CloudSyncPayload.settings
 
 ---
 
-## 4. Echo Music Port Backlog
+## 4. Vesper Feature Backlog
 
 - **Wave 1 (Shipped in v0.1.21)**:
   - Rebrand AGMusic -> **Vesper** + warm charcoal/gold icon & monochrome `ic_stat_vesper` notification icons
@@ -107,7 +107,7 @@ Keys stored in SQLite `settings` and synchronized via `CloudSyncPayload.settings
   - Live **Song | Video** segmented switch UI & initial video proxy architecture
   - Desktop pure-Rust Opus (`symphonia-opus`) playback
   - Fast 8x parallel / 6-chunk pipelined downloads + next-track pre-buffering
-  - Opt-in 320 kbps extension source (Echo Saavn protocol `/search?q=` + `/stream/{id}` + step-by-step Cloudflare Workers Settings guide), cloud-synced across devices
+  - Opt-in 320 kbps & lossless extension source (`workers/stream-worker` protocol `/search?q=` + `/stream/{id}` + step-by-step Cloudflare Workers Settings guide), cloud-synced across devices
 - **Wave 2 (Shipped in v0.1.22)**:
   - Audio behavior & playback ergonomics: configurable Crossfade (0–12s), Skip Silence, SponsorBlock auto-skip, Auto-skip on error, Data Saver, Pause on Mute, Resume on Bluetooth (Android), `-10s`/`+10s` seek buttons, Lossless / Hi-Res (FLAC/ALAC) extension support, Audio Output Device switcher, and Playback Logs dialog
   - Library, storage & stats (excluding Jellyfin/Navidrome): Song & artwork cache limits/clearing, Library track filter chips + sort + custom drag/move playlist ordering, YouTube Music URL playlist import, RFC-4180 CSV import/export, Blocked artists / Disliked songs + Hide Explicit / Video Songs / Shorts filters, and Listening Stats & Wrapped summary

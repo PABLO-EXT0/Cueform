@@ -867,30 +867,37 @@ export function SettingsView() {
         {/* Step-by-step Cloudflare Workers guide */}
         <div className="rounded-[var(--r-row)] border border-[rgba(244,241,234,0.08)] bg-[#0E0D0B] p-4 space-y-2.5">
           <p className="text-xs font-medium text-[#F4F1EA]">
-            Cloudflare Workers setup guide
+            Vesper Stream Worker setup guide (Cloudflare Workers)
           </p>
           <ol className="list-decimal space-y-2 pl-4 text-xs leading-relaxed text-[#A09A8E]">
             <li>
-              Clone or open{' '}
+              Open{' '}
               <code className="rounded-[4px] bg-[#1C1B18] px-1.5 py-0.5 font-mono text-[11px] text-[#F4F1EA]">
-                github.com/EchoMusicApp/saavn-extension
-              </code>
-              {' '}(build:{' '}
+                workers/stream-worker
+              </code>{' '}
+              in{' '}
+              <code className="rounded-[4px] bg-[#1C1B18] px-1.5 py-0.5 font-mono text-[11px] text-[#F4F1EA]">
+                github.com/PABLO-EXT0/agmusic
+              </code>{' '}
+              and deploy it:{' '}
               <code className="rounded-[4px] bg-[#1C1B18] px-1.5 py-0.5 font-mono text-[11px] text-[#D4AF6A]">
-                npm run check &amp;&amp; npm run test:echo
+                npm install &amp;&amp; npx wrangler deploy
               </code>
-              , deploy:{' '}
-              <code className="rounded-[4px] bg-[#1C1B18] px-1.5 py-0.5 font-mono text-[11px] text-[#D4AF6A]">
-                npx wrangler deploy
-              </code>
-              ).
+              .
             </li>
             <li>
-              Copy only the deployed{' '}
+              Optional for true lossless FLAC / ALAC: connect your own Navidrome / Subsonic server, Jellyfin server, or Cloudflare R2 bucket via Wrangler secrets (see{' '}
+              <code className="rounded-[4px] bg-[#1C1B18] px-1.5 py-0.5 font-mono text-[11px] text-[#F4F1EA]">
+                workers/stream-worker/README.md
+              </code>
+              ). Without extra configuration it falls back to 320 kbps AAC streams.
+            </li>
+            <li>
+              Copy the deployed{' '}
               <code className="rounded-[4px] bg-[#1C1B18] px-1.5 py-0.5 font-mono text-[11px] text-[#F4F1EA]">
                 *.workers.dev
               </code>{' '}
-              base URL (do not add{' '}
+              base URL (without{' '}
               <code className="rounded-[4px] bg-[#1C1B18] px-1.5 py-0.5 font-mono text-[11px] text-[#F4F1EA]">
                 /search
               </code>{' '}
@@ -898,14 +905,11 @@ export function SettingsView() {
               <code className="rounded-[4px] bg-[#1C1B18] px-1.5 py-0.5 font-mono text-[11px] text-[#F4F1EA]">
                 /stream
               </code>
-              ).
-            </li>
-            <li>
-              Paste below, optionally name it, press <strong className="font-medium text-[#F4F1EA]">Add</strong>, optionally <strong className="font-medium text-[#F4F1EA]">Test</strong>, and enable <strong className="font-medium text-[#F4F1EA]">&ldquo;Try my extension server first&rdquo;</strong> (automatically falls back to YouTube if there is no match).
+              ), paste it below, press <strong className="font-medium text-[#F4F1EA]">Add</strong>, optionally <strong className="font-medium text-[#F4F1EA]">Test</strong>, and enable <strong className="font-medium text-[#F4F1EA]">&ldquo;Try my extension server first&rdquo;</strong>.
             </li>
           </ol>
           <p className="pt-1 text-[11px] text-[#6D685E]">
-            Note: This is an unofficial third-party community source; deploy and operate your own worker responsibly.
+            Deploy and operate your own worker responsibly; Vesper automatically falls back to YouTube Music if there is no match.
           </p>
         </div>
 

@@ -25,7 +25,7 @@ import { usePlayerStore } from '../../stores/usePlayerStore';
 import { usePluginStore } from '../../stores/usePluginStore';
 import { useSettingsStore } from '../../stores/useSettingsStore';
 import { mediaKey } from '../../stores/utils';
-import type { Album, Playlist, StreamQuality, Track } from '../../types';
+import type { Album, Playlist, Track } from '../../types';
 import { formatStreamQualityBadge } from './format';
 import { SelectTracksButton } from './BulkSelectionBar';
 import { PullToRefresh } from './PullToRefresh';
@@ -33,26 +33,6 @@ import { TrackRow } from './TrackRow';
 import { Art } from './Art';
 import { SelectMenu } from './SelectMenu';
 import { SkeletonCard, SkeletonHero, SkeletonRow } from './Skeleton';
-
-function qualityToBitrateLabel(
-  quality: StreamQuality,
-  preferExtension: boolean,
-  preferLossless: boolean,
-): string {
-  if (preferExtension && preferLossless) {
-    return 'FLAC';
-  }
-  if (preferExtension) {
-    return '320 kbps';
-  }
-  if (quality === 'high') {
-    return '256 kbps';
-  }
-  if (quality === 'medium') {
-    return '160 kbps';
-  }
-  return '128 kbps';
-}
 
 function HorizontalTrackStrip({
   tracks,
@@ -158,8 +138,6 @@ export function HomeView() {
   const queryClient = useQueryClient();
   const downloadPlaylist = useDownloadStore((s) => s.downloadPlaylist);
   const downloadQuality = useSettingsStore((s) => s.downloadQuality);
-  const wifiQuality = useSettingsStore((s) => s.wifiQuality);
-  const extensionConfig = useSettingsStore((s) => s.extensionConfig);
   const offlineMode = useSettingsStore((s) => s.offlineMode);
   const setOfflineMode = useSettingsStore((s) => s.setOfflineMode);
   const isTrackHidden = useSettingsStore((s) => s.isTrackHidden);
@@ -242,15 +220,6 @@ export function HomeView() {
     }
     return collected;
   }, [savedAlbums, feedQuery.data]);
-
-  const preferExtension =
-    extensionConfig.preferFirst &&
-    extensionConfig.servers.some((s) => s.enabled);
-  const fallbackBitrateLabel = qualityToBitrateLabel(
-    wifiQuality,
-    preferExtension,
-    extensionConfig.preferLossless,
-  );
 
   const currentTrack = playback.currentTrack;
   const currentStream = playback.currentStream;
@@ -529,7 +498,6 @@ export function HomeView() {
                   track={track}
                   queue={recentTracks}
                   compact
-                  bitrateLabel={fallbackBitrateLabel}
                 />
               ))}
             </div>
