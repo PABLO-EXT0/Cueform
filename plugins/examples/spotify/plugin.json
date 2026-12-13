@@ -2,7 +2,7 @@
   "id": "spotify",
   "name": "Spotify",
   "version": "0.1.0",
-  "description": "Echo-style live Spotify catalog: browse home feeds, search tracks/albums/artists/playlists with ISRC matching, and play via your active audio resolver.",
+  "description": "Live Spotify catalog: browse home feeds, search tracks/albums/artists/playlists with ISRC matching, and play via your active audio resolver.",
   "author": "Vesper Contributors",
   "capabilities": ["catalog", "playlist_import"],
   "apiVersion": 3,

@@ -6,13 +6,15 @@ import {
   ListMusic,
   Search,
   Settings,
+  Smartphone,
 } from 'lucide-react';
-import { getUserPlaylistTracks } from '../../services/tauri';
+import { getUserPlaylistTracks, isTauriRuntime } from '../../services/tauri';
 import { useDownloadStore } from '../../stores/useDownloadStore';
 import { useLibraryStore } from '../../stores/useLibraryStore';
 import type { AppTab } from '../../stores/useNavigationStore';
 import { usePlayerStore } from '../../stores/usePlayerStore';
 import { usePluginStore } from '../../stores/usePluginStore';
+import { useRemoteStore } from '../../stores/useRemoteStore';
 import { useToastStore } from '../../stores/useToastStore';
 import { toErrorMessage } from '../../stores/utils';
 import { SelectMenu } from '../shared/SelectMenu';
@@ -24,6 +26,7 @@ interface SidebarProps {
   activeTab: AppTab;
   onSelectTab: (tab: AppTab) => void;
   queueCount: number;
+  onOpenRemote?: () => void;
 }
 
 const NAV_ITEMS: Array<{
@@ -39,7 +42,7 @@ const NAV_ITEMS: Array<{
 ];
 
 /** Slim 220px warm-charcoal desktop navigation rail with brushed-gold active bar and compact playlists. */
-export function Sidebar({ activeTab, onSelectTab, queueCount }: SidebarProps) {
+export function Sidebar({ activeTab, onSelectTab, queueCount, onOpenRemote }: SidebarProps) {
   const plugins = usePluginStore((s) => s.plugins);
   const activeCatalogPluginId = usePluginStore((s) => s.activeCatalogPluginId);
   const setActiveCatalogPlugin = usePluginStore((s) => s.setActiveCatalogPlugin);
@@ -49,6 +52,14 @@ export function Sidebar({ activeTab, onSelectTab, queueCount }: SidebarProps) {
   const enqueueMany = usePlayerStore((s) => s.enqueueMany);
   const playNextMany = usePlayerStore((s) => s.playNextMany);
   const showToast = useToastStore((s) => s.showToast);
+  const remoteRunning = useRemoteStore((s) => s.status?.running ?? false);
+  const remoteEnabled = useRemoteStore((s) => s.status?.enabled ?? false);
+
+  useEffect(() => {
+    if (isTauriRuntime()) {
+      void useRemoteStore.getState().refresh();
+    }
+  }, []);
   const [menu, setMenu] = useState<{
     id: string;
     title: string;
@@ -276,7 +287,27 @@ export function Sidebar({ activeTab, onSelectTab, queueCount }: SidebarProps) {
         </div>
       )}
 
-      <div className="mt-auto pt-4">
+      <div className="mt-auto space-y-2 pt-4">
+        {onOpenRemote && (
+          <button
+            type="button"
+            onClick={onOpenRemote}
+            className="press flex h-9 w-full items-center justify-between gap-2 rounded-[var(--r-row)] border border-[rgba(244,241,234,0.08)] bg-[#131210] px-3 text-xs transition-colors hover:border-[rgba(212,175,106,0.35)] hover:bg-[#1C1B18]"
+          >
+            <span className="flex items-center gap-2 text-[#F4F1EA]">
+              <Smartphone className="h-3.5 w-3.5 text-[#D4AF6A]" strokeWidth={1.5} />
+              <span className="font-medium">Remote Control</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#A09A8E]">
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  remoteRunning ? 'bg-[#6FBF8B]' : remoteEnabled ? 'bg-[#D4A359]' : 'bg-[#6D685E]'
+                }`}
+              />
+              <span>{remoteRunning ? 'On' : 'Off'}</span>
+            </span>
+          </button>
+        )}
         <div className="space-y-2 rounded-[var(--r-row)] border border-[rgba(244,241,234,0.08)] bg-[#131210] p-3 text-xs">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[#6D685E]">Catalog</span>

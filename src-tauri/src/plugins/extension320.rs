@@ -19,7 +19,7 @@ const MAX_DURATION_DIFF_MS: u64 = 8_000;
 const MIN_MATCH_SCORE_WITH_ARTIST: u32 = 80;
 const MIN_MATCH_SCORE_NO_ARTIST: u32 = 60;
 
-/// Configured external 320 kbps stream extension server (Echo/Saavn-compatible protocol).
+/// Configured external high-bitrate stream extension server (Vesper high-bitrate stream worker protocol).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ExtensionServer {
@@ -485,9 +485,15 @@ fn parse_stream_response(track_id: &str, stream_body: StreamResponse) -> Option<
 
     let is_flac = fmt.contains("flac") || codec.contains("flac") || quality_lower.contains("flac");
     let is_alac = fmt.contains("alac") || codec.contains("alac") || quality_lower.contains("alac");
+    let is_mp3 = fmt.contains("mp3") || fmt.contains("mpeg") || codec.contains("mp3");
+    let is_ogg = fmt.contains("ogg") || fmt.contains("opus") || codec.contains("opus") || codec.contains("vorbis");
 
     let mime_type = if is_flac {
         "audio/flac".to_string()
+    } else if is_mp3 {
+        "audio/mpeg".to_string()
+    } else if is_ogg {
+        "audio/ogg".to_string()
     } else {
         "audio/mp4".to_string()
     };

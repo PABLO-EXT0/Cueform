@@ -42,6 +42,17 @@ const ENTRANCE_CAP = 12;
 /** Track ids whose entrance animation already played, so virtualized remounts do not replay it. */
 const entranceSeen = new Set<string>();
 
+function formatTrackRowQuality(mimeType?: string, bitrate?: number): string | undefined {
+  const mime = (mimeType ?? '').toLowerCase();
+  if (mime.includes('flac')) {
+    return bitrate && bitrate > 500 ? `FLAC · ${bitrate} kbps` : 'FLAC';
+  }
+  if (mime.includes('alac')) {
+    return bitrate && bitrate > 500 ? `ALAC · ${bitrate} kbps` : 'ALAC';
+  }
+  return bitrate ? `${bitrate} kbps` : undefined;
+}
+
 /** Reusable track row with playback, bitrate tag, like toggle, download progress, and long-press menu. */
 export const TrackRow = memo(function TrackRow({
   track,
@@ -66,6 +77,12 @@ export const TrackRow = memo(function TrackRow({
     s.playback.currentTrack?.id === track.id &&
     s.playback.currentTrack?.pluginId === track.pluginId
       ? s.playback.currentStream?.bitrate
+      : undefined,
+  );
+  const activeStreamMime = usePlayerStore((s) =>
+    s.playback.currentTrack?.id === track.id &&
+    s.playback.currentTrack?.pluginId === track.pluginId
+      ? s.playback.currentStream?.mimeType
       : undefined,
   );
 
@@ -140,11 +157,10 @@ export const TrackRow = memo(function TrackRow({
 
   const effectiveBitrateTag =
     bitrateLabel ??
-    (activeStreamBitrate
-      ? `${activeStreamBitrate} kbps`
-      : isCompleted && downloadItem?.bitrate
-        ? `${downloadItem.bitrate} kbps`
-        : undefined);
+    formatTrackRowQuality(activeStreamMime, activeStreamBitrate) ??
+    (isCompleted
+      ? formatTrackRowQuality(downloadItem?.mimeType, downloadItem?.bitrate)
+      : undefined);
 
   const handleDownloadClick = () => {
     if (isDownloading) {

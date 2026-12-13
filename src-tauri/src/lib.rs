@@ -41,9 +41,25 @@ fn restore_main_window(app: &tauri::AppHandle) {
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn set_linux_tray_app_name() {
+    #[cfg(target_os = "linux")]
+    {
+        extern "C" {
+            fn g_set_application_name(application_name: *const std::ffi::c_char);
+        }
+        // SAFETY: `c"Vesper"` is a static null-terminated ASCII C string; GLib copies it.
+        unsafe {
+            g_set_application_name(c"Vesper".as_ptr());
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn setup_desktop_tray(app: &tauri::App) -> tauri::Result<()> {
     use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
     use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+
+    set_linux_tray_app_name();
 
     let show_item = MenuItem::with_id(app, "tray_show", "Show Vesper", true, None::<&str>)?;
     let play_pause_item =
@@ -104,6 +120,11 @@ fn setup_desktop_tray(app: &tauri::App) -> tauri::Result<()> {
 
     if let Some(icon) = app.default_window_icon().cloned() {
         builder = builder.icon(icon);
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        builder = builder.title("Vesper");
     }
 
     let _tray = builder.build(app)?;

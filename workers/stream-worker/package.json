@@ -1,0 +1,18 @@
+{
+  "name": "vesper-stream-worker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "First-party Cloudflare Worker stream resolver for Vesper supporting Navidrome/Subsonic, Jellyfin, Cloudflare R2, and 320 kbps fallback.",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250409.0",
+    "typescript": "^5.8.3",
+    "vitest": "^3.1.1",
+    "wrangler": "^4.10.0"
+  }
+}

@@ -1,4 +1,4 @@
-import { AlertCircle, ArrowUpCircle, Info, Loader2, Stethoscope, WifiOff, X } from 'lucide-react';
+import { AlertCircle, ArrowUpCircle, Info, Loader2, Monitor, Smartphone, Stethoscope, WifiOff, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Sidebar } from './components/desktop/Sidebar';
 import { BottomNav } from './components/mobile/BottomNav';
@@ -12,6 +12,7 @@ import { HomeView } from './components/shared/HomeView';
 import { LibraryView } from './components/shared/LibraryView';
 import { PlayerBar } from './components/shared/PlayerBar';
 import { QueueView } from './components/shared/QueueView';
+import { RemoteQuickModal } from './components/shared/RemoteQuickModal';
 import { LyricsDrawer, SearchView } from './components/shared/SearchView';
 import { SettingsView } from './components/shared/SettingsView';
 import { ToastHost } from './components/shared/ToastHost';
@@ -122,11 +123,18 @@ export function App() {
 
   const inTauri = isTauriRuntime();
 
+  const [remoteModalOpen, setRemoteModalOpen] = useState(false);
+
   // Phone remote mode (Android): mirror and control a paired desktop instead of local playback.
   const remoteMode = useRemoteControlStore((s) => s.mode === 'remote' && s.activeHostId !== null);
   const remoteStatus = useRemoteControlStore((s) => s.status);
   const restoreRemote = useRemoteControlStore((s) => s.restore);
   const showRemotePanel = isAndroid && remoteMode && activeTab !== 'settings';
+  useEffect(() => {
+    if (showRemotePanel) {
+      setRemoteModalOpen(false);
+    }
+  }, [showRemotePanel]);
   useEffect(() => {
     if (isAndroid) {
       void restoreRemote();
@@ -375,6 +383,7 @@ export function App() {
             activeTab={activeTab}
             onSelectTab={setActiveTab}
             queueCount={queueCount}
+            onOpenRemote={() => setRemoteModalOpen(true)}
           />
         )}
 
@@ -386,9 +395,26 @@ export function App() {
           {isMobileLayout && !showRemotePanel && (
             <header className="flex shrink-0 items-center justify-between border-b border-[rgba(244,241,234,0.08)] bg-[#0E0D0B] px-4 py-1.5">
               <VesperMark size={20} />
-              <span className="rounded-full border border-[rgba(244,241,234,0.08)] bg-[#131210] px-2.5 py-0.5 text-[11px] text-[#A09A8E]">
-                {isAndroid ? 'Android' : isLinuxDesktop ? 'Linux' : 'Desktop'}
-              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setRemoteModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[rgba(244,241,234,0.1)] bg-[#131210] px-2.5 py-0.5 text-[11px] font-medium text-[#F4F1EA] transition-colors hover:border-[rgba(212,175,106,0.4)] hover:bg-[#1C1B18]"
+                >
+                  {isAndroid ? (
+                    <Monitor className="h-3 w-3 text-[#D4AF6A]" strokeWidth={1.5} />
+                  ) : (
+                    <Smartphone className="h-3 w-3 text-[#D4AF6A]" strokeWidth={1.5} />
+                  )}
+                  <span>Remote</span>
+                  {remoteStatus === 'connected' && (
+                    <span className="h-1.5 w-1.5 rounded-full bg-[#6FBF8B]" />
+                  )}
+                </button>
+                <span className="rounded-full border border-[rgba(244,241,234,0.08)] bg-[#131210] px-2.5 py-0.5 text-[11px] text-[#A09A8E]">
+                  {isAndroid ? 'Android' : isLinuxDesktop ? 'Linux' : 'Desktop'}
+                </span>
+              </div>
             </header>
           )}
 
@@ -472,6 +498,11 @@ export function App() {
       <TrackContextMenu />
       <ToastHost />
       <DiagnosticsModal open={diagnosticsOpen} onClose={() => setDiagnosticsOpen(false)} />
+      <RemoteQuickModal
+        open={remoteModalOpen}
+        onClose={() => setRemoteModalOpen(false)}
+        isAndroid={isAndroid}
+      />
     </div>
   );
 }
