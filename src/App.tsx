@@ -74,7 +74,6 @@ export function App() {
   const setOfflineMode = useSettingsStore((s) => s.setOfflineMode);
   const settingsError = useSettingsStore((s) => s.error);
   const loadSettings = useSettingsStore((s) => s.loadSettings);
-  const loadExtensionConfig = useSettingsStore((s) => s.loadExtensionConfig);
   const clearSettingsError = useSettingsStore((s) => s.clearError);
   const density = useSettingsStore((s) => s.density);
   const artCrop = useSettingsStore((s) => s.artCrop);
@@ -161,7 +160,6 @@ export function App() {
     void loadLibrary();
     void loadDownloads();
     void loadSettings();
-    void loadExtensionConfig();
     void loadSyncStatus().then((st) => {
       if (st.configured) {
         void syncNow(true);
@@ -175,7 +173,6 @@ export function App() {
     loadLibrary,
     loadDownloads,
     loadSettings,
-    loadExtensionConfig,
     loadSyncStatus,
     syncNow,
   ]);

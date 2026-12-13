@@ -96,7 +96,6 @@ export const useSyncStore = create<SyncStoreState>((set, get) => ({
         useLibraryStore.getState().loadLibrary(),
         useDownloadStore.getState().loadDownloads(),
         useSettingsStore.getState().loadSettings(),
-        useSettingsStore.getState().loadExtensionConfig(),
       ]);
       return result;
     } catch (err) {
@@ -159,7 +158,6 @@ export const useSyncStore = create<SyncStoreState>((set, get) => ({
       set({ status: result.status, lastResult: result, syncing: false });
       const refreshes: Promise<unknown>[] = [
         useSettingsStore.getState().loadSettings(),
-        useSettingsStore.getState().loadExtensionConfig(),
       ];
       if (
         result.playlistsUpdated > 0 ||

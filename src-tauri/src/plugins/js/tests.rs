@@ -717,3 +717,48 @@ async fn js_priority_stream_resolver_overrides_fallback_and_falls_back_when_null
     let s_miss = h.resolve_stream(&track_miss, StreamQuality::High).await.unwrap();
     assert_eq!(s_miss.resolver_plugin_id, "ytmusic");
 }
+
+#[tokio::test]
+async fn js_resolve_stream_returning_null_maps_to_not_found() {
+    let root = temp_dir("null-resolver");
+    let manifest_json = r#"{
+        "id": "null-res",
+        "name": "Null Resolver",
+        "version": "1.0.0",
+        "description": "d",
+        "author": "a",
+        "capabilities": ["stream_resolver"],
+        "apiVersion": 3,
+        "entry": "main.js",
+        "permissions": {}
+    }"#;
+    let js = r#"
+        function resolveStream(_track, _quality) {
+            return null;
+        }
+    "#;
+    write_plugin(&root, "null-res", manifest_json, js);
+
+    let h = host();
+    let backend: Arc<dyn HostBackend> = Arc::new(MockBackend::default());
+    load_installed_plugins(&h, &root, "0.1.0", backend);
+
+    let track = Track {
+        id: "t-null".into(),
+        plugin_id: "null-res".into(),
+        title: "Missing Track".into(),
+        artists: vec!["Artist".into()],
+        album: None,
+        album_id: None,
+        duration_ms: 120_000,
+        isrc: None,
+        artwork_url: None,
+        explicit: None,
+    };
+
+    let err = h.resolve_stream(&track, agmusic_plugin_api::StreamQuality::High).await.unwrap_err();
+    assert!(
+        matches!(err, crate::error::AppError::Plugin(PluginError::NotFound(_))),
+        "expected PluginError::NotFound for JS null return, got: {err:?}"
+    );
+}

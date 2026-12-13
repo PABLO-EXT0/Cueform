@@ -693,8 +693,14 @@ impl StreamResolverPlugin for JsPlugin {
             .ok_or_else(|| {
                 PluginError::NotFound(format!("no stream returned for `{}`", track.id))
             })?;
-        let raw: JsAudioStream = serde_json::from_str(&json)
+        let raw: Option<JsAudioStream> = serde_json::from_str(&json)
             .map_err(|e| PluginError::Internal(format!("invalid resolveStream result: {e}")))?;
+        let Some(raw) = raw else {
+            return Err(PluginError::NotFound(format!(
+                "no stream returned for `{}`",
+                track.id
+            )));
+        };
         let url = clip_url(Some(raw.url)).ok_or_else(|| {
             PluginError::Internal("resolveStream returned non-http(s) url".into())
         })?;

@@ -721,6 +721,11 @@ impl PluginHost {
             ))
             .into());
         }
+        let builtin_fallback = if resolver_plugin.manifest().entry.is_some() {
+            self.pick_builtin_fallback_resolver(&resolver_id)
+        } else {
+            None
+        };
 
         let my_id = NEXT_IN_FLIGHT_ID.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = watch::channel::<Option<InFlightStreamResult>>(None);
@@ -794,10 +799,11 @@ impl PluginHost {
                         EXTENSION_RACE_GRACE,
                         try_priority_resolvers(&priority_resolvers, &track_owned, quality),
                     );
-                    let fallback_fut = resolve_via_plugin_inner(
+                    let fallback_fut = resolve_with_optional_builtin_fallback(
                         &db,
                         &resolver_plugin,
                         &resolver_id,
+                        builtin_fallback.as_ref(),
                         &track_owned,
                         quality,
                     );
@@ -824,10 +830,11 @@ impl PluginHost {
                     return Ok(stream);
                 }
 
-                let stream = resolve_via_plugin_inner(
+                let stream = resolve_with_optional_builtin_fallback(
                     &db,
                     &resolver_plugin,
                     &resolver_id,
+                    builtin_fallback.as_ref(),
                     &track_owned,
                     quality,
                 )
@@ -968,6 +975,33 @@ impl PluginHost {
             .collect();
         resolvers.sort_by(|(a, _), (b, _)| a.cmp(b));
         resolvers.into_iter().map(|(_, p)| p).collect()
+    }
+
+    fn pick_builtin_fallback_resolver(&self, exclude_id: &str) -> Option<Arc<dyn Plugin>> {
+        let guard = self.plugins.read().ok()?;
+        let is_usable_builtin = |entry: &RegisteredPlugin| -> bool {
+            entry.enabled
+                && entry.plugin.manifest().entry.is_none()
+                && entry
+                    .plugin
+                    .manifest()
+                    .has_capability(PluginCapability::StreamResolver)
+                && entry.plugin.as_stream_resolver().is_some()
+        };
+
+        if exclude_id != "ytmusic" {
+            if let Some(entry) = guard.get("ytmusic").filter(|e| is_usable_builtin(e)) {
+                return Some(Arc::clone(&entry.plugin));
+            }
+        }
+
+        let mut candidates: Vec<(&str, Arc<dyn Plugin>)> = guard
+            .iter()
+            .filter(|(id, entry)| id.as_str() != exclude_id && is_usable_builtin(entry))
+            .map(|(id, entry)| (id.as_str(), Arc::clone(&entry.plugin)))
+            .collect();
+        candidates.sort_by(|(a, _), (b, _)| a.cmp(b));
+        candidates.into_iter().next().map(|(_, plugin)| plugin)
     }
 
     fn pick_stream_resolver(&self, preferred_plugin_id: &str) -> AppResult<Arc<dyn Plugin>> {
@@ -1450,7 +1484,7 @@ mod tests {
         }))
         .unwrap();
         let mut js_manifest =
-            make_manifest("lossless-worker", vec![PluginCapability::StreamResolver]);
+            make_manifest("alt-resolver", vec![PluginCapability::StreamResolver]);
         js_manifest.entry = Some("main.js".into());
         host.register(Arc::new(JsPriorityResolver {
             manifest: js_manifest,
@@ -1487,6 +1521,121 @@ mod tests {
         };
         let s2 = host.resolve_stream(&missing_track, StreamQuality::High).await.unwrap();
         assert_eq!(s2.url, "https://fallback.example/yt-2.webm");
+    }
+
+    #[tokio::test]
+    async fn js_default_resolver_not_found_falls_back_to_builtin_ytmusic() {
+        struct NullJsResolver {
+            manifest: PluginManifest,
+        }
+        #[async_trait]
+        impl Plugin for NullJsResolver {
+            fn manifest(&self) -> &PluginManifest {
+                &self.manifest
+            }
+            fn as_stream_resolver(&self) -> Option<&dyn StreamResolverPlugin> {
+                Some(self)
+            }
+        }
+        #[async_trait]
+        impl StreamResolverPlugin for NullJsResolver {
+            async fn resolve_stream(
+                &self,
+                _track: &Track,
+                _quality: StreamQuality,
+            ) -> PluginResult<AudioStream> {
+                Err(PluginError::NotFound("no match".into()))
+            }
+        }
+
+        struct BuiltinYtMusic {
+            manifest: PluginManifest,
+        }
+        #[async_trait]
+        impl Plugin for BuiltinYtMusic {
+            fn manifest(&self) -> &PluginManifest {
+                &self.manifest
+            }
+            fn as_stream_resolver(&self) -> Option<&dyn StreamResolverPlugin> {
+                Some(self)
+            }
+        }
+        #[async_trait]
+        impl StreamResolverPlugin for BuiltinYtMusic {
+            async fn resolve_stream(
+                &self,
+                track: &Track,
+                _quality: StreamQuality,
+            ) -> PluginResult<AudioStream> {
+                Ok(AudioStream {
+                    url: format!("https://ytmusic.example/{}.webm", track.id),
+                    mime_type: "audio/webm; codecs=\"opus\"".into(),
+                    bitrate: 160,
+                    expires_at: None,
+                    headers: None,
+                    resolver_plugin_id: self.manifest.id.clone(),
+                    resolved_track_id: Some(track.id.clone()),
+                })
+            }
+        }
+
+        let db = Arc::new(Database::open_in_memory().unwrap());
+        let host = Arc::new(PluginHost::new(Arc::clone(&db)));
+        host.register(Arc::new(BuiltinYtMusic {
+            manifest: make_manifest("ytmusic", vec![PluginCapability::StreamResolver]),
+        }))
+        .unwrap();
+        let mut js_manifest =
+            make_manifest("alt-resolver", vec![PluginCapability::StreamResolver]);
+        js_manifest.entry = Some("main.js".into());
+        host.register(Arc::new(NullJsResolver {
+            manifest: js_manifest,
+        }))
+        .unwrap();
+        host.set_default_resolver("alt-resolver").unwrap();
+
+        let foreign_track = Track {
+            id: "sp-1".into(),
+            plugin_id: "spotify".into(),
+            title: "Only On YouTube".into(),
+            artists: vec!["Indie".into()],
+            album: None,
+            album_id: None,
+            duration_ms: 180_000,
+            isrc: None,
+            artwork_url: None,
+            explicit: None,
+        };
+        let resolved = host.resolve_stream(&foreign_track, StreamQuality::High).await.unwrap();
+        assert_eq!(resolved.resolver_plugin_id, "ytmusic");
+        assert_eq!(resolved.url, "https://ytmusic.example/sp-1.webm");
+    }
+}
+
+async fn resolve_with_optional_builtin_fallback(
+    db: &Database,
+    resolver_plugin: &Arc<dyn Plugin>,
+    resolver_id: &str,
+    builtin_fallback: Option<&Arc<dyn Plugin>>,
+    track_owned: &Track,
+    quality: StreamQuality,
+) -> InFlightStreamResult {
+    match resolve_via_plugin_inner(db, resolver_plugin, resolver_id, track_owned, quality).await {
+        Ok(stream) => Ok(stream),
+        Err(primary_err) => {
+            if let Some(fb_plugin) = builtin_fallback {
+                let fb_id = fb_plugin.manifest().id.clone();
+                warn!(
+                    primary = %resolver_id,
+                    fallback = %fb_id,
+                    error = ?primary_err,
+                    "JS stream resolver failed, falling back to built-in resolver"
+                );
+                resolve_via_plugin_inner(db, fb_plugin, &fb_id, track_owned, quality).await
+            } else {
+                Err(primary_err)
+            }
+        }
     }
 }
 

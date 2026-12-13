@@ -163,7 +163,6 @@ export function installLocalMock(): void {
     list_offline_playlists: () => [],
     check_for_update: () => ({ available: false, currentVersion: '0.1.0', platform: 'dev' }),
     list_audio_output_devices: () => [],
-    get_extension_config: () => ({ preferFirst: false, preferLossless: false, servers: [] }),
     get_cloud_sync_status: () => ({ configured: false }),
     get_cache_stats: () => ({ songCacheBytes: 0, songCacheLimitMb: 512, imageCacheBytes: 0, imageCacheLimitMb: 128 }),
     get_track_lyrics: () => null,

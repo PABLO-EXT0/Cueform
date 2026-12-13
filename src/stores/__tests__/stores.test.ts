@@ -86,12 +86,6 @@ vi.mock('../../services/tauri', () => ({
   pauseAllDownloads: vi.fn(),
   resumeAllDownloads: vi.fn(),
   resolveTrackVideo: vi.fn(),
-  getExtensionConfig: vi.fn(),
-  addExtensionServer: vi.fn(),
-  removeExtensionServer: vi.fn(),
-  setExtensionPreferFirst: vi.fn(),
-  setExtensionPreferLossless: vi.fn(),
-  testExtensionServer: vi.fn(),
   setCrossfade: vi.fn(),
   setSkipSilence: vi.fn(),
   setSponsorblockEnabled: vi.fn(),
@@ -1010,7 +1004,6 @@ describe('useSettingsStore', () => {
       cacheStats: null,
       hasYtmusicCookie: false,
       ytdlpStatus: null,
-      extensionConfig: { preferFirst: false, preferLossless: false, servers: [] },
       busy: false,
       error: null,
       isTrackHidden: () => false,
@@ -1059,70 +1052,6 @@ describe('useSettingsStore', () => {
     await useSettingsStore.getState().setOfflineMode(true);
     expect(tauriService.setSetting).toHaveBeenCalledWith('offline_mode', 'true');
     expect(useSettingsStore.getState().offlineMode).toBe(true);
-  });
-
-  it('loads, adds, tests, prioritizes, and removes extension servers', async () => {
-    const server = {
-      id: 'srv-1',
-      name: 'My Worker',
-      baseUrl: 'https://saavn.example.workers.dev',
-      enabled: true,
-    };
-    vi.mocked(tauriService.getExtensionConfig).mockResolvedValueOnce({
-      preferFirst: false,
-      preferLossless: false,
-      servers: [],
-    });
-    await useSettingsStore.getState().loadExtensionConfig();
-    expect(useSettingsStore.getState().extensionConfig.servers).toEqual([]);
-
-    vi.mocked(tauriService.addExtensionServer).mockResolvedValueOnce({
-      preferFirst: false,
-      preferLossless: false,
-      servers: [server],
-    });
-    const added = await useSettingsStore
-      .getState()
-      .addExtensionServer('My Worker', 'https://saavn.example.workers.dev');
-    expect(added?.servers).toHaveLength(1);
-    expect(useSettingsStore.getState().extensionConfig.servers[0].id).toBe('srv-1');
-
-    vi.mocked(tauriService.setExtensionPreferFirst).mockResolvedValueOnce({
-      preferFirst: true,
-      preferLossless: false,
-      servers: [server],
-    });
-    await useSettingsStore.getState().setExtensionPreferFirst(true);
-    expect(useSettingsStore.getState().extensionConfig.preferFirst).toBe(true);
-
-    vi.mocked(tauriService.setExtensionPreferLossless).mockResolvedValueOnce({
-      preferFirst: true,
-      preferLossless: true,
-      servers: [server],
-    });
-    await useSettingsStore.getState().setExtensionPreferLossless(true);
-    expect(tauriService.setExtensionPreferLossless).toHaveBeenCalledWith(true);
-    expect(useSettingsStore.getState().extensionConfig.preferLossless).toBe(true);
-
-    vi.mocked(tauriService.testExtensionServer).mockResolvedValueOnce({
-      ok: true,
-      latencyMs: 142,
-      sampleBitrateKbps: 320,
-      message: 'Reachable (320 kbps)',
-    });
-    const testRes = await useSettingsStore
-      .getState()
-      .testExtensionServer('https://saavn.example.workers.dev');
-    expect(testRes?.ok).toBe(true);
-    expect(testRes?.sampleBitrateKbps).toBe(320);
-
-    vi.mocked(tauriService.removeExtensionServer).mockResolvedValueOnce({
-      preferFirst: true,
-      preferLossless: true,
-      servers: [],
-    });
-    await useSettingsStore.getState().removeExtensionServer('srv-1');
-    expect(useSettingsStore.getState().extensionConfig.servers).toEqual([]);
   });
 
   it('persists Wave 2 playback toggles, audio devices, cache limits, and Discord RPC', async () => {
@@ -1367,11 +1296,6 @@ describe('useSyncStore', () => {
     });
     vi.mocked(tauriService.getSetting).mockResolvedValue(null);
     vi.mocked(tauriService.hasYtmusicCookie).mockResolvedValue(false);
-    vi.mocked(tauriService.getExtensionConfig).mockResolvedValue({
-      preferFirst: false,
-      preferLossless: false,
-      servers: [],
-    });
 
     vi.mocked(tauriService.configureCloudSync).mockResolvedValueOnce({
       status: {
@@ -1476,11 +1400,6 @@ describe('useSyncStore', () => {
     });
     vi.mocked(tauriService.getSetting).mockResolvedValue(null);
     vi.mocked(tauriService.hasYtmusicCookie).mockResolvedValue(false);
-    vi.mocked(tauriService.getExtensionConfig).mockResolvedValue({
-      preferFirst: false,
-      preferLossless: false,
-      servers: [],
-    });
 
     const connectedStatus = {
       configured: true,
