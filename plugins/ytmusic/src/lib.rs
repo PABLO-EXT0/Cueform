@@ -10,7 +10,7 @@ use agmusic_plugin_api::{
 };
 use async_trait::async_trait;
 
-pub use crate::innertube::{StreamFallbackFn, VideoStream};
+pub use crate::innertube::{ClientProbe, StreamFallbackFn, VideoStream};
 use crate::innertube::{InnerTubeClient, PLUGIN_ID};
 
 /// YouTube Music catalog and ad-free direct audio stream resolver plugin powered by InnerTube.
@@ -53,6 +53,11 @@ impl YtMusicPlugin {
     /// Sets or clears the optional Google/YouTube Music session cookie for authenticated InnerTube requests.
     pub async fn set_cookie(&self, cookie: Option<String>) {
         self.client.set_cookie(cookie).await;
+    }
+
+    /// Diagnostics: probes each player client against `video_id`, returning per-client timings.
+    pub async fn probe_player_clients(&self, video_id: &str) -> Vec<ClientProbe> {
+        self.client.probe_player_clients(video_id).await
     }
 
     /// Resolves a direct H.264 MP4 video stream URL for `track`.

@@ -4,7 +4,7 @@ use tauri::AppHandle;
 use tauri_plugin_android_audio::{AndroidAudioExt, LoadTrackRequest};
 
 use crate::audio::controller::BackendPlaybackSnapshot;
-use crate::audio::{AudioBackend, AudioOutputDevice};
+use crate::audio::{AudioBackend, AudioOutputDevice, AudioOutputDiagnostics};
 use crate::error::{AppError, AppResult};
 
 /// Android [`AudioBackend`] backed by `tauri-plugin-android-audio` (Media3/ExoPlayer).
@@ -117,6 +117,25 @@ impl AudioBackend for AndroidAudioBackend {
     async fn set_output_device(&self, device_id: Option<String>) -> AppResult<()> {
         self.run_blocking(move |app| app.android_audio().set_audio_device(device_id))
             .await
+    }
+
+    /// Android has no output thread/stream to recreate: ExoPlayer lives in `PlaybackService`.
+    /// This only stops the player and clears its queue (the plugin `stop` command), which drops a
+    /// half-loaded item so the next `load_and_play` starts clean.
+    async fn reset_output(&self) -> AppResult<()> {
+        self.run_blocking(|app| app.android_audio().stop()).await
+    }
+
+    async fn output_diagnostics(&self) -> AudioOutputDiagnostics {
+        let started = std::time::Instant::now();
+        let responsive = self.get_snapshot().await.is_some();
+        AudioOutputDiagnostics {
+            backend: "android (Media3/ExoPlayer)".into(),
+            engine_responsive: Some(responsive),
+            engine_response_ms: Some(started.elapsed().as_millis() as u64),
+            engine_generation: 1,
+            ..Default::default()
+        }
     }
 
     async fn set_pause_on_mute(&self, enabled: bool) -> AppResult<()> {

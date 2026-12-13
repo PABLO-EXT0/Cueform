@@ -325,10 +325,19 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
         withController(invoke) { controller ->
             runCatching { controller.stop() }
             controller.clearMediaItems()
-            controller.setMediaItem(mediaItem)
-            controller.volume = PlaybackBridgeState.userVolume
-            controller.prepare()
-            controller.play()
+            try {
+                controller.setMediaItem(mediaItem)
+                controller.volume = PlaybackBridgeState.userVolume
+                controller.prepare()
+                controller.play()
+            } catch (e: Exception) {
+                // Prepare/load failed: drop the half-initialised item so the player is not left
+                // stuck in a loading state, then let the caller surface the error.
+                PlaybackBridgeState.lastError.set(e.message ?: e.javaClass.simpleName)
+                runCatching { controller.stop() }
+                runCatching { controller.clearMediaItems() }
+                throw e
+            }
             invoke.resolve()
         }
     }

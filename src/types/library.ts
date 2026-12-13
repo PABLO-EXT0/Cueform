@@ -149,6 +149,30 @@ export interface PlaybackLogEntry {
   message: string;
 }
 
+/** One row of the Diagnostics report (tool, resolver client, or audio output check). */
+export interface DiagnosticCheck {
+  name: string;
+  ok: boolean;
+  elapsedMs?: number | null;
+  detail?: string | null;
+  /** Still running when the overall diagnostics deadline expired. */
+  timedOut?: boolean;
+}
+
+/** Result of `run_diagnostics`; `reportText` is already redacted and safe to copy. */
+export interface DiagnosticsReport {
+  generatedAt: number;
+  appVersion: string;
+  os: string;
+  tools: DiagnosticCheck[];
+  resolvers: DiagnosticCheck[];
+  audio: DiagnosticCheck[];
+  recentErrors: string[];
+  /** Overall deadline reached: some checks are partial and marked `timedOut`. */
+  timedOut?: boolean;
+  reportText: string;
+}
+
 /** Disk and memory cache telemetry & limits for streamed songs and artwork. */
 export interface CacheStats {
   songCacheBytes: number;

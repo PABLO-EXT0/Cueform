@@ -1,3 +1,4 @@
+pub mod diagnostics;
 pub mod downloads;
 pub mod library;
 pub mod playback;

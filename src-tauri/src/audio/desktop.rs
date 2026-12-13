@@ -4,7 +4,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Condvar, Mutex, RwLock, Weak};
 use std::time::{Duration, Instant};
 
@@ -30,7 +30,7 @@ use url::Url;
 use uuid::Uuid;
 
 use crate::audio::controller::BackendPlaybackSnapshot;
-use crate::audio::{AudioBackend, AudioOutputDevice};
+use crate::audio::{AudioBackend, AudioOutputDevice, AudioOutputDiagnostics};
 use crate::error::{AppError, AppResult};
 
 pub const EQ_BAND_FREQUENCIES: [f32; 5] = [60.0, 230.0, 910.0, 3600.0, 14000.0];
@@ -44,6 +44,15 @@ const GOOGLEVIDEO_STREAM_PIPELINE: usize = 3;
 const STREAM_CHUNK_MAX_ATTEMPTS: usize = 3;
 const STREAM_CHUNK_RETRY_BACKOFFS_MS: [u64; 2] = [300, 800];
 const MAX_DECODE_ERRORS: usize = 8;
+/// Upper bound for any single audio-actor command so a wedged engine cannot hang IPC callers.
+const ACTOR_REPLY_TIMEOUT: Duration = Duration::from_secs(30);
+/// `io::ErrorKind` returned by [`ProgressiveHttpReader`] once its stream is cancelled.
+///
+/// Must NOT be `Interrupted`: symphonia's `MediaSourceStream` (like `std::io::Read::read_exact`)
+/// silently retries `Interrupted` reads forever. A cancelled reader keeps failing, so that retry
+/// loop spun at 100% CPU inside the cpal output callback thread (`cpal_alsa_out`), starving the
+/// mixer so every later track was silent and the backend wedged until restart.
+const STREAM_CANCELLED_KIND: std::io::ErrorKind = std::io::ErrorKind::ConnectionAborted;
 
 enum AudioActorCmd {
     Load {
@@ -119,19 +128,37 @@ impl Default for AudioActorState {
     }
 }
 
+/// State shared between the backend handle and every (re)spawned audio actor thread.
+struct ActorShared {
+    eq_bands: Arc<RwLock<[f32; 5]>>,
+    normalization: Arc<AtomicBool>,
+    skip_silence: Arc<AtomicBool>,
+    crossfade_secs: Arc<AtomicU32>,
+    client: reqwest::Client,
+    rt_handle: Option<tokio::runtime::Handle>,
+    active_stream_cancel: ActiveStreamCancelSlot,
+    prebuffer: PrebufferSlot,
+}
+
 type ActiveStreamCancelSlot = Arc<Mutex<Option<Weak<StreamShared>>>>;
 type PrebufferSlot = Arc<Mutex<Option<(String, ProgressiveHttpReader)>>>;
 
 /// Pure-Rust desktop [`AudioBackend`] powered by `rodio` + direct `symphonia` decoding (no WebKit/GStreamer).
 pub struct DesktopAudioBackend {
-    tx: mpsc::Sender<AudioActorCmd>,
+    /// Command channel of the current audio actor; swapped by [`AudioBackend::reset_output`].
+    tx: Mutex<mpsc::Sender<AudioActorCmd>>,
+    /// Last volume/speed so a recreated actor resumes with the user's settings.
+    last_volume: Arc<RwLock<(f32, f32)>>,
+    actor_generation: Arc<AtomicU64>,
     eq_bands: Arc<RwLock<[f32; 5]>>,
     normalization: Arc<AtomicBool>,
     skip_silence: Arc<AtomicBool>,
     crossfade_secs: Arc<AtomicU32>,
     selected_device_id: Arc<RwLock<Option<String>>>,
-    active_stream_cancel: ActiveStreamCancelSlot,
-    prebuffer: PrebufferSlot,
+    /// Per-actor-generation slots. `respawn_actor` swaps in fresh ones so a wedged old actor that
+    /// wakes up late can only write to its own (now orphaned) slots, never the new actor's.
+    active_stream_cancel: Mutex<ActiveStreamCancelSlot>,
+    prebuffer: Mutex<PrebufferSlot>,
     client: reqwest::Client,
     rt_handle: Option<tokio::runtime::Handle>,
 }
@@ -149,7 +176,6 @@ impl DesktopAudioBackend {
     }
 
     fn spawn_actor(rt_handle: Option<tokio::runtime::Handle>) -> Self {
-        let (tx, rx) = mpsc::channel::<AudioActorCmd>();
         let eq_bands = Arc::new(RwLock::new([0.0; 5]));
         let normalization = Arc::new(AtomicBool::new(false));
         let skip_silence = Arc::new(AtomicBool::new(false));
@@ -171,39 +197,163 @@ impl DesktopAudioBackend {
         let actor_client = client.clone();
         let actor_rt = rt_handle.clone();
 
-        let _ = std::thread::Builder::new()
-            .name("agmusic-audio".into())
-            .spawn(move || {
-                run_audio_actor(
-                    rx,
-                    eq_clone,
-                    norm_clone,
-                    skip_clone,
-                    crossfade_clone,
-                    actor_client,
-                    actor_rt,
-                    cancel_slot_clone,
-                    prebuffer_clone,
-                );
-            });
+        let last_volume = Arc::new(RwLock::new((1.0f32, 1.0f32)));
+        let actor_generation = Arc::new(AtomicU64::new(1));
+        let tx = Self::spawn_actor_thread(
+            ActorShared {
+                eq_bands: eq_clone,
+                normalization: norm_clone,
+                skip_silence: skip_clone,
+                crossfade_secs: crossfade_clone,
+                client: actor_client,
+                rt_handle: actor_rt,
+                active_stream_cancel: cancel_slot_clone,
+                prebuffer: prebuffer_clone,
+            },
+            None,
+            (1.0, 1.0),
+            1,
+        )
+        .expect("failed to start audio thread");
 
         Self {
-            tx,
+            tx: Mutex::new(tx),
+            last_volume,
+            actor_generation,
             eq_bands,
             normalization,
             skip_silence,
             crossfade_secs,
             selected_device_id,
-            active_stream_cancel,
-            prebuffer,
+            active_stream_cancel: Mutex::new(active_stream_cancel),
+            prebuffer: Mutex::new(prebuffer),
             client,
             rt_handle,
         }
     }
 
+    fn cancel_slot(&self) -> ActiveStreamCancelSlot {
+        Arc::clone(&self.active_stream_cancel.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    fn prebuffer_slot(&self) -> PrebufferSlot {
+        Arc::clone(&self.prebuffer.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    fn clear_prebuffer(&self) {
+        if let Ok(mut guard) = self.prebuffer_slot().lock() {
+            *guard = None;
+        }
+    }
+
+    /// Spawns a fresh audio actor thread (which lazily opens its own output stream) and returns
+    /// its command channel.
+    fn spawn_actor_thread(
+        shared: ActorShared,
+        device: Option<String>,
+        volume_speed: (f32, f32),
+        generation: u64,
+    ) -> AppResult<mpsc::Sender<AudioActorCmd>> {
+        let (tx, rx) = mpsc::channel::<AudioActorCmd>();
+        std::thread::Builder::new()
+            .name(format!("agmusic-audio-{generation}"))
+            .spawn(move || {
+                run_audio_actor(
+                    rx,
+                    shared.eq_bands,
+                    shared.normalization,
+                    shared.skip_silence,
+                    shared.crossfade_secs,
+                    shared.client,
+                    shared.rt_handle,
+                    shared.active_stream_cancel,
+                    shared.prebuffer,
+                    device,
+                    volume_speed,
+                );
+            })
+            .map_err(|err| AppError::Audio(format!("failed to start audio thread: {err}")))?;
+        Ok(tx)
+    }
+
+    fn actor_tx(&self) -> mpsc::Sender<AudioActorCmd> {
+        self.tx.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    fn actor_shared(&self) -> ActorShared {
+        ActorShared {
+            eq_bands: Arc::clone(&self.eq_bands),
+            normalization: Arc::clone(&self.normalization),
+            skip_silence: Arc::clone(&self.skip_silence),
+            crossfade_secs: Arc::clone(&self.crossfade_secs),
+            client: self.client.clone(),
+            rt_handle: self.rt_handle.clone(),
+            active_stream_cancel: self.cancel_slot(),
+            prebuffer: self.prebuffer_slot(),
+        }
+    }
+
+    /// Abandons the current audio actor (and with it the cpal output stream and thread) and
+    /// starts a new one. A wedged old thread cannot be killed; it is detached and exits on its
+    /// own once (if ever) its blocking call returns and it sees the closed channel.
+    async fn respawn_actor(&self) -> AppResult<()> {
+        // Cancel the old actor's stream first so its decode loop (and any reader it holds) stops.
+        self.cancel_in_flight_stream();
+        self.clear_prebuffer();
+        // Fresh slots for the new actor: the old, possibly wedged, actor keeps the old Arcs.
+        *self.active_stream_cancel.lock().unwrap_or_else(|e| e.into_inner()) =
+            Arc::new(Mutex::new(None));
+        *self.prebuffer.lock().unwrap_or_else(|e| e.into_inner()) = Arc::new(Mutex::new(None));
+
+        let device = self.selected_device_id.read().ok().and_then(|g| g.clone());
+        let volume_speed = self.last_volume.read().map(|g| *g).unwrap_or((1.0, 1.0));
+        let generation = self.actor_generation.fetch_add(1, Ordering::SeqCst) + 1;
+        let new_tx = Self::spawn_actor_thread(
+            self.actor_shared(),
+            device.clone(),
+            volume_speed,
+            generation,
+        )?;
+        // Dropping the previous sender disconnects the old actor's channel.
+        *self.tx.lock().unwrap_or_else(|e| e.into_inner()) = new_tx;
+
+        // Verify the new actor is alive, and that a user-selected device can be reopened.
+        let alive = tokio::time::timeout(Duration::from_secs(3), self.get_snapshot()).await;
+        if !matches!(alive, Ok(Some(_))) {
+            return Err(AppError::Audio(
+                "audio engine restart failed: the new audio thread did not respond".into(),
+            ));
+        }
+        if let Some(name) = device {
+            let id = name.clone();
+            let res = tokio::time::timeout(
+                Duration::from_secs(5),
+                self.send_cmd(|reply| AudioActorCmd::SetOutputDevice {
+                    device_id: Some(id),
+                    reply,
+                }),
+            )
+            .await;
+            match res {
+                Ok(Ok(())) => {}
+                Ok(Err(err)) => {
+                    return Err(AppError::Audio(format!(
+                        "audio engine restarted but output device '{name}' could not be reopened: {err}"
+                    )))
+                }
+                Err(_) => {
+                    return Err(AppError::Audio(format!(
+                        "audio engine restarted but reopening output device '{name}' timed out"
+                    )))
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn cancel_in_flight_stream(&self) {
         let weak = self
-            .active_stream_cancel
+            .cancel_slot()
             .lock()
             .ok()
             .and_then(|mut g| g.take());
@@ -242,12 +392,15 @@ impl DesktopAudioBackend {
         make: impl FnOnce(tokio::sync::oneshot::Sender<AppResult<T>>) -> AudioActorCmd,
     ) -> AppResult<T> {
         let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
-        self.tx
+        self.actor_tx()
             .send(make(reply_tx))
             .map_err(|_| AppError::Audio("desktop audio actor thread stopped".into()))?;
-        reply_rx
-            .await
-            .map_err(|_| AppError::Audio("desktop audio actor dropped reply".into()))?
+        match tokio::time::timeout(ACTOR_REPLY_TIMEOUT, reply_rx).await {
+            Ok(res) => res.map_err(|_| AppError::Audio("desktop audio actor dropped reply".into()))?,
+            Err(_) => Err(AppError::Audio(
+                "desktop audio engine is not responding".into(),
+            )),
+        }
     }
 }
 
@@ -279,22 +432,23 @@ impl AudioBackend for DesktopAudioBackend {
     }
 
     async fn set_volume(&self, volume: f32) -> AppResult<()> {
+        if let Ok(mut g) = self.last_volume.write() {
+            g.0 = volume.clamp(0.0, 1.0);
+        }
         self.send_cmd(|reply| AudioActorCmd::SetVolume { volume, reply })
             .await
     }
 
     async fn stop(&self) -> AppResult<()> {
         self.cancel_in_flight_stream();
-        if let Ok(mut guard) = self.prebuffer.lock() {
-            *guard = None;
-        }
+        self.clear_prebuffer();
         self.send_cmd(|reply| AudioActorCmd::Stop { reply }).await
     }
 
     async fn get_snapshot(&self) -> Option<BackendPlaybackSnapshot> {
         let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
         if self
-            .tx
+            .actor_tx()
             .send(AudioActorCmd::Snapshot { reply: reply_tx })
             .is_err()
         {
@@ -304,6 +458,9 @@ impl AudioBackend for DesktopAudioBackend {
     }
 
     async fn set_playback_speed(&self, speed: f32) -> AppResult<()> {
+        if let Ok(mut g) = self.last_volume.write() {
+            g.1 = speed.clamp(0.5, 2.0);
+        }
         self.send_cmd(|reply| AudioActorCmd::SetSpeed { speed, reply })
             .await
     }
@@ -377,11 +534,45 @@ impl AudioBackend for DesktopAudioBackend {
         Ok(())
     }
 
+    async fn reset_output(&self) -> AppResult<()> {
+        self.respawn_actor().await
+    }
+
+    async fn output_diagnostics(&self) -> AudioOutputDiagnostics {
+        let generation = self.actor_generation.load(Ordering::SeqCst);
+        let started = Instant::now();
+        let ping = tokio::time::timeout(Duration::from_secs(2), self.get_snapshot()).await;
+        let responsive = matches!(ping, Ok(Some(_)));
+        let response_ms = started.elapsed().as_millis() as u64;
+        let device = self.selected_device_id.read().ok().and_then(|g| g.clone());
+        let probe = tokio::time::timeout(
+            Duration::from_secs(3),
+            tokio::task::spawn_blocking(move || probe_output_device(device.as_deref())),
+        )
+        .await;
+        let (device_name, sample_rate, channels, note) = match probe {
+            Ok(Ok(Ok((name, rate, ch)))) => (Some(name), Some(rate), Some(ch), None),
+            Ok(Ok(Err(msg))) => (None, None, None, Some(msg)),
+            Ok(Err(err)) => (None, None, None, Some(format!("device probe failed: {err}"))),
+            Err(_) => (None, None, None, Some("device probe timed out".to_string())),
+        };
+        AudioOutputDiagnostics {
+            backend: "desktop (rodio/cpal)".into(),
+            device_name,
+            sample_rate,
+            channels,
+            engine_responsive: Some(responsive),
+            engine_response_ms: Some(response_ms),
+            engine_generation: generation,
+            note,
+        }
+    }
+
     async fn prebuffer_stream(&self, _track: &Track, stream: &AudioStream) {
         if stream.url.starts_with("file://") {
             return;
         }
-        if let Ok(guard) = self.prebuffer.lock() {
+        if let Ok(guard) = self.prebuffer_slot().lock() {
             if guard
                 .as_ref()
                 .is_some_and(|(url, reader)| url == &stream.url && reader.is_ready_for_reuse())
@@ -397,7 +588,7 @@ impl AudioBackend for DesktopAudioBackend {
             .rt_handle
             .clone()
             .or_else(|| tokio::runtime::Handle::try_current().ok());
-        let prebuffer = Arc::clone(&self.prebuffer);
+        let prebuffer = self.prebuffer_slot();
 
         let _ = tokio::task::spawn_blocking(move || {
             let cancel = Arc::new(AtomicBool::new(false));
@@ -431,6 +622,25 @@ fn guard_actor_op(op: impl FnOnce() -> AppResult<()>) -> AppResult<()> {
             Err(AppError::Audio(format!("desktop audio panic prevented: {msg}")))
         }
     }
+}
+
+/// Reports the (selected or default) output device name and its default sample rate/channels.
+fn probe_output_device(device_id: Option<&str>) -> Result<(String, u32, u16), String> {
+    let host = rodio::cpal::default_host();
+    let device = match device_id {
+        Some(id) => host
+            .output_devices()
+            .map_err(|e| format!("cannot enumerate output devices: {e}"))?
+            .find(|d| d.name().ok().as_deref() == Some(id))
+            .or_else(|| host.default_output_device()),
+        None => host.default_output_device(),
+    }
+    .ok_or_else(|| "no audio output device available".to_string())?;
+    let name = device.name().unwrap_or_else(|_| "unknown".into());
+    let cfg = device
+        .default_output_config()
+        .map_err(|e| format!("cannot read default output config for '{name}': {e}"))?;
+    Ok((name, cfg.sample_rate().0, cfg.channels()))
 }
 
 fn classify_desktop_device_kind(name: &str) -> String {
@@ -553,8 +763,15 @@ fn run_audio_actor(
     rt_handle: Option<tokio::runtime::Handle>,
     active_stream_cancel: ActiveStreamCancelSlot,
     prebuffer: PrebufferSlot,
+    initial_device: Option<String>,
+    initial_volume_speed: (f32, f32),
 ) {
-    let mut actor = AudioActorState::default();
+    let mut actor = AudioActorState {
+        selected_device_id: initial_device,
+        volume: initial_volume_speed.0,
+        speed: initial_volume_speed.1,
+        ..AudioActorState::default()
+    };
 
     loop {
         let cmd = if actor.fade_out_sink.is_some() || actor.fade_in.is_some() {
@@ -1582,7 +1799,7 @@ impl Read for ProgressiveHttpReader {
 
         if self.shared.cancel.load(Ordering::Relaxed) {
             return Err(std::io::Error::new(
-                std::io::ErrorKind::Interrupted,
+                STREAM_CANCELLED_KIND,
                 "audio stream cancelled",
             ));
         }
@@ -1641,7 +1858,7 @@ impl Seek for ProgressiveHttpReader {
                 }
                 if self.shared.cancel.load(Ordering::Relaxed) {
                     return Err(std::io::Error::new(
-                        std::io::ErrorKind::Interrupted,
+                        STREAM_CANCELLED_KIND,
                         "audio stream cancelled",
                     ));
                 }
@@ -1680,7 +1897,7 @@ impl Seek for ProgressiveHttpReader {
 
         if self.shared.cancel.load(Ordering::Relaxed) {
             return Err(std::io::Error::new(
-                std::io::ErrorKind::Interrupted,
+                STREAM_CANCELLED_KIND,
                 "audio stream cancelled",
             ));
         }
@@ -2108,6 +2325,155 @@ mod tests {
         buf
     }
 
+    /// Pulls `n` samples from a mixer on a helper thread; returns None if it wedges.
+    fn pull_with_watchdog(
+        mut mixer: impl Iterator<Item = f32> + Send + 'static,
+        n: usize,
+    ) -> Option<usize> {
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let mut got = 0usize;
+            for _ in 0..n {
+                if mixer.next().is_none() {
+                    break;
+                }
+                got += 1;
+            }
+            let _ = tx.send(got);
+        });
+        rx.recv_timeout(Duration::from_secs(10)).ok()
+    }
+
+    /// A cancelled stream (crossfade hands the old reader's cancel flag to `stop`) must end the
+    /// decoder promptly instead of spinning on retried reads.
+    #[test]
+    fn cancelled_media_source_ends_decoding_instead_of_spinning() {
+        struct CancelAfter {
+            inner: std::io::Cursor<Vec<u8>>,
+            budget: usize,
+        }
+        impl Read for CancelAfter {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                if self.budget == 0 {
+                    return Err(std::io::Error::new(STREAM_CANCELLED_KIND, "audio stream cancelled"));
+                }
+                let n = buf.len().min(self.budget);
+                let n = std::io::Read::read(&mut self.inner, &mut buf[..n])?;
+                self.budget -= n;
+                Ok(n)
+            }
+        }
+        impl Seek for CancelAfter {
+            fn seek(&mut self, pos: SeekFrom) -> std::io::Result<u64> {
+                self.inner.seek(pos)
+            }
+        }
+        impl MediaSource for CancelAfter {
+            fn is_seekable(&self) -> bool {
+                true
+            }
+            fn byte_len(&self) -> Option<u64> {
+                None
+            }
+        }
+        let pcm: Vec<i16> = (0..48000).map(|i| ((i as f32 * 0.05).sin() * 9000.0) as i16).collect();
+        let bytes = build_test_wav_bytes(44100, &pcm);
+        let src = SymphoniaSource::new(
+            Box::new(CancelAfter { inner: std::io::Cursor::new(bytes), budget: 20_000 }),
+            Some("wav"),
+        )
+        .unwrap();
+        let got = pull_with_watchdog(src, 1_000_000);
+        assert!(got.is_some(), "decoder spun on a cancelled source");
+    }
+
+    /// symphonia's `read_buf_exact` (used by the mp4/ogg demuxers) retries `Interrupted` forever,
+    /// so a cancelled reader must report a different error kind.
+    #[test]
+    fn cancelled_reader_error_is_not_retried_by_read_buf_exact() {
+        use symphonia::core::io::ReadBytes;
+        struct Cancelled;
+        impl Read for Cancelled {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::new(STREAM_CANCELLED_KIND, "audio stream cancelled"))
+            }
+        }
+        impl Seek for Cancelled {
+            fn seek(&mut self, _: SeekFrom) -> std::io::Result<u64> {
+                Ok(0)
+            }
+        }
+        impl MediaSource for Cancelled {
+            fn is_seekable(&self) -> bool {
+                false
+            }
+            fn byte_len(&self) -> Option<u64> {
+                None
+            }
+        }
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let mut mss = MediaSourceStream::new(Box::new(Cancelled), Default::default());
+            let mut buf = [0u8; 16];
+            let _ = tx.send(ReadBytes::read_buf_exact(&mut mss, &mut buf).is_err());
+        });
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(5)).ok(),
+            Some(true),
+            "read_buf_exact spun on the cancelled-stream error"
+        );
+    }
+
+    /// A wedged actor (simulated by a thread that never reads its channel) is replaced by
+    /// `reset_output`, after which commands are served again.
+    #[tokio::test]
+    async fn reset_output_replaces_unresponsive_actor() {
+        let backend = DesktopAudioBackend::new_for_test();
+        // Swap in a channel nobody services: every command now hangs, like a wedged engine.
+        let (dead_tx, _dead_rx) = mpsc::channel::<AudioActorCmd>();
+        *backend.tx.lock().unwrap() = dead_tx;
+        let hung = tokio::time::timeout(Duration::from_millis(200), backend.pause()).await;
+        assert!(hung.is_err(), "pause should hang on a dead actor");
+
+        backend.reset_output().await.unwrap();
+        assert_eq!(backend.actor_generation.load(Ordering::SeqCst), 2);
+        let res = tokio::time::timeout(Duration::from_secs(5), backend.pause())
+            .await
+            .expect("new actor must answer");
+        assert!(res.is_ok());
+        assert!(backend.get_snapshot().await.is_some());
+    }
+
+    /// The new actor gets its own cancel/prebuffer slots, and the old actor's stream is cancelled
+    /// first, so late writes from a wedged old actor cannot clobber the new one.
+    #[tokio::test]
+    async fn respawn_gives_new_actor_fresh_slots_and_cancels_old_stream() {
+        let backend = DesktopAudioBackend::new_for_test();
+        let old_cancel = backend.cancel_slot();
+        let old_prebuffer = backend.prebuffer_slot();
+        let flag = Arc::new(StreamShared {
+            lock: Mutex::new(StreamBufState {
+                written: 0,
+                total_len: None,
+                finished: false,
+                error: None,
+            }),
+            cvar: Condvar::new(),
+            cancel: Arc::new(AtomicBool::new(false)),
+            temp_path: std::env::temp_dir().join(format!("agmusic-respawn-test-{}", Uuid::new_v4())),
+        });
+        *old_cancel.lock().unwrap() = Some(Arc::downgrade(&flag));
+
+        backend.reset_output().await.unwrap();
+
+        assert!(flag.cancel.load(Ordering::Relaxed), "old stream must be cancelled");
+        assert!(!Arc::ptr_eq(&old_cancel, &backend.cancel_slot()));
+        assert!(!Arc::ptr_eq(&old_prebuffer, &backend.prebuffer_slot()));
+        // A late write by the old actor lands in its orphaned slot only.
+        *old_cancel.lock().unwrap() = Some(Arc::downgrade(&flag));
+        assert!(backend.cancel_slot().lock().unwrap().is_none());
+    }
+
     #[test]
     fn symphonia_source_decodes_seeks_and_rejects_corrupt_data_without_panic() {
         let dir = std::env::temp_dir().join(format!("agmusic-symph-test-{}", Uuid::new_v4()));
@@ -2362,7 +2728,8 @@ mod tests {
             .expect("stalled seek must unblock promptly after cancel")
             .unwrap()
             .unwrap_err();
-        assert_eq!(err.kind(), std::io::ErrorKind::Interrupted);
+        assert_eq!(err.kind(), STREAM_CANCELLED_KIND);
+        assert_ne!(err.kind(), std::io::ErrorKind::Interrupted);
     }
 
     struct VecSource {

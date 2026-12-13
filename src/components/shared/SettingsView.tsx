@@ -24,6 +24,7 @@ import {
   Radio,
   RefreshCw,
   ScrollText,
+  Stethoscope,
   Sliders,
   Trash2,
   Upload,
@@ -45,6 +46,7 @@ import { mediaKey } from '../../stores/utils';
 import type { ExtensionTestResult, StreamQuality } from '../../types';
 import { EqualizerModal } from './EqualizerModal';
 import { formatBytes } from './LibraryView';
+import { DiagnosticsModal } from './DiagnosticsModal';
 import { PlaybackLogsModal } from './PlaybackLogsModal';
 import { PluginsView } from './PluginsView';
 import { RemoteControlSection } from './RemoteControlSection';
@@ -351,6 +353,7 @@ export function SettingsView() {
   const [importingFolder, setImportingFolder] = useState(false);
   const [eqOpen, setEqOpen] = useState(false);
   const [logsOpen, setLogsOpen] = useState(false);
+  const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
   const [devicesLoading, setDevicesLoading] = useState(false);
   const [songLimitInput, setSongLimitInput] = useState(String(songCacheLimitMb));
   const [imageLimitInput, setImageLimitInput] = useState(String(imageCacheLimitMb));
@@ -819,6 +822,24 @@ export function SettingsView() {
             >
               <ScrollText className="h-4 w-4 text-[#D4AF6A]" strokeWidth={1.5} />
               <span>Open playback logs</span>
+            </button>
+          </div>
+
+          {/* Diagnostics button */}
+          <div className="flex flex-col justify-between gap-3 pt-3 sm:flex-row sm:items-center">
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-[#F4F1EA]">Diagnostics</p>
+              <p className="text-xs text-[#A09A8E]">
+                Check yt-dlp, stream resolvers and the audio output, then copy a report
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDiagnosticsOpen(true)}
+              className="inline-flex min-h-[38px] shrink-0 items-center gap-2 rounded-full border border-[rgba(244,241,234,0.08)] bg-[#0E0D0B] px-3.5 py-1.5 text-xs font-medium text-[#F4F1EA] transition-colors hover:bg-[#1C1B18]"
+            >
+              <Stethoscope className="h-4 w-4 text-[#D4AF6A]" strokeWidth={1.5} />
+              <span>Run diagnostics</span>
             </button>
           </div>
         </div>
@@ -1959,6 +1980,7 @@ export function SettingsView() {
 
       <EqualizerModal open={eqOpen} onClose={() => setEqOpen(false)} />
       <PlaybackLogsModal open={logsOpen} onClose={() => setLogsOpen(false)} />
+      <DiagnosticsModal open={diagnosticsOpen} onClose={() => setDiagnosticsOpen(false)} />
     </div>
   );
 }

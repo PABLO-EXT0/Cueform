@@ -557,6 +557,12 @@ class PlaybackService : MediaSessionService() {
                 } else {
                     PlaybackBridgeState.lastError.set(error.message ?: error.errorCodeName)
                     acquireTransitionWakeLock()
+                    // Retries exhausted: reset the player so it cannot hang in a loading/error
+                    // state; an empty queue makes the next play() request a clean reload.
+                    runCatching {
+                        player.stop()
+                        player.clearMediaItems()
+                    }
                     PlaybackBridgeState.pendingAction.set("reload")
                 }
             }

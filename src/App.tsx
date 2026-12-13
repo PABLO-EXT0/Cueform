@@ -1,5 +1,5 @@
-import { AlertCircle, ArrowUpCircle, Info, Loader2, WifiOff, X } from 'lucide-react';
-import { useEffect } from 'react';
+import { AlertCircle, ArrowUpCircle, Info, Loader2, Stethoscope, WifiOff, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { Sidebar } from './components/desktop/Sidebar';
 import { BottomNav } from './components/mobile/BottomNav';
 import { NowPlayingSheet } from './components/mobile/NowPlayingSheet';
@@ -7,6 +7,7 @@ import { RemoteBanner } from './components/mobile/RemoteBanner';
 import { RemoteControlPanel } from './components/mobile/RemoteControlPanel';
 import { AlbumDetailView } from './components/shared/AlbumDetailView';
 import { ArtistDetailView } from './components/shared/ArtistDetailView';
+import { DiagnosticsModal } from './components/shared/DiagnosticsModal';
 import { HomeView } from './components/shared/HomeView';
 import { LibraryView } from './components/shared/LibraryView';
 import { PlayerBar } from './components/shared/PlayerBar';
@@ -257,6 +258,8 @@ export function App() {
     };
   }, []);
 
+  const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
+
   const activeError =
     playerError ??
     pluginError ??
@@ -343,14 +346,26 @@ export function App() {
             <AlertCircle className="h-4 w-4 shrink-0 text-[#D96B6B]" strokeWidth={1.5} />
             <span className="truncate">{activeError}</span>
           </span>
-          <button
-            type="button"
-            aria-label="Dismiss error"
-            onClick={dismissErrors}
-            className="shrink-0 rounded-[6px] p-1 text-[#A09A8E] hover:bg-[#1C1B18] hover:text-[#F4F1EA]"
-          >
-            <X className="h-3.5 w-3.5" strokeWidth={1.5} />
-          </button>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {playerError && isTauriRuntime() && (
+              <button
+                type="button"
+                onClick={() => setDiagnosticsOpen(true)}
+                className="inline-flex items-center gap-1 rounded-full border border-[rgba(244,241,234,0.14)] px-2.5 py-1 text-[11px] font-medium text-[#F4F1EA] transition-colors hover:bg-[#1C1B18]"
+              >
+                <Stethoscope className="h-3 w-3 text-[#D4AF6A]" strokeWidth={1.5} />
+                <span>Diagnostics</span>
+              </button>
+            )}
+            <button
+              type="button"
+              aria-label="Dismiss error"
+              onClick={dismissErrors}
+              className="rounded-[6px] p-1 text-[#A09A8E] hover:bg-[#1C1B18] hover:text-[#F4F1EA]"
+            >
+              <X className="h-3.5 w-3.5" strokeWidth={1.5} />
+            </button>
+          </div>
         </div>
       )}
 
@@ -456,6 +471,7 @@ export function App() {
       <BulkSelectionBar />
       <TrackContextMenu />
       <ToastHost />
+      <DiagnosticsModal open={diagnosticsOpen} onClose={() => setDiagnosticsOpen(false)} />
     </div>
   );
 }
