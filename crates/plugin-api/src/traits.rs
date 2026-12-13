@@ -81,6 +81,10 @@ pub trait StreamResolverPlugin: Send + Sync {
     /// Notifies the resolver that a resolved stream was rejected by the upstream CDN (e.g., 403/410)
     /// so it can rotate cached session tokens or `visitorData` before the next resolution attempt.
     async fn on_stream_rejected(&self, _track_id: &str) {}
+
+    /// Notifies the resolver that the audio decoder rejected the stream's codec (e.g. unsupported AAC
+    /// profile) so the next resolution attempt can prefer an alternate codec family.
+    async fn on_stream_codec_rejected(&self, _track_id: &str, _rejected_mime: &str) {}
 }
 
 /// Provides time-synced or plain-text lyrics for a track.

@@ -212,6 +212,12 @@ impl StreamResolverPlugin for YtMusicPlugin {
     async fn on_stream_rejected(&self, _track_id: &str) {
         self.client.clear_visitor_data().await;
     }
+
+    async fn on_stream_codec_rejected(&self, track_id: &str, rejected_mime: &str) {
+        self.client
+            .record_codec_rejection(track_id, rejected_mime)
+            .await;
+    }
 }
 
 fn build_cross_provider_query(track: &Track) -> String {
@@ -311,8 +317,9 @@ mod tests {
         parse_album_detail_response, parse_artist_detail_response, parse_duration_ms,
         parse_home_feed_response, parse_playlist_tracks_response, parse_related_tracks_response,
         parse_search_response, parse_search_suggestions_response, parse_ytdlp_json,
-        parse_ytdlp_video_json, search_params, select_best_audio_format, select_best_video_format,
-        sha1_hex, AdaptiveAudioFormat,
+        parse_ytdlp_video_json, search_params, select_best_audio_format,
+        select_best_audio_format_excluding, select_best_video_format, sha1_hex,
+        AdaptiveAudioFormat,
     };
 
     #[test]
@@ -695,6 +702,61 @@ mod tests {
         ];
         let preferred = select_best_audio_format(&tied, StreamQuality::High).expect("preferred");
         assert_eq!(preferred.url, "https://example.invalid/mp4");
+
+        // Opus beats AAC-LC at identical bitrate
+        let opus_vs_aac_tied = vec![
+            AdaptiveAudioFormat {
+                url: "https://example.invalid/140".into(),
+                mime_type: "audio/mp4; codecs=\"mp4a.40.2\"".into(),
+                bitrate_bps: 128_000,
+            },
+            AdaptiveAudioFormat {
+                url: "https://example.invalid/251".into(),
+                mime_type: "audio/webm; codecs=\"opus\"".into(),
+                bitrate_bps: 128_000,
+            },
+        ];
+        let opus_win = select_best_audio_format(&opus_vs_aac_tied, StreamQuality::High)
+            .expect("opus wins tie");
+        assert_eq!(opus_win.url, "https://example.invalid/251");
+
+        // Symphonia-unsupported HE-AAC (mp4a.40.5) is avoided in favor of Opus even at higher bitrate
+        let he_aac_formats = vec![
+            AdaptiveAudioFormat {
+                url: "https://example.invalid/251".into(),
+                mime_type: "audio/webm; codecs=\"opus\"".into(),
+                bitrate_bps: 130_000,
+            },
+            AdaptiveAudioFormat {
+                url: "https://example.invalid/he-aac".into(),
+                mime_type: "audio/mp4; codecs=\"mp4a.40.5\"".into(),
+                bitrate_bps: 256_000,
+            },
+        ];
+        let avoided_he =
+            select_best_audio_format(&he_aac_formats, StreamQuality::High).expect("avoid he-aac");
+        assert_eq!(avoided_he.url, "https://example.invalid/251");
+
+        // Excluding "aac" skips all AAC/MP4 formats and picks Opus; excluding "opus" picks AAC-LC
+        let mixed = vec![
+            AdaptiveAudioFormat {
+                url: "https://example.invalid/141".into(),
+                mime_type: "audio/mp4; codecs=\"mp4a.40.2\"".into(),
+                bitrate_bps: 256_000,
+            },
+            AdaptiveAudioFormat {
+                url: "https://example.invalid/251".into(),
+                mime_type: "audio/webm; codecs=\"opus\"".into(),
+                bitrate_bps: 160_000,
+            },
+        ];
+        let no_aac = select_best_audio_format_excluding(&mixed, StreamQuality::High, Some("aac"))
+            .expect("no aac");
+        assert_eq!(no_aac.url, "https://example.invalid/251");
+
+        let no_opus = select_best_audio_format_excluding(&mixed, StreamQuality::High, Some("opus"))
+            .expect("no opus");
+        assert_eq!(no_opus.url, "https://example.invalid/141");
     }
 
     #[test]

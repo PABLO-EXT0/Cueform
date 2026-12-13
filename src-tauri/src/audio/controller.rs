@@ -1923,7 +1923,9 @@ impl PlaybackController {
             return self.get_state();
         }
 
-        for attempt in 0..=PLAYBACK_403_MAX_RETRIES {
+        let mut auth_attempts = 0usize;
+        let mut codec_retried = false;
+        loop {
             let load = match tokio::time::timeout(
                 BACKEND_LOAD_TIMEOUT,
                 self.backend.load_and_play(&track, &stream),
@@ -1940,15 +1942,73 @@ impl PlaybackController {
                 Ok(()) => break,
                 Err(err)
                     if !is_offline
-                        && attempt < PLAYBACK_403_MAX_RETRIES
-                        && is_retryable_stream_auth_error(&err.to_string()) =>
+                        && !codec_retried
+                        && is_retryable_unsupported_codec_error(&err.to_string()) =>
                 {
+                    codec_retried = true;
                     if self.play_generation.load(Ordering::SeqCst) != my_gen {
                         return self.get_state();
                     }
                     warn!(
                         track_id = %track.id,
-                        attempt = attempt + 1,
+                        rejected_mime = %stream.mime_type,
+                        error = %err,
+                        "audio decoder rejected stream codec; requesting alternate format and retrying"
+                    );
+                    self.logs.push(
+                        "warn",
+                        "retry",
+                        format!(
+                            "Codec rejected ({}) for '{}'; retrying with alternate format",
+                            err, track.title
+                        ),
+                    );
+                    self.plugin_host
+                        .notify_stream_codec_rejected(
+                            &track.plugin_id,
+                            &track.id,
+                            &stream.mime_type,
+                        )
+                        .await;
+                    if self.play_generation.load(Ordering::SeqCst) != my_gen {
+                        return self.get_state();
+                    }
+                    stream = match self.resolve_for_play(&track, effective_quality, my_gen).await {
+                        Ok(Some(fresh)) => fresh,
+                        Ok(None) => return self.get_state(),
+                        Err(resolve_err) => {
+                            if self.play_generation.load(Ordering::SeqCst) == my_gen {
+                                self.fail_play_and_reset(my_gen, resolve_err.to_string()).await;
+                                self.logs.push(
+                                    "error",
+                                    "playback",
+                                    format!(
+                                        "Retry stream resolve failed for '{}': {resolve_err}",
+                                        track.title
+                                    ),
+                                );
+                            }
+                            return Err(resolve_err);
+                        }
+                    };
+                    if self.play_generation.load(Ordering::SeqCst) != my_gen {
+                        return self.get_state();
+                    }
+                }
+                Err(err)
+                    if !is_offline
+                        && auth_attempts < PLAYBACK_403_MAX_RETRIES
+                        && is_retryable_stream_auth_error(&err.to_string()) =>
+                {
+                    if self.play_generation.load(Ordering::SeqCst) != my_gen {
+                        return self.get_state();
+                    }
+                    let attempt_num = auth_attempts + 1;
+                    let backoff_ms = PLAYBACK_403_RETRY_BACKOFFS_MS[auth_attempts];
+                    auth_attempts += 1;
+                    warn!(
+                        track_id = %track.id,
+                        attempt = attempt_num,
                         error = %err,
                         "audio stream rejected with HTTP auth/expiry error; clearing resolver session state and retrying"
                     );
@@ -1957,18 +2017,13 @@ impl PlaybackController {
                         "retry",
                         format!(
                             "Stream rejected ({}) for '{}'; retrying attempt {}",
-                            err,
-                            track.title,
-                            attempt + 1
+                            err, track.title, attempt_num
                         ),
                     );
                     self.plugin_host
                         .notify_stream_rejected(&track.plugin_id, &track.id)
                         .await;
-                    tokio::time::sleep(Duration::from_millis(
-                        PLAYBACK_403_RETRY_BACKOFFS_MS[attempt],
-                    ))
-                    .await;
+                    tokio::time::sleep(Duration::from_millis(backoff_ms)).await;
                     if self.play_generation.load(Ordering::SeqCst) != my_gen {
                         return self.get_state();
                     }
@@ -2504,6 +2559,13 @@ fn is_retryable_stream_auth_error(err: &str) -> bool {
         || lower.contains("401")
         || lower.contains("410")
         || lower.contains("forbidden")
+}
+
+fn is_retryable_unsupported_codec_error(err: &str) -> bool {
+    let lower = err.to_ascii_lowercase();
+    lower.contains("unsupported audio codec")
+        || lower.contains("unsupported feature: aac")
+        || lower.contains("aac too complex")
 }
 
 /// Spawns the 1-second background monitor task driving snapshots, sleep timer, and autoplay.
@@ -3271,6 +3333,156 @@ mod tests {
         assert_eq!(resolver.calls.load(Ordering::SeqCst), 2);
         assert_eq!(resolver.rejections.load(Ordering::SeqCst), 1);
         assert_eq!(backend.loads.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn play_retries_unsupported_codec_once_with_alternate_format() {
+        use std::sync::atomic::AtomicUsize;
+
+        struct CodecFallbackResolver {
+            manifest: PluginManifest,
+            calls: AtomicUsize,
+            codec_rejections: std::sync::Mutex<Vec<(String, String)>>,
+        }
+        impl Plugin for CodecFallbackResolver {
+            fn manifest(&self) -> &PluginManifest {
+                &self.manifest
+            }
+            fn as_catalog(&self) -> Option<&dyn CatalogPlugin> {
+                None
+            }
+            fn as_stream_resolver(&self) -> Option<&dyn StreamResolverPlugin> {
+                Some(self)
+            }
+        }
+        #[async_trait]
+        impl StreamResolverPlugin for CodecFallbackResolver {
+            async fn resolve_stream(
+                &self,
+                track: &Track,
+                _quality: StreamQuality,
+            ) -> PluginResult<AudioStream> {
+                let n = self.calls.fetch_add(1, Ordering::SeqCst);
+                if n == 0 {
+                    Ok(AudioStream {
+                        url: format!("https://stream.invalid/{}/first.m4a", track.id),
+                        mime_type: "audio/mp4; codecs=\"mp4a.40.5\"".into(),
+                        bitrate: 256,
+                        expires_at: None,
+                        headers: None,
+                        resolver_plugin_id: self.manifest.id.clone(),
+                        resolved_track_id: Some(track.id.clone()),
+                    })
+                } else {
+                    Ok(AudioStream {
+                        url: format!("https://stream.invalid/{}/second.webm", track.id),
+                        mime_type: "audio/webm; codecs=\"opus\"".into(),
+                        bitrate: 160,
+                        expires_at: None,
+                        headers: None,
+                        resolver_plugin_id: self.manifest.id.clone(),
+                        resolved_track_id: Some(track.id.clone()),
+                    })
+                }
+            }
+
+            async fn on_stream_codec_rejected(&self, track_id: &str, rejected_mime: &str) {
+                self.codec_rejections
+                    .lock()
+                    .unwrap()
+                    .push((track_id.to_string(), rejected_mime.to_string()));
+            }
+        }
+
+        struct CodecFailOnceThenOkBackend {
+            loads: AtomicUsize,
+            always_fail: bool,
+        }
+        #[async_trait]
+        impl AudioBackend for CodecFailOnceThenOkBackend {
+            async fn load_and_play(&self, _track: &Track, stream: &AudioStream) -> AppResult<()> {
+                let n = self.loads.fetch_add(1, Ordering::SeqCst);
+                if self.always_fail || n == 0 {
+                    return Err(AppError::Audio(
+                        "unsupported audio codec: unsupported feature: aac: aac too complex".into(),
+                    ));
+                }
+                assert!(stream.mime_type.contains("opus"));
+                Ok(())
+            }
+            async fn pause(&self) -> AppResult<()> {
+                Ok(())
+            }
+            async fn resume(&self) -> AppResult<()> {
+                Ok(())
+            }
+            async fn seek(&self, _position_ms: u64) -> AppResult<()> {
+                Ok(())
+            }
+            async fn set_volume(&self, _volume: f32) -> AppResult<()> {
+                Ok(())
+            }
+            async fn stop(&self) -> AppResult<()> {
+                Ok(())
+            }
+        }
+
+        // Case 1: first AAC fails, triggers on_stream_codec_rejected, retries with Opus and succeeds.
+        let db = Arc::new(Database::open_in_memory().unwrap());
+        let host = Arc::new(PluginHost::new(Arc::clone(&db)));
+        let resolver = Arc::new(CodecFallbackResolver {
+            manifest: dummy_manifest(),
+            calls: AtomicUsize::new(0),
+            codec_rejections: std::sync::Mutex::new(Vec::new()),
+        });
+        host.register(resolver.clone()).unwrap();
+
+        let backend = Arc::new(CodecFailOnceThenOkBackend {
+            loads: AtomicUsize::new(0),
+            always_fail: false,
+        });
+        let ctrl = PlaybackController::new(host, backend.clone(), db);
+        let t1 = sample_track("codec-retry-ok", 120_000);
+        let st = ctrl
+            .play_track(t1.clone(), Some(vec![t1]), None)
+            .await
+            .expect("retry with opus should succeed");
+        assert_eq!(st.status, PlaybackStatus::Playing);
+        assert_eq!(resolver.calls.load(Ordering::SeqCst), 2);
+        assert_eq!(backend.loads.load(Ordering::SeqCst), 2);
+        assert_eq!(
+            *resolver.codec_rejections.lock().unwrap(),
+            vec![(
+                "codec-retry-ok".to_string(),
+                "audio/mp4; codecs=\"mp4a.40.5\"".to_string(),
+            )]
+        );
+
+        // Case 2: if the second format also fails with a codec error, it errors without looping.
+        let db2 = Arc::new(Database::open_in_memory().unwrap());
+        let host2 = Arc::new(PluginHost::new(Arc::clone(&db2)));
+        let resolver2 = Arc::new(CodecFallbackResolver {
+            manifest: dummy_manifest(),
+            calls: AtomicUsize::new(0),
+            codec_rejections: std::sync::Mutex::new(Vec::new()),
+        });
+        host2.register(resolver2.clone()).unwrap();
+
+        let backend2 = Arc::new(CodecFailOnceThenOkBackend {
+            loads: AtomicUsize::new(0),
+            always_fail: true,
+        });
+        let ctrl2 = PlaybackController::new(host2, backend2.clone(), db2);
+        let t2 = sample_track("codec-retry-fail", 120_000);
+        let err = ctrl2
+            .play_track(t2.clone(), Some(vec![t2]), None)
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("aac too complex"));
+        assert_eq!(ctrl2.get_state().unwrap().status, PlaybackStatus::Error);
+        assert_eq!(resolver2.calls.load(Ordering::SeqCst), 2);
+        assert_eq!(backend2.loads.load(Ordering::SeqCst), 2);
+        assert_eq!(resolver2.codec_rejections.lock().unwrap().len(), 1);
     }
 
     struct ScriptedResolver {
