@@ -30,6 +30,9 @@ pub struct FetchRequest {
     /// Deadline of the enclosing plugin call; set by the sandbox, never by the plugin.
     #[serde(skip)]
     pub deadline: Option<Instant>,
+    /// Plugin permissions used to verify redirect targets; set by the sandbox, never by the plugin.
+    #[serde(skip)]
+    pub permissions: Option<PluginPermissions>,
 }
 
 /// True for addresses a plugin must never reach: loopback, private, link-local, unspecified,
@@ -180,6 +183,7 @@ fn install_host(
             // The Host header must always match the URL the allowlist was checked against.
             req.headers.retain(|(k, _)| !k.trim().eq_ignore_ascii_case("host"));
             req.deadline = Some(deadline);
+            req.permissions = Some(p.clone());
             let resp = b.fetch(req).map_err(|e| Exception::throw_message(&ctx, &e))?;
             serde_json::to_string(&resp).map_err(|e| Exception::throw_message(&ctx, &e.to_string()))
         })?,

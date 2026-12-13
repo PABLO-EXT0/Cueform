@@ -107,6 +107,7 @@ pub struct UpdateInfo {
     pub to_version: String,
     pub status: UpdateStatus,
     pub added_permissions: Vec<String>,
+    pub restart_required: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

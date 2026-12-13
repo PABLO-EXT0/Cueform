@@ -8,6 +8,7 @@ import type {
   StoreRepoInfo,
   StoreUpdateInfo,
 } from '../types';
+import { usePluginStore } from './usePluginStore';
 import { toErrorMessage } from './utils';
 
 /** Human-readable permission lines shown before install / re-approval. */
@@ -104,18 +105,33 @@ export const usePluginMarketStore = create<PluginMarketState>((set, get) => {
       mutate(
         id,
         () => invoke<StoreInstallResult>('store_install', { id, repoUrl, approvedPermissions }),
-        flagRestart,
+        (r) => {
+          flagRestart(r);
+          void usePluginStore.getState().fetchPlugins();
+        },
       ),
 
-    uninstall: (id) => mutate(id, () => invoke<void>('store_uninstall', { id })),
+    uninstall: (id) =>
+      mutate(
+        id,
+        () => invoke<void>('store_uninstall', { id }),
+        () => {
+          void usePluginStore.getState().fetchPlugins();
+        },
+      ),
 
     checkUpdates: async () => {
       set({ loading: true, error: null });
       try {
         const updates = await invoke<StoreUpdateInfo[]>('store_check_updates', { apply: true });
-        if (updates.some((u) => u.status === 'applied')) set({ restartRequired: true });
+        if (updates.some((u) => u.status === 'applied' && u.restartRequired !== false)) {
+          set({ restartRequired: true });
+        }
         set({ updates: updates.filter((u) => u.status !== 'applied'), loading: false });
         await get().fetchStore();
+        if (updates.some((u) => u.status === 'applied')) {
+          void usePluginStore.getState().fetchPlugins();
+        }
       } catch (err) {
         set({ loading: false, error: toErrorMessage(err) });
       }
@@ -124,12 +140,14 @@ export const usePluginMarketStore = create<PluginMarketState>((set, get) => {
     update: (id, approvePermissions) =>
       mutate(
         id,
-        () => invoke<void>('store_update', { id, approvePermissions }),
-        () =>
+        () => invoke<StoreInstallResult>('store_update', { id, approvePermissions }),
+        (r) => {
+          flagRestart(r);
           set((s) => ({
-            restartRequired: true,
             updates: s.updates.filter((u) => u.id !== id),
-          })),
+          }));
+          void usePluginStore.getState().fetchPlugins();
+        },
       ),
 
     setAutoUpdate: async (id, enabled) => {
@@ -149,7 +167,14 @@ export const usePluginMarketStore = create<PluginMarketState>((set, get) => {
     addRepo: (url) => mutate(null, () => invoke<void>('store_add_repo', { url: url.trim() })),
     removeRepo: (url) => mutate(null, () => invoke<void>('store_remove_repo', { url })),
     rollback: (id) =>
-      mutate(id, () => invoke<StoreInstallResult>('store_rollback', { id }), flagRestart),
+      mutate(
+        id,
+        () => invoke<StoreInstallResult>('store_rollback', { id }),
+        (r) => {
+          flagRestart(r);
+          void usePluginStore.getState().fetchPlugins();
+        },
+      ),
 
     dismissRestart: () => set({ restartRequired: false }),
     clearError: () => set({ error: null }),

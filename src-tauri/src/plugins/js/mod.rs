@@ -8,7 +8,7 @@ pub mod sandbox;
 pub use backend::AppHostBackend;
 pub(crate) use backend::PublicOnlyResolver;
 pub use js_plugin::JsPlugin;
-pub use loader::{load_installed_plugins, LoadOutcome, LoadReport, MAX_ENTRY_BYTES};
+pub use loader::{load_installed_plugins, load_single_plugin, LoadOutcome, LoadReport, MAX_ENTRY_BYTES};
 pub use sandbox::{FetchRequest, FetchResponse, HostBackend};
 
 #[cfg(test)]

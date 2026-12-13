@@ -87,13 +87,21 @@ async fn example_plugin_loads_and_dispatches_scrobbles() {
     backend.secrets.lock().unwrap().insert("example-scrobbler:token".into(), "tok".into());
     let h = host();
     let reports = load_installed_plugins(&h, &examples_dir(), "0.1.0", backend.clone());
-    assert_eq!(reports.len(), 1, "{reports:?}");
-    assert_eq!(reports[0].outcome, LoadOutcome::Loaded, "{reports:?}");
+    assert!(reports.len() >= 2, "{reports:?}");
+    assert!(reports.iter().all(|r| r.outcome == LoadOutcome::Loaded), "{reports:?}");
 
     let list = h.list_plugins().unwrap();
-    assert_eq!(list.len(), 1);
-    assert!(list[0].enabled);
-    assert!(list[0].manifest.has_capability(PluginCapability::Scrobbler));
+    let scrobbler = list
+        .iter()
+        .find(|p| p.manifest.id == "example-scrobbler")
+        .expect("example-scrobbler loaded");
+    assert!(scrobbler.enabled);
+    assert!(scrobbler.manifest.has_capability(PluginCapability::Scrobbler));
+    let spotify = list
+        .iter()
+        .find(|p| p.manifest.id == "spotify")
+        .expect("spotify loaded");
+    assert!(spotify.manifest.has_capability(PluginCapability::Catalog));
 
     assert_eq!(h.dispatch_now_playing(&track()).await, 1);
     assert_eq!(h.dispatch_scrobble(&track(), 1_700_000_000).await, 1);
@@ -214,7 +222,7 @@ fn loader_skips_invalid_plugins_and_keeps_good_ones() {
         &manifest("escape", "{}", "").replace("main.js", "../good/main.js"),
         ok_js,
     );
-    write_plugin(&root, "badcap", &manifest("badcap", "{}", "").replace("scrobbler", "catalog"), ok_js);
+    write_plugin(&root, "badcap", &manifest("badcap", "{}", "").replace("scrobbler", "unknown_cap"), ok_js);
     std::fs::create_dir_all(root.join("broken")).unwrap();
     std::fs::write(root.join("broken/plugin.json"), "not json").unwrap();
 
@@ -526,4 +534,79 @@ fn parse_js_lyrics_clips_long_lines() {
     let json = format!(r#"{{"synced":[{{"timeMs":1,"text":"{long}"}}]}}"#);
     let l = parse_js_lyrics("t", "p", &json).unwrap().unwrap();
     assert_eq!(l.lines[0].text.chars().count(), 500);
+}
+
+#[tokio::test]
+async fn js_catalog_and_stream_resolver_and_hot_reload_work() {
+    let root = temp_dir("v3cat");
+    let cat_manifest = r#"{
+        "id": "demo-cat",
+        "name": "Demo Catalog",
+        "version": "1.0.0",
+        "description": "Catalog + resolver",
+        "author": "Test",
+        "capabilities": ["catalog", "stream_resolver"],
+        "apiVersion": 3,
+        "entry": "main.js",
+        "permissions": {}
+    }"#;
+    let cat_js = r#"
+        function search(q, typ) {
+            return {
+                tracks: [{ id: "t1", title: "Track " + q, artists: ["Artist"], durationMs: 180000, isrc: "USRC12345" }],
+                albums: [{ id: "a1", title: "Album 1", artists: ["Artist"], releaseYear: 2024 }],
+                artists: [{ id: "ar1", name: "Artist" }],
+                playlists: [{ id: "p1", title: "Playlist 1", trackCount: 5 }]
+            };
+        }
+        function getHomeFeed() {
+            return [{ id: "s1", title: "Top", tracks: [{ id: "t1", title: "Track", artists: ["A"], durationMs: 1000 }], albums: [], playlists: [] }];
+        }
+        function getUserPlaylists() {
+            return [{ id: "p1", title: "Mine", trackCount: 1 }];
+        }
+        function getPlaylistTracks(id) {
+            return [{ id: "t1", title: "In " + id, artists: ["A"], durationMs: 1000 }];
+        }
+        function getAlbum(id) {
+            return { album: { id: id, title: "Alb", artists: ["A"] }, tracks: [{ id: "t1", title: "T", artists: ["A"], durationMs: 1000 }] };
+        }
+        function getArtist(id) {
+            return { artist: { id: id, name: "Art" }, topTracks: [], albums: [], singles: [] };
+        }
+        function resolveStream(track, quality) {
+            return { url: "https://cdn.example/" + track.id + "/" + quality + ".flac", mimeType: "audio/flac", bitrate: 1411, resolvedTrackId: track.id };
+        }
+    "#;
+    write_plugin(&root, "demo-cat", cat_manifest, cat_js);
+
+    let h = host();
+    let backend: Arc<dyn HostBackend> = Arc::new(MockBackend::default());
+    let reports = load_installed_plugins(&h, &root, "0.1.0", Arc::clone(&backend));
+    assert_eq!(reports[0].outcome, LoadOutcome::Loaded);
+
+    let res = h.search("hello", agmusic_plugin_api::SearchType::All, Some("demo-cat")).await.unwrap();
+    assert_eq!(res.tracks.len(), 1);
+    assert_eq!(res.tracks[0].plugin_id, "demo-cat");
+    assert_eq!(res.tracks[0].isrc.as_deref(), Some("USRC12345"));
+    assert_eq!(h.get_home_feed(Some("demo-cat")).await.unwrap().len(), 1);
+    assert_eq!(h.get_user_playlists(Some("demo-cat")).await.unwrap().len(), 1);
+    assert_eq!(h.get_playlist_tracks("demo-cat", "p1").await.unwrap().len(), 1);
+    assert_eq!(h.get_album("demo-cat", "a1").await.unwrap().tracks.len(), 1);
+    assert_eq!(h.get_artist("demo-cat", "ar1").await.unwrap().artist.name, "Art");
+
+    let stream = h.resolve_stream(&res.tracks[0], agmusic_plugin_api::StreamQuality::High).await.unwrap();
+    assert_eq!(stream.mime_type, "audio/flac");
+    assert_eq!(stream.bitrate, 1411);
+    assert_eq!(stream.resolver_plugin_id, "demo-cat");
+
+    // Hot-reload after updating main.js works without restart, and unregister removes it cleanly.
+    let updated_js = cat_js.replace("1411", "320").replace(".flac", ".mp3");
+    std::fs::write(root.join("demo-cat/main.js"), updated_js).unwrap();
+    super::load_single_plugin(&h, &root, "demo-cat", "0.1.0", &backend).unwrap();
+    let stream2 = h.resolve_stream(&res.tracks[0], agmusic_plugin_api::StreamQuality::High).await.unwrap();
+    assert_eq!(stream2.bitrate, 320);
+
+    assert!(h.unregister("demo-cat").unwrap());
+    assert!(!h.has_plugin("demo-cat"));
 }

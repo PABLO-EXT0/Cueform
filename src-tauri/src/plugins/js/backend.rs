@@ -5,7 +5,7 @@ use crate::core::{Database, SecretStore};
 use crate::plugins::oauth::OAuthManager;
 
 use super::sandbox::{
-    is_blocked_ip, FetchRequest, FetchResponse, HostBackend, MAX_FETCH_BODY_BYTES,
+    is_blocked_ip, is_forbidden_host, FetchRequest, FetchResponse, HostBackend, MAX_FETCH_BODY_BYTES,
 };
 
 /// DNS resolver that drops private / loopback / link-local results, so an allowlisted public
@@ -75,20 +75,13 @@ impl AppHostBackend {
 
 impl HostBackend for AppHostBackend {
     fn fetch(&self, req: FetchRequest) -> Result<FetchResponse, String> {
-        let method = reqwest::Method::from_bytes(req.method.to_ascii_uppercase().as_bytes())
+        let mut current_method = reqwest::Method::from_bytes(req.method.to_ascii_uppercase().as_bytes())
             .map_err(|_| "invalid http method".to_string())?;
-        // IP literals bypass the DNS resolver, so check them here too.
-        if let Ok(u) = url::Url::parse(&req.url) {
-            match u.host() {
-                Some(url::Host::Ipv4(ip)) if is_blocked_ip(&ip.into()) => {
-                    return Err("requests to private addresses are not allowed".into())
-                }
-                Some(url::Host::Ipv6(ip)) if is_blocked_ip(&ip.into()) => {
-                    return Err("requests to private addresses are not allowed".into())
-                }
-                _ => {}
-            }
-        }
+        let mut current_url = req.url;
+        let mut current_headers = req.headers;
+        let mut current_body = req.body;
+        let perms = req.permissions;
+
         let remaining = req
             .deadline
             .map(|d| d.saturating_duration_since(std::time::Instant::now()))
@@ -96,31 +89,96 @@ impl HostBackend for AppHostBackend {
         if remaining.is_zero() {
             return Err("plugin call timed out".into());
         }
-        let mut builder = self.http.request(method, &req.url).timeout(remaining);
-        for (k, v) in &req.headers {
-            builder = builder.header(k.as_str(), v.as_str());
-        }
-        if let Some(body) = req.body {
-            builder = builder.body(body);
-        }
+
         // Called from a spawn_blocking thread, so blocking on the runtime is safe.
         self.rt.block_on(async move {
             let work = async {
-                let mut resp = builder.send().await.map_err(|e| format!("network error: {e}"))?;
-                let status = resp.status().as_u16();
-                if resp.content_length().is_some_and(|l| l > MAX_FETCH_BODY_BYTES as u64) {
-                    return Err("response too large".to_string());
-                }
-                let mut bytes: Vec<u8> = Vec::new();
-                while let Some(chunk) =
-                    resp.chunk().await.map_err(|e| format!("network error: {e}"))?
-                {
-                    if bytes.len() + chunk.len() > MAX_FETCH_BODY_BYTES {
+                const MAX_REDIRECTS: usize = 5;
+                for hop in 0..=MAX_REDIRECTS {
+                    if let Ok(u) = url::Url::parse(&current_url) {
+                        match u.host() {
+                            Some(url::Host::Ipv4(ip)) if is_blocked_ip(&ip.into()) => {
+                                return Err("requests to private addresses are not allowed".into());
+                            }
+                            Some(url::Host::Ipv6(ip)) if is_blocked_ip(&ip.into()) => {
+                                return Err("requests to private addresses are not allowed".into());
+                            }
+                            _ => {}
+                        }
+                    }
+
+                    let mut builder = self.http.request(current_method.clone(), &current_url).timeout(remaining);
+                    for (k, v) in &current_headers {
+                        builder = builder.header(k.as_str(), v.as_str());
+                    }
+                    if let Some(ref body) = current_body {
+                        builder = builder.body(body.clone());
+                    }
+
+                    let mut resp = builder.send().await.map_err(|e| format!("network error: {e}"))?;
+                    let status = resp.status();
+                    if matches!(status.as_u16(), 301 | 302 | 303 | 307 | 308) {
+                        if hop == MAX_REDIRECTS {
+                            return Err("too many redirects".to_string());
+                        }
+                        let location = resp
+                            .headers()
+                            .get(reqwest::header::LOCATION)
+                            .and_then(|v| v.to_str().ok())
+                            .ok_or_else(|| "redirect response missing Location header".to_string())?;
+                        let base = url::Url::parse(&current_url)
+                            .map_err(|e| format!("invalid base url: {e}"))?;
+                        let next_url = base
+                            .join(location)
+                            .map_err(|e| format!("invalid redirect url: {e}"))?;
+                        if next_url.scheme() != "https" {
+                            return Err("redirects to non-https urls are not allowed".into());
+                        }
+                        let next_host = next_url.host_str().unwrap_or_default();
+                        if is_forbidden_host(next_host) {
+                            return Err("redirects to IP addresses and localhost are not allowed".into());
+                        }
+                        if let Some(ref p) = perms {
+                            if !p.allows_host(next_host) {
+                                return Err(format!("permission denied: redirect to `{next_host}`"));
+                            }
+                        } else {
+                            return Err("redirects are not allowed without host allowlist".into());
+                        }
+                        if base.host_str() != next_url.host_str() {
+                            current_headers.retain(|(k, _)| {
+                                !matches!(
+                                    k.trim().to_ascii_lowercase().as_str(),
+                                    "authorization" | "cookie"
+                                )
+                            });
+                        }
+                        if matches!(status.as_u16(), 301 | 302 | 303) {
+                            current_method = reqwest::Method::GET;
+                            current_body = None;
+                        }
+                        current_url = next_url.to_string();
+                        continue;
+                    }
+
+                    if resp.content_length().is_some_and(|l| l > MAX_FETCH_BODY_BYTES as u64) {
                         return Err("response too large".to_string());
                     }
-                    bytes.extend_from_slice(&chunk);
+                    let mut bytes: Vec<u8> = Vec::new();
+                    while let Some(chunk) =
+                        resp.chunk().await.map_err(|e| format!("network error: {e}"))?
+                    {
+                        if bytes.len() + chunk.len() > MAX_FETCH_BODY_BYTES {
+                            return Err("response too large".to_string());
+                        }
+                        bytes.extend_from_slice(&chunk);
+                    }
+                    return Ok(FetchResponse {
+                        status: status.as_u16(),
+                        body: String::from_utf8_lossy(&bytes).into_owned(),
+                    });
                 }
-                Ok(FetchResponse { status, body: String::from_utf8_lossy(&bytes).into_owned() })
+                Err("too many redirects".to_string())
             };
             tokio::time::timeout(remaining, work)
                 .await

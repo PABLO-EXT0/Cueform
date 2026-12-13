@@ -1,0 +1,42 @@
+{
+  "id": "spotify",
+  "name": "Spotify",
+  "version": "0.1.0",
+  "description": "Echo-style live Spotify catalog: browse home feeds, search tracks/albums/artists/playlists with ISRC matching, and play via your active audio resolver.",
+  "author": "Vesper Contributors",
+  "capabilities": ["catalog", "playlist_import"],
+  "apiVersion": 3,
+  "entry": "main.js",
+  "minAppVersion": "0.1.0",
+  "permissions": {
+    "network": ["api.spotify.com", "accounts.spotify.com"],
+    "secrets": true,
+    "playlistWrite": true
+  },
+  "oauth": {
+    "authorizeUrl": "https://accounts.spotify.com/authorize",
+    "tokenUrl": "https://accounts.spotify.com/api/token",
+    "scopes": [
+      "playlist-read-private",
+      "playlist-read-collaborative",
+      "user-library-read",
+      "user-read-recently-played",
+      "user-top-read"
+    ],
+    "clientIdSetting": "clientId"
+  },
+  "settings": [
+    {
+      "key": "clientId",
+      "label": "Spotify Client ID",
+      "kind": "string",
+      "description": "Client ID from your Spotify Developer Dashboard app."
+    },
+    {
+      "key": "redirectPort",
+      "label": "Redirect port (optional)",
+      "kind": "number",
+      "description": "Optional fixed local port for OAuth callback (1024-65535), e.g. 8888."
+    }
+  ]
+}

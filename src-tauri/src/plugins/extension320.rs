@@ -123,12 +123,20 @@ pub fn is_prefer_first(db: &Database) -> bool {
 }
 
 /// Returns whether extension servers should request lossless (FLAC/ALAC) streams when available.
+/// Defaults to `true` unless explicitly disabled.
 pub fn is_prefer_lossless(db: &Database) -> bool {
     db.get_setting(SETTING_EXTENSION_PREFER_LOSSLESS)
         .ok()
         .flatten()
         .as_deref()
-        == Some("true")
+        != Some("false")
+}
+
+/// Returns `true` when at least one extension server is configured and enabled.
+pub fn has_enabled_servers(db: &Database) -> bool {
+    get_config(db)
+        .map(|cfg| cfg.servers.into_iter().any(|s| s.enabled))
+        .unwrap_or(false)
 }
 
 /// Reads the saved [`ExtensionConfig`] from SQLite `settings`.
@@ -767,7 +775,11 @@ mod tests {
         let pref = set_prefer_first(&db, true).unwrap();
         assert!(pref.prefer_first);
         assert!(is_prefer_first(&db));
-        assert!(!pref.prefer_lossless);
+        assert!(pref.prefer_lossless);
+
+        let lossless_off = set_prefer_lossless(&db, false).unwrap();
+        assert!(!lossless_off.prefer_lossless);
+        assert!(!is_prefer_lossless(&db));
 
         let lossless = set_prefer_lossless(&db, true).unwrap();
         assert!(lossless.prefer_lossless);

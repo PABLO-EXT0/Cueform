@@ -31,6 +31,7 @@ import { SelectTracksButton } from './BulkSelectionBar';
 import { PullToRefresh } from './PullToRefresh';
 import { TrackRow } from './TrackRow';
 import { Art } from './Art';
+import { SelectMenu } from './SelectMenu';
 import { SkeletonCard, SkeletonHero, SkeletonRow } from './Skeleton';
 
 function qualityToBitrateLabel(
@@ -132,7 +133,16 @@ function HorizontalTrackStrip({
 
 /** Home discovery view in Obsidian Warm Charcoal & Gold with Heavy Rotation, Recent Tracks, and catalog shelves. */
 export function HomeView() {
+  const plugins = usePluginStore((s) => s.plugins);
   const activeCatalogPluginId = usePluginStore((s) => s.activeCatalogPluginId);
+  const setActiveCatalogPlugin = usePluginStore((s) => s.setActiveCatalogPlugin);
+  const enabledCatalogs = useMemo(
+    () =>
+      plugins.filter(
+        (p) => p.enabled && p.manifest.capabilities.includes('catalog'),
+      ),
+    [plugins],
+  );
   const playback = usePlayerStore((s) => s.playback);
   const play = usePlayerStore((s) => s.play);
   const togglePlayPause = usePlayerStore((s) => s.togglePlayPause);
@@ -366,6 +376,25 @@ export function HomeView() {
                 Go online
               </button>
             </div>
+          </div>
+        )}
+
+        {enabledCatalogs.length > 1 && (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span className="text-xs font-medium text-[#A09A8E]">
+              Catalog source
+            </span>
+            <SelectMenu
+              ariaLabel="Home catalog source"
+              value={activeCatalogPluginId ?? ''}
+              options={enabledCatalogs.map((p) => ({
+                value: p.manifest.id,
+                label: p.manifest.name,
+              }))}
+              onChange={(val) => setActiveCatalogPlugin(val || null)}
+              align="right"
+              className="w-[200px]"
+            />
           </div>
         )}
 

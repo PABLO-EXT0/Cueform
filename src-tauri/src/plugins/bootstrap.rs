@@ -128,7 +128,42 @@ pub fn register_builtin_plugins(
     Ok(ytmusic)
 }
 
-/// Loads sandboxed JS plugins installed under `<app data>/plugins/<id>/` (API v2) and registers
+/// Builds the shared sandbox [`HostBackend`] for installed JS plugins.
+pub fn build_js_backend(
+    db: Arc<Database>,
+    secrets: Option<Arc<dyn SecretStore>>,
+    oauth: Option<Arc<crate::plugins::oauth::OAuthManager>>,
+) -> Option<Arc<dyn crate::plugins::js::HostBackend>> {
+    match crate::plugins::js::AppHostBackend::new(
+        db,
+        secrets,
+        tauri::async_runtime::handle().inner().clone(),
+    ) {
+        Ok(b) => Some(Arc::new(match oauth {
+            Some(o) => b.with_oauth(o),
+            None => b,
+        }) as Arc<dyn crate::plugins::js::HostBackend>),
+        Err(err) => {
+            tracing::warn!(%err, "installed plugins disabled: host backend failed");
+            None
+        }
+    }
+}
+
+/// Loads sandboxed JS plugins installed under `<app data>/plugins/<id>/` and registers
+/// them with `host`. Built-ins must be registered first so they cannot be shadowed.
+pub fn register_installed_plugins_with_backend(
+    host: &PluginHost,
+    plugins_dir: &std::path::Path,
+    backend: Option<Arc<dyn crate::plugins::js::HostBackend>>,
+) -> Vec<crate::plugins::js::LoadReport> {
+    let Some(backend) = backend else {
+        return Vec::new();
+    };
+    crate::plugins::js::load_installed_plugins(host, plugins_dir, env!("CARGO_PKG_VERSION"), backend)
+}
+
+/// Loads sandboxed JS plugins installed under `<app data>/plugins/<id>/` (API v2/v3) and registers
 /// them with `host`. Built-ins must be registered first so they cannot be shadowed.
 pub fn register_installed_plugins(
     host: &PluginHost,
@@ -137,19 +172,6 @@ pub fn register_installed_plugins(
     secrets: Option<Arc<dyn SecretStore>>,
     oauth: Option<Arc<crate::plugins::oauth::OAuthManager>>,
 ) -> Vec<crate::plugins::js::LoadReport> {
-    let backend = match crate::plugins::js::AppHostBackend::new(
-        db,
-        secrets,
-        tauri::async_runtime::handle().inner().clone(),
-    ) {
-        Ok(b) => Arc::new(match oauth {
-            Some(o) => b.with_oauth(o),
-            None => b,
-        }) as Arc<dyn crate::plugins::js::HostBackend>,
-        Err(err) => {
-            tracing::warn!(%err, "installed plugins disabled: host backend failed");
-            return Vec::new();
-        }
-    };
-    crate::plugins::js::load_installed_plugins(host, plugins_dir, env!("CARGO_PKG_VERSION"), backend)
+    let backend = build_js_backend(db, secrets, oauth);
+    register_installed_plugins_with_backend(host, plugins_dir, backend)
 }
