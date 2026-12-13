@@ -119,6 +119,9 @@ impl AudioBackend for AndroidAudioBackend {
             .await
     }
 
+    /// Android has no output thread/stream to recreate: ExoPlayer lives in `PlaybackService`.
+    /// This only stops the player and clears its queue (the plugin `stop` command), which drops a
+    /// half-loaded item so the next `load_and_play` starts clean.
     async fn reset_output(&self) -> AppResult<()> {
         self.run_blocking(|app| app.android_audio().stop()).await
     }

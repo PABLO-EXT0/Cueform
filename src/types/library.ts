@@ -155,6 +155,8 @@ export interface DiagnosticCheck {
   ok: boolean;
   elapsedMs?: number | null;
   detail?: string | null;
+  /** Still running when the overall diagnostics deadline expired. */
+  timedOut?: boolean;
 }
 
 /** Result of `run_diagnostics`; `reportText` is already redacted and safe to copy. */
@@ -166,6 +168,8 @@ export interface DiagnosticsReport {
   resolvers: DiagnosticCheck[];
   audio: DiagnosticCheck[];
   recentErrors: string[];
+  /** Overall deadline reached: some checks are partial and marked `timedOut`. */
+  timedOut?: boolean;
   reportText: string;
 }
 

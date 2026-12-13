@@ -15,11 +15,25 @@ pub struct CheckResult {
     pub ok: bool,
     pub elapsed_ms: Option<u64>,
     pub detail: Option<String>,
+    /// True when the check did not finish before the overall diagnostics deadline.
+    #[serde(default)]
+    pub timed_out: bool,
 }
 
 impl CheckResult {
     pub fn new(name: impl Into<String>, ok: bool, elapsed_ms: Option<u64>, detail: Option<String>) -> Self {
-        Self { name: name.into(), ok, elapsed_ms, detail }
+        Self { name: name.into(), ok, elapsed_ms, detail, timed_out: false }
+    }
+
+    /// A check that was still running when the overall deadline expired.
+    pub fn timed_out(name: impl Into<String>, after: Duration) -> Self {
+        Self {
+            name: name.into(),
+            ok: false,
+            elapsed_ms: Some(after.as_millis() as u64),
+            detail: Some(format!("timed out after {}s (overall diagnostics deadline)", after.as_secs())),
+            timed_out: true,
+        }
     }
 }
 
@@ -34,6 +48,9 @@ pub struct DiagnosticsReport {
     pub resolvers: Vec<CheckResult>,
     pub audio: Vec<CheckResult>,
     pub recent_errors: Vec<String>,
+    /// True when the overall deadline expired and some checks are marked `timed_out`.
+    #[serde(default)]
+    pub timed_out: bool,
     pub report_text: String,
 }
 
@@ -119,10 +136,11 @@ pub async fn probe_ytdlp_resolve(path: &std::path::Path) -> CheckResult {
 }
 
 const SECRET_KEYS: &[&str] = &[
-    "sapisid", "__secure-3papisid", "__secure-1papisid", "apisid", "ssid", "hsid", "sid", "sidcc",
+    "sapisid", "__secure-3papisid", "__secure-1papisid", "apisid", "ssid", "hsid", "sidcc",
     "psid", "papisid", "token", "access_token", "refresh_token", "id_token", "authorization",
-    "cookie", "visitor_data", "visitordata", "x-goog-visitor-id", "pot", "po_token", "api_key",
-    "apikey", "key", "password", "secret", "signature", "sig", "lsig", "client_secret", "code",
+    "cookie", "set-cookie", "visitor_data", "visitordata", "x-goog-visitor-id", "pot", "po_token",
+    "api_key", "apikey", "x-api-key", "password", "passwd", "secret", "signature", "sig", "lsig",
+    "client_secret", "auth_code", "authorization_code", "oauth_code", "session_id", "sessionid",
 ];
 
 fn is_value_end(c: char) -> bool {
@@ -145,25 +163,61 @@ pub fn redact(input: &str) -> String {
     redact_bearer(&text)
 }
 
+/// Finds `needle` (ASCII, already lowercase) in `hay` ignoring ASCII case. Byte offsets are valid
+/// for `hay` because ASCII lowercasing never changes byte lengths.
+fn find_ci(hay: &str, needle: &str) -> Option<usize> {
+    hay.to_ascii_lowercase().find(needle)
+}
+
+fn is_path_sep(c: char) -> bool {
+    matches!(c, '/' | '\\')
+}
+
+fn is_path_end(c: char) -> bool {
+    is_path_sep(c) || c.is_whitespace() || matches!(c, '"' | '\'' | ')' | ':' | ',' | ';' | ']' | '}' | '>')
+}
+
+/// Replaces `name` (case-insensitively) only where it is a whole path segment, e.g. `/Alice/` or
+/// `C:\\ALICE\\x`, so ordinary words that merely equal the username are left alone.
+fn replace_path_segment_ci(input: &str, name: &str) -> String {
+    let lname = name.to_ascii_lowercase();
+    let lower = input.to_ascii_lowercase();
+    let mut out = String::with_capacity(input.len());
+    let mut last = 0;
+    let mut from = 0;
+    while let Some(rel) = lower[from..].find(&lname) {
+        let idx = from + rel;
+        let end = idx + lname.len();
+        let before_ok = input[..idx].chars().next_back().is_some_and(is_path_sep);
+        let after_ok = input[end..].chars().next().is_none_or(is_path_end);
+        if before_ok && after_ok {
+            out.push_str(&input[last..idx]);
+            out.push_str("<user>");
+            last = end;
+        }
+        from = end;
+    }
+    out.push_str(&input[last..]);
+    out
+}
+
 fn redact_home_paths(input: &str) -> String {
     let mut out = input.to_string();
     for var in ["USER", "USERNAME", "LOGNAME"] {
         if let Ok(name) = std::env::var(var) {
-            if name.len() >= 3 && !matches!(name.as_str(), "root" | "user" | "admin") {
-                out = out.replace(&name, "<user>");
+            if name.len() >= 3 && !matches!(name.to_ascii_lowercase().as_str(), "root" | "user" | "admin") {
+                out = replace_path_segment_ci(&out, &name);
             }
         }
     }
-    for marker in ["/home/", "/Users/", "\\Users\\", "/users/"] {
+    for marker in ["/home/", "/users/", "\\users\\"] {
         let mut result = String::with_capacity(out.len());
         let mut rest = out.as_str();
-        while let Some(idx) = rest.find(marker) {
+        while let Some(idx) = find_ci(rest, marker) {
             let after = idx + marker.len();
             result.push_str(&rest[..after]);
             let tail = &rest[after..];
-            let end = tail
-                .find(|c: char| matches!(c, '/' | '\\' | ' ' | '"' | '\'' | ')' | ':') || c.is_whitespace())
-                .unwrap_or(tail.len());
+            let end = tail.find(is_path_end).unwrap_or(tail.len());
             if end > 0 {
                 result.push_str("<user>");
             }
@@ -188,15 +242,36 @@ fn redact_urls(input: &str) -> String {
         out.push_str(&rest[..start]);
         let tail = &rest[start..];
         let end = tail.find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | ')' | '>')).unwrap_or(tail.len());
-        let url = &tail[..end];
-        match url.find('?') {
-            Some(q) => {
-                out.push_str(&url[..q]);
-                out.push_str("?<redacted>");
-            }
-            None => out.push_str(url),
-        }
+        out.push_str(&redact_one_url(&tail[..end]));
         rest = &tail[end..];
+    }
+    out
+}
+
+/// Drops userinfo (`user:pass@`), the fragment, and the query value of a single URL.
+fn redact_one_url(url: &str) -> String {
+    let scheme_end = url.find("://").map(|i| i + 3).unwrap_or(0);
+    let (scheme, rest) = url.split_at(scheme_end);
+    let (rest, had_fragment) = match rest.find('#') {
+        Some(h) => (&rest[..h], true),
+        None => (rest, false),
+    };
+    let (before_query, had_query) = match rest.find('?') {
+        Some(q) => (&rest[..q], true),
+        None => (rest, false),
+    };
+    let auth_end = before_query.find('/').unwrap_or(before_query.len());
+    let (authority, path) = before_query.split_at(auth_end);
+    let host = match authority.rfind('@') {
+        Some(at) => &authority[at + 1..],
+        None => authority,
+    };
+    let mut out = format!("{scheme}{host}{path}");
+    if had_query {
+        out.push_str("?<redacted>");
+    }
+    if had_fragment {
+        out.push_str("#<redacted>");
     }
     out
 }
@@ -276,7 +351,30 @@ fn format_section(out: &mut String, title: &str, rows: &[CheckResult]) {
     for r in rows {
         let timing = r.elapsed_ms.map(|ms| format!(" [{ms} ms]")).unwrap_or_default();
         let detail = r.detail.as_deref().map(|d| format!(" - {d}")).unwrap_or_default();
-        out.push_str(&format!("- {} {}{}{}\n", if r.ok { "OK  " } else { "FAIL" }, r.name, timing, detail));
+        out.push_str(&format!("- {} {}{}{}\n", if r.timed_out { "TIME" } else if r.ok { "OK  " } else { "FAIL" }, r.name, timing, detail));
+    }
+}
+
+/// Returns a copy of `report` with every free-text field redacted, so the structured data sent to
+/// the UI is as safe to copy as `report_text`.
+pub fn redact_report(report: &DiagnosticsReport) -> DiagnosticsReport {
+    let rows = |rows: &[CheckResult]| -> Vec<CheckResult> {
+        rows.iter()
+            .map(|r| CheckResult {
+                name: redact(&r.name),
+                detail: r.detail.as_deref().map(redact),
+                ..r.clone()
+            })
+            .collect()
+    };
+    DiagnosticsReport {
+        tools: rows(&report.tools),
+        resolvers: rows(&report.resolvers),
+        audio: rows(&report.audio),
+        recent_errors: report.recent_errors.iter().map(|e| redact(e)).collect(),
+        os: redact(&report.os),
+        app_version: redact(&report.app_version),
+        ..report.clone()
     }
 }
 
@@ -291,6 +389,9 @@ pub fn build_report_text(report: &DiagnosticsReport) -> String {
             .map(|d| d.to_rfc3339())
             .unwrap_or_default()
     ));
+    if report.timed_out {
+        out.push_str("NOTE: overall deadline reached; some checks timed out (partial results)\n");
+    }
     format_section(&mut out, "Tools", &report.tools);
     format_section(&mut out, "Stream resolvers (test video)", &report.resolvers);
     format_section(&mut out, "Audio output", &report.audio);
@@ -336,14 +437,69 @@ mod tests {
             app_version: "1.0".into(),
             os: "linux".into(),
             tools: vec![CheckResult::new("yt-dlp", true, Some(12), Some("2025.1.1 (/home/carol/bin/yt-dlp)".into()))],
-            resolvers: vec![CheckResult::new("IOS", false, Some(40), Some("HTTP 403 key=abcdef".into()))],
+            resolvers: vec![CheckResult::new("IOS", false, Some(40), Some("HTTP 403 api_key=abcdef".into()))],
             audio: vec![],
             recent_errors: vec!["boom".into()],
+            timed_out: false,
             report_text: String::new(),
         };
         let text = build_report_text(&report);
         assert!(text.contains("## Tools") && text.contains("FAIL IOS [40 ms]"));
         assert!(!text.contains("carol") && !text.contains("abcdef"));
         assert!(text.contains("- boom"));
+    }
+
+    #[test]
+    fn redacts_url_userinfo_fragments_and_is_path_aware_case_insensitive() {
+        let out = redact("GET https://bob:hunter2@host.example/p?token=abc#access_token=zzz done");
+        for leaked in ["bob", "hunter2", "abc", "zzz"] {
+            assert!(!out.contains(leaked), "leaked {leaked}: {out}");
+        }
+        assert!(out.contains("https://host.example/p?<redacted>#<redacted>"));
+        let out = redact("/HOME/Dave/x and C:\\USERS\\Erin\\y");
+        assert!(!out.contains("Dave") && !out.contains("Erin"), "{out}");
+    }
+
+    #[test]
+    fn broad_words_are_not_treated_as_secrets() {
+        let s = "key: C major, code=200 sid=7 monkey=1";
+        assert_eq!(redact(s), s);
+    }
+
+    #[test]
+    fn structured_fields_are_redacted() {
+        let report = DiagnosticsReport {
+            generated_at: 0,
+            app_version: "1".into(),
+            os: "linux".into(),
+            tools: vec![CheckResult::new("t", true, None, Some("/home/zed/bin?token=q".into()))],
+            resolvers: vec![CheckResult::new("r", false, None, Some("Cookie: SAPISID=abc".into()))],
+            audio: vec![],
+            recent_errors: vec!["https://u:p@h/x?sig=1".into()],
+            timed_out: false,
+            report_text: String::new(),
+        };
+        let red = redact_report(&report);
+        let all = format!("{:?}", (&red.tools, &red.resolvers, &red.recent_errors));
+        for leaked in ["zed", "token=q", "abc", "u:p", "sig=1"] {
+            assert!(!all.contains(leaked), "leaked {leaked}: {all}");
+        }
+    }
+
+    #[test]
+    fn timed_out_checks_are_marked_in_report() {
+        let mut report = DiagnosticsReport {
+            generated_at: 0,
+            app_version: "1".into(),
+            os: "linux".into(),
+            tools: vec![CheckResult::timed_out("yt-dlp", Duration::from_secs(45))],
+            resolvers: vec![],
+            audio: vec![],
+            recent_errors: vec![],
+            timed_out: true,
+            report_text: String::new(),
+        };
+        report.report_text = build_report_text(&report);
+        assert!(report.report_text.contains("TIME yt-dlp") && report.report_text.contains("partial"));
     }
 }

@@ -2350,8 +2350,37 @@ impl PlaybackController {
     /// Recreates the audio output (user-triggered recovery from the Diagnostics panel).
     pub async fn reset_audio_output(&self) -> AppResult<()> {
         self.play_generation.fetch_add(1, Ordering::SeqCst);
-        let _ = tokio::time::timeout(BACKEND_STOP_TIMEOUT, self.backend.stop()).await;
-        self.backend.reset_output().await?;
+        // A stop that fails or times out is exactly the wedged case this reset exists for: note
+        // it and carry on with the reset.
+        match tokio::time::timeout(BACKEND_STOP_TIMEOUT, self.backend.stop()).await {
+            Ok(Ok(())) => {}
+            Ok(Err(err)) => self.logs.push(
+                "warn",
+                "recovery",
+                format!("Stop failed before manual audio reset: {err}"),
+            ),
+            Err(_) => self.logs.push(
+                "warn",
+                "recovery",
+                "Stop timed out before manual audio reset; engine is unresponsive",
+            ),
+        }
+        match tokio::time::timeout(BACKEND_RESET_TIMEOUT, self.backend.reset_output()).await {
+            Ok(Ok(())) => {}
+            Ok(Err(err)) => {
+                self.logs
+                    .push("error", "recovery", format!("Manual audio reset failed: {err}"));
+                return Err(err);
+            }
+            Err(_) => {
+                self.logs
+                    .push("error", "recovery", "Manual audio reset timed out");
+                return Err(AppError::Audio(format!(
+                    "resetting audio output timed out after {}s",
+                    BACKEND_RESET_TIMEOUT.as_secs()
+                )));
+            }
+        }
         self.logs.push("info", "recovery", "Audio output recreated manually");
         if let Ok(mut guard) = self.state.write() {
             guard.status = PlaybackStatus::Idle;

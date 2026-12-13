@@ -45,6 +45,11 @@ function CheckSection({ title, rows }: { title: string; rows: DiagnosticCheck[] 
               <div className="min-w-0 flex-1">
                 <p className="flex flex-wrap items-center gap-2 text-xs font-medium text-[#F4F1EA]">
                   <span>{row.name}</span>
+                  {row.timedOut && (
+                    <span className="rounded bg-[rgba(217,107,107,0.15)] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#D96B6B]">
+                      timed out
+                    </span>
+                  )}
                   {row.elapsedMs != null && (
                     <span className="font-mono text-[11px] tabular-nums text-[#6D685E]">
                       {row.elapsedMs} ms
