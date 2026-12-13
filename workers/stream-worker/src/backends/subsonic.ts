@@ -148,7 +148,12 @@ export const subsonicBackend: StreamBackend = {
     const body = (await res.json()) as SubsonicResponse;
     const songs = body['subsonic-response']?.searchResult3?.song ?? [];
     return songs
-      .filter((song) => Boolean(song.id && song.title))
+      .filter((song) => {
+        if (!song.id || !song.title) return false;
+        const isLossless = isLosslessContainer(song.suffix ?? song.contentType);
+        const isHighBitrate = typeof song.bitRate === 'number' && song.bitRate >= 300;
+        return isLossless || isHighBitrate;
+      })
       .map((song) => ({
         id: song.id,
         title: song.title!,

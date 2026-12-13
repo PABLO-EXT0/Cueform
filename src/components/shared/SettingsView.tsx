@@ -20,8 +20,6 @@ import {
   LogIn,
   LogOut,
   MessageSquare,
-  Plus,
-  Radio,
   RefreshCw,
   ScrollText,
   Stethoscope,
@@ -43,7 +41,7 @@ import { useSyncStore } from '../../stores/useSyncStore';
 import { useToastStore } from '../../stores/useToastStore';
 import { useUpdateStore } from '../../stores/useUpdateStore';
 import { mediaKey } from '../../stores/utils';
-import type { ExtensionTestResult, StreamQuality } from '../../types';
+import type { StreamQuality } from '../../types';
 import { EqualizerModal } from './EqualizerModal';
 import { formatBytes } from './LibraryView';
 import { DiagnosticsModal } from './DiagnosticsModal';
@@ -221,7 +219,7 @@ function AppearanceControl<T extends string>({
   );
 }
 
-/** Application settings view organized into logical groups including High-bitrate source (extension). */
+/** Application settings view organized into logical groups including audio quality, plugins, system tools, and cloud sync. */
 export function SettingsView() {
   const queryClient = useQueryClient();
   const { isAndroid } = usePlatform();
@@ -262,7 +260,6 @@ export function SettingsView() {
   const cacheStats = useSettingsStore((s) => s.cacheStats);
   const hasYtmusicCookie = useSettingsStore((s) => s.hasYtmusicCookie);
   const ytdlpStatus = useSettingsStore((s) => s.ytdlpStatus);
-  const extensionConfig = useSettingsStore((s) => s.extensionConfig);
   const busy = useSettingsStore((s) => s.busy);
 
   const setWifiQuality = useSettingsStore((s) => s.setWifiQuality);
@@ -306,16 +303,6 @@ export function SettingsView() {
     (s) => s.openBatteryOptimization,
   );
   const updateYtDlp = useSettingsStore((s) => s.updateYtDlp);
-
-  const addExtensionServer = useSettingsStore((s) => s.addExtensionServer);
-  const removeExtensionServer = useSettingsStore((s) => s.removeExtensionServer);
-  const setExtensionPreferFirst = useSettingsStore(
-    (s) => s.setExtensionPreferFirst,
-  );
-  const setExtensionPreferLossless = useSettingsStore(
-    (s) => s.setExtensionPreferLossless,
-  );
-  const testExtensionServer = useSettingsStore((s) => s.testExtensionServer);
 
   const loadDownloads = useDownloadStore((s) => s.loadDownloads);
   const storageStats = useDownloadStore((s) => s.storageStats);
@@ -380,14 +367,6 @@ export function SettingsView() {
     void loadCacheStats();
   }, [inTauri, loadAudioOutputDevices, loadCacheStats]);
 
-  const [extNameInput, setExtNameInput] = useState('');
-  const [extUrlInput, setExtUrlInput] = useState('');
-  const [extTesting, setExtTesting] = useState(false);
-  const [extTestResult, setExtTestResult] = useState<ExtensionTestResult | null>(
-    null,
-  );
-  const [testingServerId, setTestingServerId] = useState<string | null>(null);
-
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const invalidateYtQueries = () => {
@@ -415,46 +394,6 @@ export function SettingsView() {
     await saveYtmusicCookie(cookieInput);
     setCookieInput('');
     invalidateYtQueries();
-  };
-
-  const handleAddExtensionServer = async (event: React.FormEvent) => {
-    event.preventDefault();
-    const baseUrl = extUrlInput.trim();
-    if (!baseUrl) {
-      return;
-    }
-    const name = extNameInput.trim() || 'Saavn Worker';
-    const updated = await addExtensionServer(name, baseUrl);
-    if (updated) {
-      setExtNameInput('');
-      setExtUrlInput('');
-      setExtTestResult(null);
-      showToast(`Added extension server "${name}"`);
-    }
-  };
-
-  const handleTestInputServer = async () => {
-    const baseUrl = extUrlInput.trim();
-    if (!baseUrl || extTesting) {
-      return;
-    }
-    setExtTesting(true);
-    try {
-      const result = await testExtensionServer(baseUrl);
-      setExtTestResult(result);
-    } finally {
-      setExtTesting(false);
-    }
-  };
-
-  const handleTestSavedServer = async (serverId: string, baseUrl: string) => {
-    setTestingServerId(serverId);
-    try {
-      const result = await testExtensionServer(baseUrl);
-      setExtTestResult(result);
-    } finally {
-      setTestingServerId(null);
-    }
   };
 
   const handleExportBackup = async () => {
@@ -556,7 +495,7 @@ export function SettingsView() {
           Settings
         </h1>
         <p className="mt-1 text-xs text-[#A09A8E]">
-          Audio quality, high-bitrate extension sources, system tools, account sync, and plugins
+          Audio quality, system tools, account sync, and plugins
         </p>
       </div>
 
@@ -845,200 +784,6 @@ export function SettingsView() {
         </div>
       </section>
 
-      {/* 2. High-bitrate source (extension) */}
-      <section className="space-y-4 rounded-[var(--r-card)] border border-[rgba(244,241,234,0.08)] bg-[#131210] p-4 md:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <div className="flex items-center gap-2">
-              <Radio className="h-4 w-4 text-[#D4AF6A]" strokeWidth={1.5} />
-              <h2 className="text-base font-semibold text-[#F4F1EA]">
-                High-bitrate source (extension)
-              </h2>
-            </div>
-            <p className="mt-1 text-xs text-[#A09A8E]">
-              External HTTP stream servers for 320 kbps or FLAC audio (separate from JS Plugins below).
-            </p>
-          </div>
-          <span className="rounded-[4px] border border-[rgba(212,175,106,0.36)] bg-[#1C1B18] px-2 py-0.5 text-[11px] font-medium tabular-nums text-[#D4AF6A]">
-            {extensionConfig.preferLossless ? 'FLAC / 320 kbps' : '320 kbps'}
-          </span>
-        </div>
-
-        {/* Step-by-step Cloudflare Workers guide */}
-        <div className="rounded-[var(--r-row)] border border-[rgba(244,241,234,0.08)] bg-[#0E0D0B] p-4 space-y-2.5">
-          <p className="text-xs font-medium text-[#F4F1EA]">
-            Vesper Stream Worker setup guide (Cloudflare Workers)
-          </p>
-          <ol className="list-decimal space-y-2 pl-4 text-xs leading-relaxed text-[#A09A8E]">
-            <li>
-              Open{' '}
-              <code className="rounded-[4px] bg-[#1C1B18] px-1.5 py-0.5 font-mono text-[11px] text-[#F4F1EA]">
-                workers/stream-worker
-              </code>{' '}
-              in{' '}
-              <code className="rounded-[4px] bg-[#1C1B18] px-1.5 py-0.5 font-mono text-[11px] text-[#F4F1EA]">
-                github.com/PABLO-EXT0/agmusic
-              </code>{' '}
-              and deploy it:{' '}
-              <code className="rounded-[4px] bg-[#1C1B18] px-1.5 py-0.5 font-mono text-[11px] text-[#D4AF6A]">
-                npm install &amp;&amp; npx wrangler deploy
-              </code>
-              .
-            </li>
-            <li>
-              Optional for true lossless FLAC / ALAC: connect your own Navidrome / Subsonic server, Jellyfin server, or Cloudflare R2 bucket via Wrangler secrets (see{' '}
-              <code className="rounded-[4px] bg-[#1C1B18] px-1.5 py-0.5 font-mono text-[11px] text-[#F4F1EA]">
-                workers/stream-worker/README.md
-              </code>
-              ). Without extra configuration it falls back to 320 kbps AAC streams.
-            </li>
-            <li>
-              Copy the deployed{' '}
-              <code className="rounded-[4px] bg-[#1C1B18] px-1.5 py-0.5 font-mono text-[11px] text-[#F4F1EA]">
-                *.workers.dev
-              </code>{' '}
-              base URL (without{' '}
-              <code className="rounded-[4px] bg-[#1C1B18] px-1.5 py-0.5 font-mono text-[11px] text-[#F4F1EA]">
-                /search
-              </code>{' '}
-              or{' '}
-              <code className="rounded-[4px] bg-[#1C1B18] px-1.5 py-0.5 font-mono text-[11px] text-[#F4F1EA]">
-                /stream
-              </code>
-              ), paste it below, press <strong className="font-medium text-[#F4F1EA]">Add</strong>, optionally <strong className="font-medium text-[#F4F1EA]">Test</strong>, and enable <strong className="font-medium text-[#F4F1EA]">&ldquo;Try my extension server first&rdquo;</strong>.
-            </li>
-          </ol>
-          <p className="pt-1 text-[11px] text-[#6D685E]">
-            Deploy and operate your own worker responsibly; Vesper automatically falls back to YouTube Music if there is no match.
-          </p>
-        </div>
-
-        <div className="divide-y divide-[rgba(244,241,234,0.08)] border-y border-[rgba(244,241,234,0.08)]">
-          <ToggleRow
-            label="Try my extension server first"
-            description="Query enabled extension servers for 320 kbps audio before falling back to YouTube"
-            checked={extensionConfig.preferFirst}
-            onChange={(next) => void setExtensionPreferFirst(next)}
-          />
-          <ToggleRow
-            label="Prefer Lossless / Hi-Res (FLAC / ALAC)"
-            description="Request lossless FLAC or ALAC streams from compatible extension servers when available"
-            checked={extensionConfig.preferLossless}
-            onChange={(next) => void setExtensionPreferLossless(next)}
-          />
-        </div>
-
-        <form
-          onSubmit={(e) => void handleAddExtensionServer(e)}
-          className="space-y-3"
-        >
-          <div className="grid gap-2.5 sm:grid-cols-[0.9fr_1.6fr]">
-            <input
-              type="text"
-              value={extNameInput}
-              onChange={(e) => setExtNameInput(e.target.value)}
-              placeholder="Name (optional, e.g. Personal Worker)"
-              className="min-h-[42px] w-full rounded-full border border-[rgba(244,241,234,0.08)] bg-[#0E0D0B] px-3 py-2 text-sm text-[#F4F1EA] placeholder:text-[#6D685E] outline-none focus:border-[rgba(212,175,106,0.5)]"
-            />
-            <input
-              type="url"
-              value={extUrlInput}
-              onChange={(e) => setExtUrlInput(e.target.value)}
-              placeholder="https://your-worker.username.workers.dev"
-              className="min-h-[42px] w-full rounded-full border border-[rgba(244,241,234,0.08)] bg-[#0E0D0B] px-3 py-2 text-sm text-[#F4F1EA] placeholder:text-[#6D685E] outline-none focus:border-[rgba(212,175,106,0.5)]"
-            />
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="submit"
-              disabled={!inTauri || !extUrlInput.trim() || busy}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-[#D4AF6A] px-4 py-2 text-xs font-semibold text-[#14110A] transition-colors hover:bg-[#E0BD7C] disabled:opacity-40"
-            >
-              <Plus className="h-3.5 w-3.5" strokeWidth={1.5} />
-              <span>Add</span>
-            </button>
-
-            <button
-              type="button"
-              disabled={!inTauri || !extUrlInput.trim() || extTesting}
-              onClick={() => void handleTestInputServer()}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-[rgba(244,241,234,0.1)] bg-[#1C1B18] px-4 py-2 text-xs font-medium text-[#F4F1EA] transition-colors hover:bg-[#24221E] disabled:opacity-40"
-            >
-              {extTesting && (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.5} />
-              )}
-              <span>Test</span>
-            </button>
-          </div>
-        </form>
-
-        {extTestResult && (
-          <div
-            className={`rounded-full border px-3.5 py-2.5 text-xs ${
-              extTestResult.ok
-                ? 'border-[rgba(127,182,133,0.35)] bg-[rgba(127,182,133,0.08)] text-[#F4F1EA]'
-                : 'border-[rgba(217,107,107,0.35)] bg-[rgba(217,107,107,0.08)] text-[#D96B6B]'
-            }`}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-medium">{extTestResult.message}</span>
-              <span className="tabular-nums text-[#A09A8E]">
-                {extTestResult.latencyMs} ms
-                {extTestResult.sampleBitrateKbps
-                  ? ` · ${extTestResult.sampleBitrateKbps} kbps`
-                  : ''}
-              </span>
-            </div>
-          </div>
-        )}
-
-        {extensionConfig.servers.length > 0 && (
-          <ul className="space-y-2">
-            {extensionConfig.servers.map((server) => (
-              <li
-                key={server.id}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--r-row)] border border-[rgba(244,241,234,0.08)] bg-[#0E0D0B] px-3.5 py-2.5"
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium text-[#F4F1EA]">
-                    {server.name}
-                  </p>
-                  <p className="truncate font-mono text-xs text-[#A09A8E]">
-                    {server.baseUrl}
-                  </p>
-                </div>
-
-                <div className="flex shrink-0 items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={!inTauri || testingServerId === server.id}
-                    onClick={() =>
-                      void handleTestSavedServer(server.id, server.baseUrl)
-                    }
-                    className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-[rgba(244,241,234,0.08)] bg-[#1C1B18] px-2.5 text-xs font-medium text-[#F4F1EA] transition-colors hover:bg-[#24221E] disabled:opacity-40"
-                  >
-                    {testingServerId === server.id && (
-                      <Loader2 className="h-3 w-3 animate-spin" strokeWidth={1.5} />
-                    )}
-                    <span>Test</span>
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`Remove ${server.name}`}
-                    disabled={!inTauri || busy}
-                    onClick={() => void removeExtensionServer(server.id)}
-                    className="flex h-8 w-8 items-center justify-center rounded-[6px] border border-[rgba(244,241,234,0.08)] bg-[#131210] text-[#A09A8E] transition-colors hover:text-[#D96B6B] disabled:opacity-40"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
       {/* 3. Android & System Tools */}
       <section className="space-y-4 rounded-[var(--r-card)] border border-[rgba(244,241,234,0.08)] bg-[#131210] p-4 md:p-5">
         <div className="flex items-center justify-between gap-2">
@@ -1272,7 +1017,7 @@ export function SettingsView() {
                 Cloud sync across devices
               </h2>
               <p className="text-xs text-[#A09A8E]">
-                Sync playlists, liked songs, settings, extension servers, and downloads via private GitHub Gist
+                Sync playlists, liked songs, settings, and downloads via private GitHub Gist
               </p>
             </div>
           </div>

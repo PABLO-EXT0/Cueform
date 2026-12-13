@@ -942,6 +942,23 @@ impl Database {
         Ok(())
     }
 
+    /// Updates `downloaded_tracks.file_path` after migrating a download to a readable filename.
+    pub fn update_download_file_path(
+        &self,
+        plugin_id: &str,
+        track_id: &str,
+        file_path: &str,
+    ) -> AppResult<()> {
+        let conn = self.lock_conn()?;
+        conn.execute(
+            "UPDATE downloaded_tracks
+             SET file_path = ?3
+             WHERE plugin_id = ?1 AND track_id = ?2",
+            params![plugin_id, track_id, file_path],
+        )?;
+        Ok(())
+    }
+
     /// Marks a download as `"completed"` with its final file metadata and byte count.
     pub fn mark_download_completed(
         &self,
