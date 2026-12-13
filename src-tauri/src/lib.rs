@@ -277,6 +277,11 @@ pub fn run() {
                 });
             }
 
+            let downloads_backfill = Arc::clone(&downloads);
+            tauri::async_runtime::spawn_blocking(move || {
+                downloads_backfill.backfill_missing_durations();
+            });
+
             let playback_hydrate = Arc::clone(&playback);
             let db_hydrate = Arc::clone(&db);
             tauri::async_runtime::spawn(async move {

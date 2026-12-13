@@ -898,6 +898,29 @@ impl Database {
         })
     }
 
+    /// Updates `track_cache.duration_ms` when `duration_ms > 0` (leaving positive durations intact).
+    pub fn update_track_duration(
+        &self,
+        plugin_id: &str,
+        track_id: &str,
+        duration_ms: u64,
+    ) -> AppResult<()> {
+        if duration_ms == 0 {
+            return Ok(());
+        }
+        let duration_i64 = i64::try_from(duration_ms)
+            .map_err(|_| AppError::InvalidInput("track duration overflows i64".to_string()))?;
+        let conn = self.lock_conn()?;
+        conn.execute(
+            "UPDATE track_cache
+             SET duration_ms = ?3,
+                 updated_at = ?4
+             WHERE plugin_id = ?1 AND track_id = ?2",
+            params![plugin_id, track_id, duration_i64, Utc::now().timestamp()],
+        )?;
+        Ok(())
+    }
+
     /// Updates byte progress counters for an active download.
     pub fn update_download_progress(
         &self,
@@ -3017,7 +3040,7 @@ fn upsert_track_with_conn(conn: &Connection, track: &Track) -> AppResult<()> {
             artists_json = excluded.artists_json,
             album = excluded.album,
             album_id = excluded.album_id,
-            duration_ms = excluded.duration_ms,
+            duration_ms = CASE WHEN excluded.duration_ms > 0 THEN excluded.duration_ms ELSE track_cache.duration_ms END,
             isrc = excluded.isrc,
             artwork_url = excluded.artwork_url,
             explicit = excluded.explicit,
@@ -3609,5 +3632,26 @@ mod tests {
         assert_eq!(added2, 0);
         assert_eq!(skipped2, 2);
         assert_eq!(pl2.track_count, 2);
+    }
+
+    #[test]
+    fn upsert_track_preserves_positive_duration_and_update_track_duration_repairs_zero() {
+        let db = Database::open_in_memory().unwrap();
+        let mut t = sample_track("dur-1");
+        t.duration_ms = 215_000;
+        db.upsert_track(&t).unwrap();
+
+        // Re-upserting with duration_ms == 0 keeps the existing 215_000 ms duration.
+        let mut zero = t.clone();
+        zero.duration_ms = 0;
+        db.upsert_track(&zero).unwrap();
+        assert_eq!(db.get_track(&t.plugin_id, &t.id).unwrap().unwrap().duration_ms, 215_000);
+
+        // A track initially cached with 0 duration is repaired by update_track_duration.
+        let mut t2 = sample_track("dur-2");
+        t2.duration_ms = 0;
+        db.upsert_track(&t2).unwrap();
+        db.update_track_duration(&t2.plugin_id, &t2.id, 184_000).unwrap();
+        assert_eq!(db.get_track(&t2.plugin_id, &t2.id).unwrap().unwrap().duration_ms, 184_000);
     }
 }

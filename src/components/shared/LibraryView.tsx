@@ -61,6 +61,7 @@ import { PullToRefresh } from './PullToRefresh';
 import { FilterChips } from './FilterChips';
 import { TrackRow } from './TrackRow';
 import { Art } from './Art';
+import { SelectMenu } from './SelectMenu';
 import { SkeletonRow } from './Skeleton';
 
 type LibraryTab =
@@ -262,18 +263,16 @@ function FilterSortBar<S extends string>({
         )}
       </div>
 
-      <select
-        aria-label="Sort items"
+      <SelectMenu
+        ariaLabel="Sort items"
         value={sort}
-        onChange={(e) => onSortChange(e.target.value as S)}
-        className="min-h-[40px] rounded-full border border-[rgba(244,241,234,0.08)] bg-[#0E0D0B] px-3 py-1.5 text-xs font-medium text-[#F4F1EA] outline-none focus:border-[rgba(212,175,106,0.5)]"
-      >
-        {sortOptions.map((opt) => (
-          <option key={opt.value} value={opt.value}>
-            Sort: {opt.label}
-          </option>
-        ))}
-      </select>
+        options={sortOptions}
+        onChange={onSortChange}
+        prefix="Sort: "
+        align="right"
+        className="shrink-0"
+        buttonClassName="min-h-[40px]"
+      />
     </div>
   );
 }

@@ -120,7 +120,7 @@ pub async fn check_tool(label: &str, path: Option<std::path::PathBuf>) -> CheckR
 /// Times a full `yt-dlp` resolution of the test video (the last-resort resolver).
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub async fn probe_ytdlp_resolve(path: &std::path::Path) -> CheckResult {
-    let url = format!("https://music.youtube.com/watch?v={DIAGNOSTICS_TEST_VIDEO_ID}");
+    let url = format!("https://www.youtube.com/watch?v={DIAGNOSTICS_TEST_VIDEO_ID}");
     let started = Instant::now();
     let res = run_tool(
         path,

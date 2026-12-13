@@ -631,31 +631,42 @@ async fn serve_mjpeg_stream(
     id: &str,
     start_ms: u64,
 ) -> std::io::Result<()> {
-    let start_sec = format!("{:.3}", start_ms as f64 / 1000.0);
     let local_video_url = format!("http://127.0.0.1:{port}/video/{id}");
 
     let mut cmd = tokio::process::Command::new("ffmpeg");
     sanitize_child_env(&mut cmd);
-    cmd.args([
-        "-hide_banner",
-        "-loglevel",
-        "error",
-        "-re",
-        "-ss",
-        &start_sec,
-        "-i",
-        &local_video_url,
-        "-an",
-        "-vf",
-        "scale=854:-2",
-        "-r",
-        "24",
-        "-f",
-        "mpjpeg",
-        "-q:v",
-        "6",
-        "pipe:1",
+    let mut args = vec![
+        "-hide_banner".to_string(),
+        "-loglevel".to_string(),
+        "error".to_string(),
+        "-re".to_string(),
+        "-reconnect".to_string(),
+        "1".to_string(),
+        "-reconnect_streamed".to_string(),
+        "1".to_string(),
+        "-reconnect_delay_max".to_string(),
+        "2".to_string(),
+    ];
+    if start_ms > 0 {
+        let start_sec = format!("{:.3}", start_ms as f64 / 1000.0);
+        args.push("-ss".to_string());
+        args.push(start_sec);
+    }
+    args.extend([
+        "-i".to_string(),
+        local_video_url,
+        "-an".to_string(),
+        "-vf".to_string(),
+        "scale=854:-2".to_string(),
+        "-r".to_string(),
+        "24".to_string(),
+        "-f".to_string(),
+        "mpjpeg".to_string(),
+        "-q:v".to_string(),
+        "6".to_string(),
+        "pipe:1".to_string(),
     ]);
+    cmd.args(&args);
     cmd.stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);

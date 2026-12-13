@@ -1,6 +1,7 @@
-import { CheckCircle2, Power, RefreshCw } from 'lucide-react';
+import { CheckCircle2, Power, RefreshCw, Sliders } from 'lucide-react';
 import { useState } from 'react';
 import { PluginImportDialog } from '../plugins/PluginImportDialog';
+import { PluginSettingsModal } from '../plugins/PluginSettingsModal';
 import { PluginStoreTab } from '../plugins/PluginStoreTab';
 import { usePluginStore } from '../../stores/usePluginStore';
 import type { PluginCapability } from '../../types';
@@ -17,8 +18,10 @@ const CAPABILITY_LABELS: Record<PluginCapability, string> = {
 export function PluginsView() {
   const [tab, setTab] = useState<'installed' | 'store'>('installed');
   const [importPluginId, setImportPluginId] = useState<string | null>(null);
+  const [configPluginId, setConfigPluginId] = useState<string | null>(null);
   const plugins = usePluginStore((s) => s.plugins);
   const importPlugin = plugins.find((p) => p.manifest.id === importPluginId) ?? null;
+  const configPlugin = plugins.find((p) => p.manifest.id === configPluginId) ?? null;
   const loading = usePluginStore((s) => s.loading);
   const activeCatalogPluginId = usePluginStore((s) => s.activeCatalogPluginId);
   const fetchPlugins = usePluginStore((s) => s.fetchPlugins);
@@ -149,6 +152,17 @@ export function PluginsView() {
                     </button>
                   )}
 
+                  {manifest.settings && manifest.settings.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setConfigPluginId(manifest.id)}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[rgba(244,241,234,0.1)] bg-[#1C1B18] px-3 py-2 text-xs font-medium text-[#F4F1EA] transition-colors hover:bg-[#24221E]"
+                    >
+                      <Sliders className="h-3.5 w-3.5 text-[#D4AF6A]" strokeWidth={1.5} />
+                      <span>Configure</span>
+                    </button>
+                  )}
+
                   {manifest.capabilities.includes('playlist_import') && (
                     <button
                       type="button"
@@ -193,6 +207,9 @@ export function PluginsView() {
       )}
       {importPlugin && (
         <PluginImportDialog plugin={importPlugin} onClose={() => setImportPluginId(null)} />
+      )}
+      {configPlugin && (
+        <PluginSettingsModal plugin={configPlugin} onClose={() => setConfigPluginId(null)} />
       )}
     </div>
   );
