@@ -1,5 +1,6 @@
 import { AlertCircle, ArrowUpCircle, Info, Loader2, Monitor, Smartphone, Stethoscope, WifiOff, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { DesktopStage } from './components/desktop/DesktopStage';
 import { Sidebar } from './components/desktop/Sidebar';
 import { BottomNav } from './components/mobile/BottomNav';
 import { NowPlayingSheet } from './components/mobile/NowPlayingSheet';
@@ -8,6 +9,7 @@ import { RemoteControlPanel } from './components/mobile/RemoteControlPanel';
 import { AlbumDetailView } from './components/shared/AlbumDetailView';
 import { ArtistDetailView } from './components/shared/ArtistDetailView';
 import { DiagnosticsModal } from './components/shared/DiagnosticsModal';
+import { GlassBackdrop } from './components/shared/GlassBackdrop';
 import { HomeView } from './components/shared/HomeView';
 import { LibraryView } from './components/shared/LibraryView';
 import { PlayerBar } from './components/shared/PlayerBar';
@@ -24,7 +26,7 @@ import { useRemoteEvents } from './hooks/useRemoteEvents';
 import { usePlaybackVolumeEvents } from './hooks/usePlaybackVolumeEvents';
 import { useRemoteNativeBridge } from './hooks/useRemoteNativeBridge';
 import { desktopAudioBridge, initDesktopAudioBridge } from './services/desktopAudio';
-import { applyArtworkAmbientCssVar, extractArtworkColor } from './utils/extractArtworkColor';
+import { applyArtworkPaletteCssVars, extractArtworkPalette } from './utils/extractArtworkColor';
 import { isTauriRuntime } from './services/tauri';
 import { useDownloadStore } from './stores/useDownloadStore';
 import { useLibraryStore } from './stores/useLibraryStore';
@@ -42,7 +44,7 @@ declare global {
   }
 }
 
-/** Root adaptive application shell in Obsidian Warm Charcoal & Gold switching between Desktop and Mobile layouts. */
+/** Root adaptive application shell in Frosted Glass & Dynamic Chameleon accents switching between Desktop and Mobile layouts. */
 export function App() {
   const { isMobileLayout, isAndroid, isLinuxDesktop } = usePlatform();
 
@@ -87,14 +89,14 @@ export function App() {
     root.dataset.reduceMotion = reduceMotion;
   }, [density, artCrop, reduceMotion]);
 
-  // Single app-level source of `--art-ambient-rgb`, derived from the current track's artwork.
+  // Single app-level source of the dynamic chameleon artwork palette CSS variables.
   const ambientArtUrl = usePlayerStore((s) => s.playback.currentTrack?.artworkUrl);
   const ambientSeed = usePlayerStore((s) => s.playback.currentTrack?.title);
   const nowPlayingOpenForGlow = usePlayerStore((s) => s.nowPlayingOpen);
   useEffect(() => {
     let cancelled = false;
-    void extractArtworkColor(ambientArtUrl, ambientSeed).then((rgb) => {
-      if (!cancelled) applyArtworkAmbientCssVar(rgb);
+    void extractArtworkPalette(ambientArtUrl, ambientSeed).then((palette) => {
+      if (!cancelled) applyArtworkPaletteCssVars(palette);
     });
     return () => {
       cancelled = true;
@@ -264,6 +266,7 @@ export function App() {
   }, []);
 
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
+  const [stageOpen, setStageOpen] = useState(true);
 
   const activeError =
     playerError ??
@@ -328,13 +331,15 @@ export function App() {
   }
 
   return (
-    <div className="pt-safe px-safe flex h-dvh w-full max-w-full flex-col overflow-hidden bg-[#0A0A09] text-[#F4F1EA]">
+    <div className="relative isolate pt-safe px-safe flex h-dvh w-full max-w-full flex-col overflow-hidden bg-[#07080D] text-[#F4F1EA]">
+      <GlassBackdrop />
+
       {!inTauri && (
-        <div className="flex items-center gap-2 border-b border-[rgba(212,163,89,0.3)] bg-[#131210] px-4 py-2 text-xs text-[#A09A8E]">
+        <div className="relative z-10 flex items-center gap-2 border-b border-[rgba(212,163,89,0.28)] bg-white/[0.04] px-4 py-2 text-xs text-[#A09A8E] backdrop-blur-xl">
           <Info className="h-4 w-4 shrink-0 text-[#D4A359]" strokeWidth={1.5} />
           <span className="min-w-0 truncate">
             Browser preview mode: Tauri native IPC unavailable. Launch via{' '}
-            <code className="rounded-[4px] bg-[#1C1B18] px-1 py-0.5 font-mono text-[#F4F1EA]">
+            <code className="rounded-[4px] bg-white/[0.08] px-1 py-0.5 font-mono text-[#F4F1EA]">
               npm run tauri:dev:linux
             </code>{' '}
             for plugins and playback.
@@ -345,7 +350,7 @@ export function App() {
       {activeError && (
         <div
           role="alert"
-          className="flex items-center justify-between gap-3 border-b border-[rgba(217,107,107,0.35)] bg-[rgba(217,107,107,0.1)] px-4 py-2 text-xs text-[#F4F1EA]"
+          className="relative z-10 flex items-center justify-between gap-3 border-b border-[rgba(217,107,107,0.35)] bg-[rgba(217,107,107,0.12)] px-4 py-2 text-xs text-[#F4F1EA] backdrop-blur-xl"
         >
           <span className="flex min-w-0 items-center gap-2">
             <AlertCircle className="h-4 w-4 shrink-0 text-[#D96B6B]" strokeWidth={1.5} />
@@ -356,9 +361,9 @@ export function App() {
               <button
                 type="button"
                 onClick={() => setDiagnosticsOpen(true)}
-                className="inline-flex items-center gap-1 rounded-full border border-[rgba(244,241,234,0.14)] px-2.5 py-1 text-[11px] font-medium text-[#F4F1EA] transition-colors hover:bg-[#1C1B18]"
+                className="inline-flex items-center gap-1 rounded-full border border-white/[0.14] bg-white/[0.05] px-2.5 py-1 text-[11px] font-medium text-[#F4F1EA] transition-colors hover:bg-white/[0.1]"
               >
-                <Stethoscope className="h-3 w-3 text-[#D4AF6A]" strokeWidth={1.5} />
+                <Stethoscope className="h-3 w-3 text-[var(--accent-gold,#D4AF6A)]" strokeWidth={1.5} />
                 <span>Diagnostics</span>
               </button>
             )}
@@ -366,7 +371,7 @@ export function App() {
               type="button"
               aria-label="Dismiss error"
               onClick={dismissErrors}
-              className="rounded-[6px] p-1 text-[#A09A8E] hover:bg-[#1C1B18] hover:text-[#F4F1EA]"
+              className="rounded-[6px] p-1 text-[#A09A8E] hover:bg-white/[0.08] hover:text-[#F4F1EA]"
             >
               <X className="h-3.5 w-3.5" strokeWidth={1.5} />
             </button>
@@ -374,119 +379,140 @@ export function App() {
         </div>
       )}
 
-      <div className="flex min-h-0 flex-1 overflow-hidden">
-        {!isMobileLayout && (
-          <Sidebar
+      <div
+        className={`relative z-10 flex min-h-0 flex-1 flex-col overflow-hidden ${
+          isMobileLayout ? '' : 'gap-3 p-3'
+        }`}
+      >
+        <div
+          className={`flex min-h-0 flex-1 overflow-hidden ${
+            isMobileLayout ? '' : 'gap-3'
+          }`}
+        >
+          {!isMobileLayout && (
+            <Sidebar
+              activeTab={activeTab}
+              onSelectTab={setActiveTab}
+              queueCount={queueCount}
+              onOpenRemote={() => setRemoteModalOpen(true)}
+            />
+          )}
+
+          <main
+            className={`min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain ${
+              isMobileLayout ? 'bg-transparent' : 'v-glass-island'
+            } ${showRemotePanel ? 'flex flex-col' : ''}`}
+          >
+            {isMobileLayout && !showRemotePanel && (
+              <header className="sticky top-0 z-20 flex shrink-0 items-center justify-between border-b border-white/10 bg-white/[0.05] px-4 py-1.5 backdrop-blur-xl">
+                <VesperMark size={20} />
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setRemoteModalOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.12] bg-white/[0.06] px-2.5 py-0.5 text-[11px] font-medium text-[#F4F1EA] backdrop-blur-md transition-colors hover:border-[rgba(var(--accent-rgb,228,190,120),0.45)] hover:bg-white/[0.1]"
+                  >
+                    {isAndroid ? (
+                      <Monitor className="h-3 w-3 text-[var(--accent-gold,#D4AF6A)]" strokeWidth={1.5} />
+                    ) : (
+                      <Smartphone className="h-3 w-3 text-[var(--accent-gold,#D4AF6A)]" strokeWidth={1.5} />
+                    )}
+                    <span>Remote</span>
+                    {remoteStatus === 'connected' && (
+                      <span className="h-1.5 w-1.5 rounded-full bg-[#6FBF8B]" />
+                    )}
+                  </button>
+                  <span className="rounded-full border border-white/[0.1] bg-white/[0.05] px-2.5 py-0.5 text-[11px] text-[#A09A8E]">
+                    {isAndroid ? 'Android' : isLinuxDesktop ? 'Linux' : 'Desktop'}
+                  </span>
+                </div>
+              </header>
+            )}
+
+            {offlineMode && (
+              <div className="flex items-center justify-between gap-2 border-b border-[rgba(212,163,89,0.28)] bg-white/[0.04] px-4 py-2 text-xs text-[#F4F1EA] backdrop-blur-md">
+                <span className="flex min-w-0 items-center gap-2 truncate">
+                  <WifiOff className="h-3.5 w-3.5 shrink-0 text-[#D4A359]" strokeWidth={1.5} />
+                  <span className="truncate">
+                    Offline-only mode — playing downloaded tracks only
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void setOfflineMode(false)}
+                  className="shrink-0 rounded-full bg-[var(--accent-gold,#D4AF6A)] px-2.5 py-1 text-[11px] font-semibold text-[#0B0D12] transition-[filter] hover:brightness-110"
+                >
+                  Go online
+                </button>
+              </div>
+            )}
+
+            {updateInfo?.available && !updateDismissed && (
+              <div className="flex items-center justify-between gap-3 border-b border-[rgba(var(--accent-rgb,228,190,120),0.3)] bg-white/[0.04] px-4 py-2 text-xs text-[#F4F1EA] backdrop-blur-md">
+                <span className="flex min-w-0 items-center gap-2">
+                  <ArrowUpCircle className="h-4 w-4 shrink-0 text-[var(--accent-gold,#D4AF6A)]" strokeWidth={1.5} />
+                  <span className="truncate tabular-nums">
+                    Vesper v{updateInfo.latestVersion ?? 'latest'} available
+                    (current v{updateInfo.currentVersion})
+                  </span>
+                </span>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={updateInstalling}
+                    onClick={() => void installUpdate()}
+                    className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-gold,#D4AF6A)] px-2.5 py-1 text-[11px] font-semibold text-[#0B0D12] transition-[filter] hover:brightness-110 disabled:opacity-50"
+                  >
+                    {updateInstalling && (
+                      <Loader2 className="h-3 w-3 animate-spin" strokeWidth={1.5} />
+                    )}
+                    <span>{updateInstalling ? 'Updating' : 'Update now'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Dismiss update banner"
+                    onClick={dismissUpdateBanner}
+                    className="rounded-[6px] p-1 text-[#A09A8E] hover:bg-white/[0.08] hover:text-[#F4F1EA]"
+                  >
+                    <X className="h-3.5 w-3.5" strokeWidth={1.5} />
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {isAndroid && (!showRemotePanel || remoteStatus === 'unauthorized') && <RemoteBanner />}
+
+            {showRemotePanel ? (
+              <RemoteControlPanel />
+            ) : (
+              <div key={screenKey} className="screen-in min-h-full">
+                {renderMainContent()}
+              </div>
+            )}
+          </main>
+
+          {!isMobileLayout && !showRemotePanel && stageOpen && (
+            <DesktopStage onClose={() => setStageOpen(false)} />
+          )}
+        </div>
+
+        {!showRemotePanel && (
+          <PlayerBar
+            stageOpen={stageOpen}
+            onToggleStage={() => setStageOpen((v) => !v)}
+          />
+        )}
+      </div>
+
+      {isMobileLayout && !showRemotePanel && (
+        <div className="relative z-10">
+          <BottomNav
             activeTab={activeTab}
             onSelectTab={setActiveTab}
             queueCount={queueCount}
-            onOpenRemote={() => setRemoteModalOpen(true)}
+            downloadCount={completedDownloadCount}
           />
-        )}
-
-        <main
-          className={`min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain bg-[#0A0A09] ${
-            showRemotePanel ? 'flex flex-col' : ''
-          }`}
-        >
-          {isMobileLayout && !showRemotePanel && (
-            <header className="flex shrink-0 items-center justify-between border-b border-[rgba(244,241,234,0.08)] bg-[#0E0D0B] px-4 py-1.5">
-              <VesperMark size={20} />
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setRemoteModalOpen(true)}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-[rgba(244,241,234,0.1)] bg-[#131210] px-2.5 py-0.5 text-[11px] font-medium text-[#F4F1EA] transition-colors hover:border-[rgba(212,175,106,0.4)] hover:bg-[#1C1B18]"
-                >
-                  {isAndroid ? (
-                    <Monitor className="h-3 w-3 text-[#D4AF6A]" strokeWidth={1.5} />
-                  ) : (
-                    <Smartphone className="h-3 w-3 text-[#D4AF6A]" strokeWidth={1.5} />
-                  )}
-                  <span>Remote</span>
-                  {remoteStatus === 'connected' && (
-                    <span className="h-1.5 w-1.5 rounded-full bg-[#6FBF8B]" />
-                  )}
-                </button>
-                <span className="rounded-full border border-[rgba(244,241,234,0.08)] bg-[#131210] px-2.5 py-0.5 text-[11px] text-[#A09A8E]">
-                  {isAndroid ? 'Android' : isLinuxDesktop ? 'Linux' : 'Desktop'}
-                </span>
-              </div>
-            </header>
-          )}
-
-          {offlineMode && (
-            <div className="flex items-center justify-between gap-2 border-b border-[rgba(212,163,89,0.3)] bg-[#131210] px-4 py-2 text-xs text-[#F4F1EA]">
-              <span className="flex min-w-0 items-center gap-2 truncate">
-                <WifiOff className="h-3.5 w-3.5 shrink-0 text-[#D4A359]" strokeWidth={1.5} />
-                <span className="truncate">
-                  Offline-only mode — playing downloaded tracks only
-                </span>
-              </span>
-              <button
-                type="button"
-                onClick={() => void setOfflineMode(false)}
-                className="shrink-0 rounded-full bg-[#D4AF6A] px-2.5 py-1 text-[11px] font-semibold text-[#14110A] transition-colors hover:bg-[#E0BD7C]"
-              >
-                Go online
-              </button>
-            </div>
-          )}
-
-          {updateInfo?.available && !updateDismissed && (
-            <div className="flex items-center justify-between gap-3 border-b border-[rgba(212,175,106,0.3)] bg-[#131210] px-4 py-2 text-xs text-[#F4F1EA]">
-              <span className="flex min-w-0 items-center gap-2">
-                <ArrowUpCircle className="h-4 w-4 shrink-0 text-[#D4AF6A]" strokeWidth={1.5} />
-                <span className="truncate tabular-nums">
-                  Vesper v{updateInfo.latestVersion ?? 'latest'} available
-                  (current v{updateInfo.currentVersion})
-                </span>
-              </span>
-              <div className="flex shrink-0 items-center gap-1.5">
-                <button
-                  type="button"
-                  disabled={updateInstalling}
-                  onClick={() => void installUpdate()}
-                  className="inline-flex items-center gap-1 rounded-full bg-[#D4AF6A] px-2.5 py-1 text-[11px] font-semibold text-[#14110A] transition-colors hover:bg-[#E0BD7C] disabled:opacity-50"
-                >
-                  {updateInstalling && (
-                    <Loader2 className="h-3 w-3 animate-spin" strokeWidth={1.5} />
-                  )}
-                  <span>{updateInstalling ? 'Updating' : 'Update now'}</span>
-                </button>
-                <button
-                  type="button"
-                  aria-label="Dismiss update banner"
-                  onClick={dismissUpdateBanner}
-                  className="rounded-[6px] p-1 text-[#A09A8E] hover:bg-[#1C1B18] hover:text-[#F4F1EA]"
-                >
-                  <X className="h-3.5 w-3.5" strokeWidth={1.5} />
-                </button>
-              </div>
-            </div>
-          )}
-
-          {isAndroid && (!showRemotePanel || remoteStatus === 'unauthorized') && <RemoteBanner />}
-
-          {showRemotePanel ? (
-            <RemoteControlPanel />
-          ) : (
-            <div key={screenKey} className="screen-in min-h-full">
-              {renderMainContent()}
-            </div>
-          )}
-        </main>
-      </div>
-
-      {!showRemotePanel && <PlayerBar />}
-
-      {isMobileLayout && !showRemotePanel && (
-        <BottomNav
-          activeTab={activeTab}
-          onSelectTab={setActiveTab}
-          queueCount={queueCount}
-          downloadCount={completedDownloadCount}
-        />
+        </div>
       )}
 
       <LyricsDrawer />
