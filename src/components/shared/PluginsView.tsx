@@ -35,7 +35,7 @@ export function PluginsView() {
   const tabBar = (
     <div
       role="tablist"
-      className="inline-flex gap-1 rounded-full border border-white/[0.11] bg-white/[0.05] p-1 backdrop-blur-xl"
+      className="v-glass-tile inline-flex gap-1 rounded-full p-1"
     >
       {(['installed', 'store'] as const).map((t) => (
         <button
@@ -81,7 +81,7 @@ export function PluginsView() {
           type="button"
           onClick={() => void fetchPlugins()}
           disabled={loading}
-          className="inline-flex h-9 items-center gap-2 rounded-full border border-white/[0.11] bg-white/[0.06] px-3 text-xs font-medium text-[#F4F1EA] backdrop-blur-xl transition-colors hover:border-white/[0.2] hover:bg-white/[0.1] disabled:opacity-50"
+          className="v-glass-tile inline-flex h-9 items-center gap-2 rounded-full px-3 text-xs font-medium text-[#F4F1EA] disabled:opacity-50"
         >
           <RefreshCw
             className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`}
@@ -92,7 +92,7 @@ export function PluginsView() {
       </div>
 
       {plugins.length === 0 ? (
-        <div className="rounded-[16px] border border-dashed border-white/[0.14] bg-white/[0.045] p-8 text-center backdrop-blur-xl">
+        <div className="v-glass-tile rounded-[16px] border-dashed p-8 text-center">
           <p className="text-sm font-medium text-[#F4F1EA]">No plugins loaded</p>
           <p className="mt-1 text-xs text-[#6D685E]">
             Launch Vesper via Tauri to register native Rust plugins
@@ -109,7 +109,7 @@ export function PluginsView() {
             return (
               <div
                 key={manifest.id}
-                className="v-glass-card flex flex-col justify-between gap-4 rounded-[16px] border border-white/[0.11] bg-white/[0.05] p-4 backdrop-blur-xl transition-colors hover:border-[rgba(var(--accent-rgb,228,190,120),0.32)] hover:bg-white/[0.07] sm:flex-row sm:items-center"
+                className="v-glass-tile flex flex-col justify-between gap-4 rounded-[16px] p-4 sm:flex-row sm:items-center"
               >
                 <div className="min-w-0 space-y-2">
                   <div className="flex flex-wrap items-center gap-2">

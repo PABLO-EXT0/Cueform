@@ -262,42 +262,6 @@ html[data-art-crop="fill"] [data-art-box="1"][data-square] img[data-yt="1"] {
   }
 }
 
-@keyframes vesper-orb-1 {
-  0%, 100% {
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-  33% {
-    transform: translate3d(5vw, 4vh, 0) scale(1.07);
-  }
-  66% {
-    transform: translate3d(-4vw, 6vh, 0) scale(0.96);
-  }
-}
-
-@keyframes vesper-orb-2 {
-  0%, 100% {
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-  33% {
-    transform: translate3d(-6vw, 5vh, 0) scale(0.95);
-  }
-  66% {
-    transform: translate3d(3vw, -4vh, 0) scale(1.08);
-  }
-}
-
-@keyframes vesper-orb-3 {
-  0%, 100% {
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-  33% {
-    transform: translate3d(4vw, -5vh, 0) scale(1.06);
-  }
-  66% {
-    transform: translate3d(-5vw, -2vh, 0) scale(0.94);
-  }
-}
-
 @keyframes vesper-eq-bar {
   0%, 100% {
     transform: scaleY(0.28);
@@ -313,21 +277,6 @@ html[data-art-crop="fill"] [data-art-box="1"][data-square] img[data-yt="1"] {
   to {
     background-position: -200% 0;
   }
-}
-
-.vesper-orb-1 {
-  will-change: transform;
-  animation: vesper-orb-1 20s ease-in-out infinite;
-}
-
-.vesper-orb-2 {
-  will-change: transform;
-  animation: vesper-orb-2 23s ease-in-out infinite;
-}
-
-.vesper-orb-3 {
-  will-change: transform;
-  animation: vesper-orb-3 26s ease-in-out infinite;
 }
 
 .eq-bar {
@@ -361,61 +310,136 @@ html[data-art-crop="fill"] [data-art-box="1"][data-square] img[data-yt="1"] {
   animation: vesper-rise var(--dur-base) var(--ease-vesper) backwards;
 }
 
-/* Frosted glass island, card, pill, and luminous chameleon CTA surfaces */
-.v-glass-island {
-  border-radius: 22px;
-  border: 1px solid rgba(255, 255, 255, 0.11);
-  background: linear-gradient(
-    160deg,
-    rgba(var(--accent-rgb), 0.055),
-    rgba(255, 255, 255, 0.035) 38%,
-    rgba(12, 14, 22, 0.58) 100%
-  );
-  backdrop-filter: blur(24px) saturate(140%);
-  -webkit-backdrop-filter: blur(24px) saturate(140%);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.16),
-    0 20px 50px -24px rgba(0, 0, 0, 0.75);
-  transition:
-    background var(--dur-slow) var(--ease-vesper),
-    border-color var(--dur-base) var(--ease-vesper),
-    box-shadow var(--dur-slow) var(--ease-vesper);
-}
+/* Layout B 60fps Frosted Glass surfaces: blur ONLY on outer shells, capsule player, and overlays. */
+@layer components {
+  /* Outer shell (64px Icon Rail & Right Stage Dock ONLY) */
+  .v-glass-shell {
+    background: linear-gradient(155deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.025) 60%);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    backdrop-filter: blur(16px) saturate(135%);
+    -webkit-backdrop-filter: blur(16px) saturate(135%);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.14),
+      0 18px 42px -18px rgba(0, 0, 0, 0.65);
+    transition:
+      border-color var(--dur-base) var(--ease-vesper),
+      box-shadow var(--dur-slow) var(--ease-vesper);
+  }
 
-.v-glass-card {
-  border-radius: 16px;
-  border: 1px solid rgba(255, 255, 255, 0.10);
-  background-color: rgba(255, 255, 255, 0.055);
-  backdrop-filter: blur(18px) saturate(135%);
-  -webkit-backdrop-filter: blur(18px) saturate(135%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09);
-  transition:
-    background-color var(--dur-base) var(--ease-vesper),
-    border-color var(--dur-base) var(--ease-vesper),
-    box-shadow var(--dur-base) var(--ease-vesper),
-    transform var(--dur-base) var(--ease-vesper);
-}
+  /* Centered Floating Glass Capsule Player */
+  .v-glass-capsule {
+    background: linear-gradient(160deg, rgba(18, 20, 30, 0.84), rgba(10, 11, 17, 0.90));
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    backdrop-filter: blur(18px) saturate(145%);
+    -webkit-backdrop-filter: blur(18px) saturate(145%);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.18),
+      0 22px 44px -12px rgba(0, 0, 0, 0.85),
+      0 0 32px -14px rgba(var(--accent-rgb), 0.35);
+    transition:
+      border-color var(--dur-base) var(--ease-vesper),
+      box-shadow var(--dur-slow) var(--ease-vesper);
+  }
 
-.v-glass-card:hover {
-  border-color: rgba(var(--accent-rgb), 0.34);
-}
+  /* Locked 60fps inner Bento/Content Tile (ZERO backdrop-filter) */
+  .v-glass-tile {
+    border-radius: 20px;
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    background-image: linear-gradient(
+      155deg,
+      rgba(255, 255, 255, 0.07),
+      rgba(255, 255, 255, 0.022)
+    );
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    transition:
+      transform var(--dur-base) var(--ease-vesper),
+      border-color var(--dur-base) var(--ease-vesper),
+      background-color var(--dur-base) var(--ease-vesper),
+      box-shadow var(--dur-base) var(--ease-vesper);
+  }
 
-.v-glass-pill {
-  border-radius: 9999px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background-color: rgba(255, 255, 255, 0.06);
-  backdrop-filter: blur(16px) saturate(135%);
-  -webkit-backdrop-filter: blur(16px) saturate(135%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10);
-  transition:
-    background-color var(--dur-fast) var(--ease-vesper),
-    border-color var(--dur-fast) var(--ease-vesper),
-    transform var(--dur-fast) var(--ease-vesper);
-}
+  .v-glass-tile:hover {
+    transform: translateY(-2px);
+    border-color: var(--accent-gold-border);
+    background-color: rgba(var(--accent-rgb), 0.14);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.12),
+      0 14px 30px -16px rgba(0, 0, 0, 0.65),
+      0 0 24px -12px rgba(var(--accent-rgb), 0.25);
+  }
 
-.v-glass-pill:hover:not(:disabled) {
-  background-color: rgba(255, 255, 255, 0.10);
-  border-color: rgba(var(--accent-rgb), 0.38);
+  /* Coverflow card hover lift + subtle scale using GPU transform only */
+  .cf-card {
+    will-change: transform;
+    transition:
+      transform var(--dur-base) var(--ease-vesper),
+      border-color var(--dur-base) var(--ease-vesper),
+      background-color var(--dur-base) var(--ease-vesper),
+      box-shadow var(--dur-base) var(--ease-vesper);
+  }
+
+  .cf-card:hover {
+    transform: translate3d(0, -4px, 0) scale(1.02);
+  }
+
+  .cf-card:active {
+    transform: scale(var(--press-scale));
+  }
+
+  /* Zero-blur island & card surfaces so nested backdrop-filter stacking never occurs */
+  .v-glass-island {
+    border-radius: 22px;
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    background: linear-gradient(
+      160deg,
+      rgba(var(--accent-rgb), 0.055),
+      rgba(255, 255, 255, 0.035) 38%,
+      rgba(12, 14, 22, 0.58) 100%
+    );
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.16),
+      0 20px 50px -24px rgba(0, 0, 0, 0.75);
+    transition:
+      background var(--dur-slow) var(--ease-vesper),
+      border-color var(--dur-base) var(--ease-vesper),
+      box-shadow var(--dur-slow) var(--ease-vesper);
+  }
+
+  .v-glass-card {
+    border-radius: 16px;
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    background-image: linear-gradient(
+      155deg,
+      rgba(255, 255, 255, 0.065),
+      rgba(255, 255, 255, 0.022)
+    );
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09);
+    transition:
+      background-color var(--dur-base) var(--ease-vesper),
+      border-color var(--dur-base) var(--ease-vesper),
+      box-shadow var(--dur-base) var(--ease-vesper),
+      transform var(--dur-base) var(--ease-vesper);
+  }
+
+  .v-glass-card:hover {
+    border-color: rgba(var(--accent-rgb), 0.34);
+  }
+
+  .v-glass-pill {
+    border-radius: 9999px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background-color: rgba(255, 255, 255, 0.06);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10);
+    transition:
+      background-color var(--dur-fast) var(--ease-vesper),
+      border-color var(--dur-fast) var(--ease-vesper),
+      transform var(--dur-fast) var(--ease-vesper);
+  }
+
+  .v-glass-pill:hover:not(:disabled) {
+    background-color: rgba(255, 255, 255, 0.10);
+    border-color: rgba(var(--accent-rgb), 0.38);
+  }
 }
 
 .v-accent-btn {
@@ -471,8 +495,6 @@ html[data-art-crop="fill"] [data-art-box="1"][data-square] img[data-yt="1"] {
   border-radius: 9999px;
   border: 1px solid rgba(255, 255, 255, 0.11);
   background-color: rgba(255, 255, 255, 0.055);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
   padding: 0.375rem 1rem;
   font-size: 0.75rem;
   font-weight: 500;
@@ -560,8 +582,6 @@ html[data-art-crop="fill"] [data-art-box="1"][data-square] img[data-yt="1"] {
   border-radius: 9999px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   background-color: rgba(255, 255, 255, 0.055);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
   color: var(--text-primary);
   outline: none;
   transition:
@@ -783,9 +803,6 @@ html[data-np-open="1"] .art-glow:not(.np-glow) {
   }
 
   html:not([data-reduce-motion="off"]) .sk,
-  html:not([data-reduce-motion="off"]) .vesper-orb-1,
-  html:not([data-reduce-motion="off"]) .vesper-orb-2,
-  html:not([data-reduce-motion="off"]) .vesper-orb-3,
   html:not([data-reduce-motion="off"]) .eq-bar {
     animation: none;
     transform: none;
@@ -804,13 +821,16 @@ html[data-np-open="1"] .art-glow:not(.np-glow) {
   html:not([data-reduce-motion="off"]) .v-icon-btn:active,
   html:not([data-reduce-motion="off"]) .tr-row:active,
   html:not([data-reduce-motion="off"]) .press:active,
+  html:not([data-reduce-motion="off"]) .v-glass-tile:hover,
+  html:not([data-reduce-motion="off"]) .cf-card:hover,
+  html:not([data-reduce-motion="off"]) .cf-card:active,
   html:not([data-reduce-motion="off"]) .card-lift:hover,
   html:not([data-reduce-motion="off"]) .card-lift:active {
     transform: none;
   }
 }
 
-/* Reduce motion forced On: no stagger/translate/scale, static shimmer, static orbs, glow color kept. */
+/* Reduce motion forced On: no stagger/translate/scale, static shimmer, glow color kept. */
 html[data-reduce-motion="on"] *,
 html[data-reduce-motion="on"] *::before,
 html[data-reduce-motion="on"] *::after {
@@ -822,9 +842,6 @@ html[data-reduce-motion="on"] *::after {
 }
 
 html[data-reduce-motion="on"] .sk,
-html[data-reduce-motion="on"] .vesper-orb-1,
-html[data-reduce-motion="on"] .vesper-orb-2,
-html[data-reduce-motion="on"] .vesper-orb-3,
 html[data-reduce-motion="on"] .eq-bar,
 html[data-reduce-motion="on"] .np-sheet,
 html[data-reduce-motion="on"] .rise,
@@ -833,18 +850,15 @@ html[data-reduce-motion="on"] .screen-in {
   animation: none;
 }
 
-html[data-reduce-motion="on"] .vesper-orb-1,
-html[data-reduce-motion="on"] .vesper-orb-2,
-html[data-reduce-motion="on"] .vesper-orb-3 {
-  transform: none;
-}
-
 html[data-reduce-motion="on"] .v-btn:active,
 html[data-reduce-motion="on"] .v-accent-btn:active,
 html[data-reduce-motion="on"] .v-glass-pill:active,
 html[data-reduce-motion="on"] .v-icon-btn:active,
 html[data-reduce-motion="on"] .tr-row:active,
 html[data-reduce-motion="on"] .press:active,
+html[data-reduce-motion="on"] .v-glass-tile:hover,
+html[data-reduce-motion="on"] .cf-card:hover,
+html[data-reduce-motion="on"] .cf-card:active,
 html[data-reduce-motion="on"] .card-lift:hover,
 html[data-reduce-motion="on"] .card-lift:active {
   transform: none;

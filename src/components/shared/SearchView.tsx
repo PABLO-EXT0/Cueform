@@ -66,7 +66,7 @@ function AlbumGrid({
           key={`${album.pluginId}:${album.id}`}
           type="button"
           onClick={() => onSelect(album)}
-          className="v-glass-card card-lift rounded-[14px] border border-white/[0.11] bg-white/[0.05] p-3 text-left backdrop-blur-xl transition-colors hover:border-[rgba(var(--accent-rgb,228,190,120),0.38)] hover:bg-white/[0.085]"
+          className="v-glass-tile card-lift rounded-[16px] p-3 text-left"
         >
           <div className="mb-2.5 flex aspect-square items-center justify-center overflow-hidden rounded-[8px] border border-white/[0.08] bg-white/[0.06]">
             {album.artworkUrl ? (
@@ -114,7 +114,7 @@ function ArtistGrid({
           key={`${artist.pluginId}:${artist.id}`}
           type="button"
           onClick={() => onSelect(artist)}
-          className="v-glass-card card-lift flex flex-col items-center rounded-[14px] border border-white/[0.11] bg-white/[0.05] p-4 text-center backdrop-blur-xl transition-colors hover:border-[rgba(var(--accent-rgb,228,190,120),0.38)] hover:bg-white/[0.085]"
+          className="v-glass-tile card-lift flex flex-col items-center rounded-[16px] p-4 text-center"
         >
           <div className="mb-2.5 flex h-16 w-16 items-center justify-center overflow-hidden rounded-full border border-white/[0.12] bg-white/[0.06]">
             {artist.artworkUrl ? (
@@ -159,7 +159,7 @@ function PlaylistGrid({
           key={`${playlist.pluginId}:${playlist.id}`}
           type="button"
           onClick={() => onSelect(playlist)}
-          className="v-glass-card card-lift flex min-h-[68px] items-center gap-3 rounded-[14px] border border-white/[0.11] bg-white/[0.05] p-3 text-left backdrop-blur-xl transition-colors hover:border-[rgba(var(--accent-rgb,228,190,120),0.38)] hover:bg-white/[0.085]"
+          className="v-glass-tile card-lift flex min-h-[68px] items-center gap-3 rounded-[16px] p-3 text-left"
         >
           <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-[10px] border border-white/[0.1] bg-white/[0.06]">
             {playlist.artworkUrl ? (
@@ -201,7 +201,7 @@ function TrackResultSection({
 }) {
   if (tracks.length === 0) {
     return (
-      <p className="rounded-[var(--r-row)] border border-white/[0.11] bg-white/[0.045] px-4 py-6 text-center text-sm text-[#A09A8E] backdrop-blur-xl">
+      <p className="v-glass-tile rounded-[var(--r-row)] px-4 py-6 text-center text-sm text-[#A09A8E]">
         No matching tracks found
       </p>
     );
@@ -224,7 +224,7 @@ function TrackResultSection({
           <button
             type="button"
             onClick={() => onPlayAll(tracks)}
-            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-white/[0.11] bg-white/[0.05] px-3 text-xs font-medium text-[#F4F1EA] backdrop-blur-xl transition-colors hover:border-[rgba(var(--accent-rgb,228,190,120),0.36)] hover:bg-white/[0.1]"
+            className="v-glass-tile inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-medium text-[#F4F1EA]"
           >
             <Play className="h-3 w-3 fill-current text-[var(--accent-gold,#E0BD7C)]" strokeWidth={1.5} />
             <span>Play all</span>
@@ -232,7 +232,7 @@ function TrackResultSection({
         </div>
       </div>
 
-      <div className="rounded-[var(--r-card)] border border-white/[0.11] bg-white/[0.045] p-2 backdrop-blur-xl">
+      <div className="v-glass-tile rounded-[var(--r-card)] p-2">
         {tracks.map((track, idx) => (
           <TrackRow
             key={`${track.pluginId}:${track.id}:${idx}`}
@@ -586,7 +586,7 @@ export function SearchView() {
     <PullToRefresh onRefresh={handleRefreshSearch}>
       <div className="mx-auto max-w-5xl space-y-6 p-4 md:p-6">
         {offlineMode && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--r-row)] border border-[rgba(212,163,89,0.35)] bg-[rgba(212,163,89,0.12)] px-4 py-2.5 text-xs text-[#F4F1EA] backdrop-blur-xl">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--r-row)] border border-[rgba(212,163,89,0.35)] bg-[rgba(212,163,89,0.12)] px-4 py-2.5 text-xs text-[#F4F1EA]">
             <span className="flex items-center gap-2">
               <WifiOff className="h-4 w-4 shrink-0 text-[#D4A359]" strokeWidth={1.5} />
               <span>Offline-only mode is active. Filter downloaded music in Library.</span>
@@ -680,7 +680,7 @@ export function SearchView() {
         </div>
 
         {!activeCatalogPluginId ? (
-          <div className="rounded-[var(--r-card)] border border-dashed border-white/[0.14] bg-white/[0.045] p-8 text-center backdrop-blur-xl">
+          <div className="v-glass-tile rounded-[var(--r-card)] border-dashed p-8 text-center">
             <Music2 className="mx-auto mb-2 h-6 w-6 text-[#6D685E]" strokeWidth={1.5} />
             <p className="text-sm font-medium text-[#F4F1EA]">
               No active catalog plugin
@@ -720,7 +720,7 @@ export function SearchView() {
                     searchQuery.data.albums.length === 0 &&
                     searchQuery.data.artists.length === 0 &&
                     searchQuery.data.playlists.length === 0 ? (
-                      <p className="rounded-[var(--r-row)] border border-white/[0.11] bg-white/[0.045] px-4 py-8 text-center text-sm text-[#A09A8E] backdrop-blur-xl">
+                      <p className="v-glass-tile rounded-[var(--r-row)] px-4 py-8 text-center text-sm text-[#A09A8E]">
                         No matching results found
                       </p>
                     ) : (
@@ -817,7 +817,7 @@ export function SearchView() {
               <button
                 type="button"
                 onClick={() => setSelectedPlaylist(null)}
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-white/[0.11] bg-white/[0.05] px-3.5 py-2 text-xs font-medium text-[#F4F1EA] backdrop-blur-xl transition-colors hover:bg-white/[0.1]"
+                className="v-glass-tile inline-flex min-h-[40px] items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-medium text-[#F4F1EA]"
               >
                 <ArrowLeft className="h-4 w-4" strokeWidth={1.5} />
                 <span>Back</span>
@@ -852,7 +852,7 @@ export function SearchView() {
                       downloadQuality,
                     )
                   }
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-white/[0.11] bg-white/[0.05] px-4 py-2 text-xs font-medium text-[#F4F1EA] backdrop-blur-xl transition-colors hover:bg-white/[0.1] disabled:opacity-40"
+                  className="v-glass-tile inline-flex min-h-[40px] items-center gap-1.5 rounded-full px-4 py-2 text-xs font-medium text-[#F4F1EA] disabled:opacity-40"
                 >
                   <Download className="h-3.5 w-3.5" strokeWidth={1.5} />
                   <span>Download playlist</span>
@@ -860,7 +860,7 @@ export function SearchView() {
               </div>
             </div>
 
-            <div className="v-glass-card flex items-center gap-4 rounded-[var(--r-card)] border border-white/[0.11] bg-white/[0.05] p-4 backdrop-blur-xl">
+            <div className="v-glass-tile flex items-center gap-4 rounded-[var(--r-card)] p-4">
               <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-[10px] border border-white/[0.1] bg-white/[0.06]">
                 {selectedPlaylist.artworkUrl ? (
                   <Art
@@ -891,7 +891,7 @@ export function SearchView() {
                 {(playlistTracksQuery.error as Error).message}
               </p>
             ) : (
-              <div className="rounded-[var(--r-card)] border border-white/[0.11] bg-white/[0.045] p-2 backdrop-blur-xl">
+              <div className="v-glass-tile rounded-[var(--r-card)] p-2">
                 {visibleSelectedPlaylistTracks.map((track, idx) => (
                   <TrackRow
                     key={`${track.pluginId}:${track.id}:${idx}`}
@@ -925,7 +925,7 @@ export function SearchView() {
                       key={item}
                       type="button"
                       onClick={() => executeQuery(item)}
-                      className="press inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-white/[0.11] bg-white/[0.05] px-3.5 py-1.5 text-[13px] text-[#A09A8E] backdrop-blur-xl transition-colors hover:border-[rgba(var(--accent-rgb,228,190,120),0.38)] hover:bg-white/[0.09] hover:text-[#F4F1EA]"
+                      className="v-glass-tile press inline-flex min-h-[36px] items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[13px] text-[#A09A8E] hover:text-[#F4F1EA]"
                     >
                       <Clock className="h-3.5 w-3.5 text-[#6D685E]" strokeWidth={1.5} />
                       <span>{item}</span>
@@ -934,7 +934,7 @@ export function SearchView() {
                 </div>
               </section>
             ) : (
-              <div className="rounded-[var(--r-card)] border border-dashed border-white/[0.14] bg-white/[0.045] px-4 py-12 text-center backdrop-blur-xl">
+              <div className="v-glass-tile rounded-[var(--r-card)] border-dashed px-4 py-12 text-center">
                 <Search className="mx-auto mb-2 h-6 w-6 text-[#6D685E]" strokeWidth={1.5} />
                 <p className="text-sm font-medium text-[#F4F1EA]">
                   Search Vesper

@@ -12,7 +12,7 @@ type StageTab = 'now' | 'lyrics' | 'queue';
 const EQ_BAR_HEIGHTS = ['h-3', 'h-4', 'h-2.5', 'h-3.5'] as const;
 const EQ_BAR_DELAYS = ['0ms', '160ms', '320ms', '90ms'] as const;
 
-/** Persistent desktop floating right-side stage with Now Playing, synced Lyrics, and Queue tabs. */
+/** Collapsible desktop right-side glass stage dock with Now Playing, synced Lyrics, and Queue tabs. */
 export function DesktopStage({ onClose }: { onClose?: () => void }) {
   const [tab, setTab] = useState<StageTab>('now');
 
@@ -107,14 +107,14 @@ export function DesktopStage({ onClose }: { onClose?: () => void }) {
   return (
     <aside
       aria-label="Now Playing stage"
-      className="v-glass-island flex w-[320px] xl:w-[348px] shrink-0 flex-col overflow-hidden p-4"
+      className="v-glass-shell flex w-[312px] xl:w-[336px] shrink-0 flex-col overflow-hidden rounded-[24px] p-4"
     >
-      {/* Top segmented glass tabs + optional collapse button */}
+      {/* Top segmented tabs + optional collapse button (zero nested backdrop-blur) */}
       <div className="mb-4 flex items-center gap-2">
         <div
           role="tablist"
           aria-label="Stage sections"
-          className="flex min-w-0 flex-1 items-center gap-1 rounded-full border border-white/[0.12] bg-white/[0.05] p-1 backdrop-blur-xl"
+          className="flex min-w-0 flex-1 items-center gap-1 rounded-full border border-white/[0.11] bg-white/[0.06] p-1"
         >
           {(
             [
@@ -133,7 +133,7 @@ export function DesktopStage({ onClose }: { onClose?: () => void }) {
                 onClick={() => setTab(id)}
                 className={`flex-1 truncate rounded-full px-2.5 py-1.5 text-[11px] font-medium transition-colors ${
                   active
-                    ? 'bg-[rgba(var(--accent-rgb,228,190,120),0.18)] text-[var(--accent-gold,#D4AF6A)] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
+                    ? 'bg-[rgba(var(--accent-rgb,228,190,120),0.18)] text-[var(--accent-gold,#E4BE78)] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
                     : 'text-[#A09A8E] hover:text-[#F4F1EA]'
                 }`}
               >
@@ -149,7 +149,7 @@ export function DesktopStage({ onClose }: { onClose?: () => void }) {
             aria-label="Collapse side stage"
             title="Collapse side stage"
             onClick={onClose}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/[0.1] bg-white/[0.04] text-[#A09A8E] transition-colors hover:border-white/[0.18] hover:bg-white/[0.09] hover:text-[#F4F1EA]"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/[0.1] bg-white/[0.06] text-[#A09A8E] transition-colors hover:border-white/[0.18] hover:bg-white/[0.1] hover:text-[#F4F1EA]"
           >
             <PanelRightClose className="h-4 w-4" strokeWidth={1.5} />
           </button>
@@ -160,7 +160,7 @@ export function DesktopStage({ onClose }: { onClose?: () => void }) {
         <div className="screen-in flex min-h-0 flex-1 flex-col overflow-y-auto pr-0.5">
           {!track ? (
             <div className="flex flex-1 flex-col items-center justify-center px-4 py-10 text-center">
-              <div className="mb-4 flex h-24 w-24 items-center justify-center rounded-[24px] border border-white/[0.12] bg-white/[0.04] backdrop-blur-xl">
+              <div className="v-glass-tile mb-4 flex h-24 w-24 items-center justify-center rounded-[24px]">
                 <Disc3 className="h-10 w-10 text-[#6D685E]" strokeWidth={1.35} />
               </div>
               <p className="text-sm font-semibold text-[#F4F1EA]">Nothing playing</p>
@@ -170,20 +170,20 @@ export function DesktopStage({ onClose }: { onClose?: () => void }) {
             </div>
           ) : (
             <div className="flex flex-1 flex-col gap-4">
-              {/* Large rounded artwork with soft chameleon ambient halo */}
-              <div className="relative mx-auto mt-1 w-full max-w-[264px]">
+              {/* Large rounded artwork with soft chameleon ambient radial wash */}
+              <div className="relative mx-auto mt-1 w-full max-w-[256px]">
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute -inset-4 -z-10 rounded-[32px] opacity-70 blur-2xl transition-opacity duration-500"
+                  className="pointer-events-none absolute -inset-4 -z-10 rounded-[32px] opacity-80 transition-opacity duration-500"
                   style={{
                     background:
-                      'radial-gradient(circle at 50% 45%, rgba(var(--art-ambient-rgb, 196, 138, 68), 0.72), rgba(var(--accent-rgb, 228, 190, 120), 0.24) 55%, transparent 80%)',
+                      'radial-gradient(circle at 50% 45%, rgba(var(--art-ambient-rgb, 196, 138, 68), 0.56), rgba(var(--accent-rgb, 228, 190, 120), 0.16) 54%, transparent 78%)',
                   }}
                 />
                 <TrackArt
                   src={track.artworkUrl}
                   alt={track.title}
-                  className="aspect-square w-full rounded-[22px] border-white/[0.14] bg-white/[0.04] shadow-[0_24px_48px_-16px_rgba(var(--art-ambient-rgb,196,138,68),0.85)]"
+                  className="aspect-square w-full rounded-[22px] border-white/[0.14] bg-white/[0.06] shadow-[0_24px_48px_-16px_rgba(var(--art-ambient-rgb,196,138,68),0.78)]"
                   iconClassName="h-12 w-12"
                 />
               </div>
@@ -208,8 +208,8 @@ export function DesktopStage({ onClose }: { onClose?: () => void }) {
                     onClick={() => void toggleLike(track)}
                     className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border transition-colors ${
                       isLiked
-                        ? 'border-[rgba(var(--accent-rgb,228,190,120),0.45)] bg-[rgba(var(--accent-rgb,228,190,120),0.16)] text-[var(--accent-gold,#D4AF6A)]'
-                        : 'border-white/[0.1] bg-white/[0.04] text-[#A09A8E] hover:bg-white/[0.08] hover:text-[#F4F1EA]'
+                        ? 'border-[rgba(var(--accent-rgb,228,190,120),0.45)] bg-[rgba(var(--accent-rgb,228,190,120),0.16)] text-[var(--accent-gold,#E4BE78)]'
+                        : 'border-white/[0.1] bg-white/[0.06] text-[#A09A8E] hover:bg-white/[0.1] hover:text-[#F4F1EA]'
                     }`}
                   >
                     <Heart
@@ -229,7 +229,7 @@ export function DesktopStage({ onClose }: { onClose?: () => void }) {
                         <span
                           key={idx}
                           style={{ animationDelay: EQ_BAR_DELAYS[idx] }}
-                          className={`eq-bar block w-[3px] rounded-full bg-[var(--accent-gold,#D4AF6A)] ${heightCls} ${
+                          className={`eq-bar block w-[3px] rounded-full bg-[var(--accent-gold,#E4BE78)] ${heightCls} ${
                             isPlaying ? '' : 'eq-paused'
                           }`}
                         />
@@ -241,21 +241,21 @@ export function DesktopStage({ onClose }: { onClose?: () => void }) {
                   </div>
 
                   {qualityBadge && (
-                    <span className="shrink-0 rounded-full border border-[rgba(var(--accent-rgb,228,190,120),0.4)] bg-[rgba(var(--accent-rgb,228,190,120),0.14)] px-2.5 py-0.5 text-[10px] font-semibold tabular-nums text-[var(--accent-gold,#D4AF6A)]">
+                    <span className="shrink-0 rounded-full border border-[rgba(var(--accent-rgb,228,190,120),0.4)] bg-[rgba(var(--accent-rgb,228,190,120),0.14)] px-2.5 py-0.5 text-[10px] font-semibold tabular-nums text-[var(--accent-gold,#E4BE78)]">
                       {qualityBadge}
                     </span>
                   )}
                 </div>
               </div>
 
-              {/* Clickable synced-lyrics preview card */}
+              {/* Clickable synced-lyrics preview card (zero backdrop-blur) */}
               <button
                 type="button"
                 onClick={() => setTab('lyrics')}
-                className="v-glass-card group mt-auto flex w-full flex-col gap-2 rounded-[16px] border border-white/[0.11] bg-white/[0.05] p-3.5 text-left backdrop-blur-xl transition-colors hover:border-[rgba(var(--accent-rgb,228,190,120),0.4)] hover:bg-white/[0.08]"
+                className="v-glass-tile group mt-auto flex w-full flex-col gap-2 rounded-[16px] p-3.5 text-left transition-colors"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--accent-gold,#D4AF6A)]">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--accent-gold,#E4BE78)]">
                     <MicVocal className="h-3.5 w-3.5" strokeWidth={1.6} />
                     <span>Lyrics</span>
                   </span>
@@ -301,7 +301,7 @@ export function DesktopStage({ onClose }: { onClose?: () => void }) {
             </div>
           ) : lyricsLoading ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-2 py-10 text-xs text-[#A09A8E]">
-              <Loader2 className="h-5 w-5 animate-spin text-[var(--accent-gold,#D4AF6A)]" strokeWidth={1.6} />
+              <Loader2 className="h-5 w-5 animate-spin text-[var(--accent-gold,#E4BE78)]" strokeWidth={1.6} />
               <span>Loading lyrics…</span>
             </div>
           ) : !lyrics || lyrics.trackId !== track.id ? (
@@ -340,7 +340,7 @@ export function DesktopStage({ onClose }: { onClose?: () => void }) {
                         onClick={() => void seek(line.timeMs)}
                         className={`w-full rounded-[12px] border px-3 py-2 text-left transition-colors ${
                           isActive
-                            ? 'border-[rgba(var(--accent-rgb,228,190,120),0.42)] bg-[rgba(var(--accent-rgb,228,190,120),0.15)] text-[var(--accent-gold,#D4AF6A)]'
+                            ? 'border-[rgba(var(--accent-rgb,228,190,120),0.42)] bg-[rgba(var(--accent-rgb,228,190,120),0.15)] text-[var(--accent-gold,#E4BE78)]'
                             : 'border-transparent text-[#F4F1EA]/85 hover:bg-white/[0.06] hover:text-[#F4F1EA]'
                         }`}
                       >

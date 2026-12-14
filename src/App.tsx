@@ -1,4 +1,15 @@
-import { AlertCircle, ArrowUpCircle, Info, Loader2, Monitor, Smartphone, Stethoscope, WifiOff, X } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowUpCircle,
+  Info,
+  Loader2,
+  Monitor,
+  Search,
+  Smartphone,
+  Stethoscope,
+  WifiOff,
+  X,
+} from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { DesktopStage } from './components/desktop/DesktopStage';
 import { Sidebar } from './components/desktop/Sidebar';
@@ -8,6 +19,7 @@ import { RemoteBanner } from './components/mobile/RemoteBanner';
 import { RemoteControlPanel } from './components/mobile/RemoteControlPanel';
 import { AlbumDetailView } from './components/shared/AlbumDetailView';
 import { ArtistDetailView } from './components/shared/ArtistDetailView';
+import { BulkSelectionBar } from './components/shared/BulkSelectionBar';
 import { DiagnosticsModal } from './components/shared/DiagnosticsModal';
 import { GlassBackdrop } from './components/shared/GlassBackdrop';
 import { HomeView } from './components/shared/HomeView';
@@ -19,24 +31,26 @@ import { LyricsDrawer, SearchView } from './components/shared/SearchView';
 import { SettingsView } from './components/shared/SettingsView';
 import { ToastHost } from './components/shared/ToastHost';
 import { TrackContextMenu } from './components/shared/TrackContextMenu';
-import { BulkSelectionBar } from './components/shared/BulkSelectionBar';
 import { VesperMark } from './components/shared/VesperMark';
 import { usePlatform } from './hooks/usePlatform';
-import { useRemoteEvents } from './hooks/useRemoteEvents';
 import { usePlaybackVolumeEvents } from './hooks/usePlaybackVolumeEvents';
+import { useRemoteEvents } from './hooks/useRemoteEvents';
 import { useRemoteNativeBridge } from './hooks/useRemoteNativeBridge';
 import { desktopAudioBridge, initDesktopAudioBridge } from './services/desktopAudio';
-import { applyArtworkPaletteCssVars, extractArtworkPalette } from './utils/extractArtworkColor';
 import { isTauriRuntime } from './services/tauri';
 import { useDownloadStore } from './stores/useDownloadStore';
 import { useLibraryStore } from './stores/useLibraryStore';
 import { useNavigationStore } from './stores/useNavigationStore';
-import { useRemoteControlStore } from './stores/useRemoteControlStore';
 import { usePlayerStore } from './stores/usePlayerStore';
 import { usePluginStore } from './stores/usePluginStore';
+import { useRemoteControlStore } from './stores/useRemoteControlStore';
 import { useSettingsStore } from './stores/useSettingsStore';
 import { useSyncStore } from './stores/useSyncStore';
 import { useUpdateStore } from './stores/useUpdateStore';
+import {
+  applyArtworkPaletteCssVars,
+  extractArtworkPalette,
+} from './utils/extractArtworkColor';
 
 declare global {
   interface Window {
@@ -44,7 +58,7 @@ declare global {
   }
 }
 
-/** Root adaptive application shell in Frosted Glass & Dynamic Chameleon accents switching between Desktop and Mobile layouts. */
+/** Root adaptive application shell in Layout B (64px Rail + Transparent Canvas + Stage Dock + Floating Capsule). */
 export function App() {
   const { isMobileLayout, isAndroid, isLinuxDesktop } = usePlatform();
 
@@ -53,6 +67,8 @@ export function App() {
   const setActiveTab = useNavigationStore((s) => s.setActiveTab);
   const closeDetail = useNavigationStore((s) => s.closeDetail);
 
+  const plugins = usePluginStore((s) => s.plugins);
+  const activeCatalogPluginId = usePluginStore((s) => s.activeCatalogPluginId);
   const pluginError = usePluginStore((s) => s.error);
   const fetchPlugins = usePluginStore((s) => s.fetchPlugins);
   const clearPluginError = usePluginStore((s) => s.clearError);
@@ -127,7 +143,9 @@ export function App() {
   const [remoteModalOpen, setRemoteModalOpen] = useState(false);
 
   // Phone remote mode (Android): mirror and control a paired desktop instead of local playback.
-  const remoteMode = useRemoteControlStore((s) => s.mode === 'remote' && s.activeHostId !== null);
+  const remoteMode = useRemoteControlStore(
+    (s) => s.mode === 'remote' && s.activeHostId !== null,
+  );
   const remoteStatus = useRemoteControlStore((s) => s.status);
   const restoreRemote = useRemoteControlStore((s) => s.restore);
   const showRemotePanel = isAndroid && remoteMode && activeTab !== 'settings';
@@ -287,6 +305,14 @@ export function App() {
     clearUpdateError();
   }
 
+  const enabledCatalogs = plugins.filter(
+    (p) => p.enabled && p.manifest.capabilities.includes('catalog'),
+  );
+  const activeCatalog =
+    enabledCatalogs.find((p) => p.manifest.id === activeCatalogPluginId) ??
+    enabledCatalogs[0];
+  const defaultResolver = plugins.find((p) => p.enabled && p.isDefaultResolver);
+
   const screenKey = detailRoute
     ? detailRoute.kind === 'album'
       ? `album:${detailRoute.albumId}`
@@ -335,7 +361,7 @@ export function App() {
       <GlassBackdrop />
 
       {!inTauri && (
-        <div className="relative z-10 flex items-center gap-2 border-b border-[rgba(212,163,89,0.28)] bg-white/[0.04] px-4 py-2 text-xs text-[#A09A8E] backdrop-blur-xl">
+        <div className="relative z-10 flex items-center gap-2 border-b border-[rgba(212,163,89,0.28)] bg-white/[0.04] px-4 py-2 text-xs text-[#A09A8E]">
           <Info className="h-4 w-4 shrink-0 text-[#D4A359]" strokeWidth={1.5} />
           <span className="min-w-0 truncate">
             Browser preview mode: Tauri native IPC unavailable. Launch via{' '}
@@ -350,7 +376,7 @@ export function App() {
       {activeError && (
         <div
           role="alert"
-          className="relative z-10 flex items-center justify-between gap-3 border-b border-[rgba(217,107,107,0.35)] bg-[rgba(217,107,107,0.12)] px-4 py-2 text-xs text-[#F4F1EA] backdrop-blur-xl"
+          className="relative z-10 flex items-center justify-between gap-3 border-b border-[rgba(217,107,107,0.35)] bg-[rgba(217,107,107,0.12)] px-4 py-2 text-xs text-[#F4F1EA]"
         >
           <span className="flex min-w-0 items-center gap-2">
             <AlertCircle className="h-4 w-4 shrink-0 text-[#D96B6B]" strokeWidth={1.5} />
@@ -363,7 +389,10 @@ export function App() {
                 onClick={() => setDiagnosticsOpen(true)}
                 className="inline-flex items-center gap-1 rounded-full border border-white/[0.14] bg-white/[0.05] px-2.5 py-1 text-[11px] font-medium text-[#F4F1EA] transition-colors hover:bg-white/[0.1]"
               >
-                <Stethoscope className="h-3 w-3 text-[var(--accent-gold,#D4AF6A)]" strokeWidth={1.5} />
+                <Stethoscope
+                  className="h-3 w-3 text-[var(--accent-gold,#E4BE78)]"
+                  strokeWidth={1.5}
+                />
                 <span>Diagnostics</span>
               </button>
             )}
@@ -380,42 +409,88 @@ export function App() {
       )}
 
       <div
-        className={`relative z-10 flex min-h-0 flex-1 flex-col overflow-hidden ${
-          isMobileLayout ? '' : 'gap-3 p-3'
+        className={`relative z-10 flex min-h-0 flex-1 overflow-hidden ${
+          isMobileLayout ? 'flex-col' : 'gap-3.5 p-3.5'
         }`}
       >
-        <div
-          className={`flex min-h-0 flex-1 overflow-hidden ${
-            isMobileLayout ? '' : 'gap-3'
-          }`}
-        >
-          {!isMobileLayout && (
-            <Sidebar
-              activeTab={activeTab}
-              onSelectTab={setActiveTab}
-              queueCount={queueCount}
-              onOpenRemote={() => setRemoteModalOpen(true)}
-            />
+        {!isMobileLayout && (
+          <Sidebar
+            activeTab={activeTab}
+            onSelectTab={setActiveTab}
+            queueCount={queueCount}
+            onOpenRemote={() => setRemoteModalOpen(true)}
+            stageOpen={stageOpen}
+            onToggleStage={() => setStageOpen((v) => !v)}
+          />
+        )}
+
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
+          {!isMobileLayout && !showRemotePanel && (
+            <header className="flex shrink-0 items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  closeDetail();
+                  setActiveTab('search');
+                }}
+                className="v-glass-tile flex h-9 w-full max-w-[340px] items-center gap-2.5 rounded-full px-3.5 text-left text-xs text-[#A09A8E] transition-colors hover:text-[#F4F1EA]"
+              >
+                <Search
+                  className="h-3.5 w-3.5 shrink-0 text-[var(--accent-gold,#E4BE78)]"
+                  strokeWidth={1.7}
+                />
+                <span className="truncate">Search tracks, albums, artists...</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  closeDetail();
+                  setActiveTab('settings');
+                }}
+                title="Manage catalog & resolver plugins"
+                className="v-glass-tile inline-flex h-9 shrink-0 items-center gap-2 rounded-full px-3.5 text-xs text-[#A09A8E] transition-colors hover:text-[#F4F1EA]"
+              >
+                <span
+                  aria-hidden="true"
+                  className="h-1.5 w-1.5 rounded-full bg-[var(--accent-gold,#E4BE78)]"
+                />
+                <span className="font-medium text-[#F4F1EA]">
+                  {activeCatalog ? activeCatalog.manifest.name : 'Local library'}
+                </span>
+                {defaultResolver && (
+                  <span className="hidden text-[#A09A8E] sm:inline">
+                    · {defaultResolver.manifest.name}
+                  </span>
+                )}
+              </button>
+            </header>
           )}
 
           <main
             className={`min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain ${
-              isMobileLayout ? 'bg-transparent' : 'v-glass-island'
+              isMobileLayout ? 'bg-transparent' : 'pb-24 pr-1'
             } ${showRemotePanel ? 'flex flex-col' : ''}`}
           >
             {isMobileLayout && !showRemotePanel && (
-              <header className="sticky top-0 z-20 flex shrink-0 items-center justify-between border-b border-white/10 bg-white/[0.05] px-4 py-1.5 backdrop-blur-xl">
+              <header className="v-glass-shell sticky top-0 z-20 flex shrink-0 items-center justify-between rounded-none border-x-0 border-t-0 px-4 py-1.5">
                 <VesperMark size={20} />
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setRemoteModalOpen(true)}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.12] bg-white/[0.06] px-2.5 py-0.5 text-[11px] font-medium text-[#F4F1EA] backdrop-blur-md transition-colors hover:border-[rgba(var(--accent-rgb,228,190,120),0.45)] hover:bg-white/[0.1]"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.12] bg-white/[0.06] px-2.5 py-0.5 text-[11px] font-medium text-[#F4F1EA] transition-colors hover:border-[rgba(var(--accent-rgb,228,190,120),0.45)] hover:bg-white/[0.1]"
                   >
                     {isAndroid ? (
-                      <Monitor className="h-3 w-3 text-[var(--accent-gold,#D4AF6A)]" strokeWidth={1.5} />
+                      <Monitor
+                        className="h-3 w-3 text-[var(--accent-gold,#E4BE78)]"
+                        strokeWidth={1.5}
+                      />
                     ) : (
-                      <Smartphone className="h-3 w-3 text-[var(--accent-gold,#D4AF6A)]" strokeWidth={1.5} />
+                      <Smartphone
+                        className="h-3 w-3 text-[var(--accent-gold,#E4BE78)]"
+                        strokeWidth={1.5}
+                      />
                     )}
                     <span>Remote</span>
                     {remoteStatus === 'connected' && (
@@ -430,7 +505,7 @@ export function App() {
             )}
 
             {offlineMode && (
-              <div className="flex items-center justify-between gap-2 border-b border-[rgba(212,163,89,0.28)] bg-white/[0.04] px-4 py-2 text-xs text-[#F4F1EA] backdrop-blur-md">
+              <div className="mb-3 flex items-center justify-between gap-2 rounded-2xl border border-[rgba(212,163,89,0.28)] bg-white/[0.05] px-4 py-2 text-xs text-[#F4F1EA]">
                 <span className="flex min-w-0 items-center gap-2 truncate">
                   <WifiOff className="h-3.5 w-3.5 shrink-0 text-[#D4A359]" strokeWidth={1.5} />
                   <span className="truncate">
@@ -440,7 +515,7 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => void setOfflineMode(false)}
-                  className="shrink-0 rounded-full bg-[var(--accent-gold,#D4AF6A)] px-2.5 py-1 text-[11px] font-semibold text-[#0B0D12] transition-[filter] hover:brightness-110"
+                  className="shrink-0 rounded-full bg-[var(--accent-gold,#E4BE78)] px-2.5 py-1 text-[11px] font-semibold text-[#0B0D12] transition-[filter] hover:brightness-110"
                 >
                   Go online
                 </button>
@@ -448,9 +523,12 @@ export function App() {
             )}
 
             {updateInfo?.available && !updateDismissed && (
-              <div className="flex items-center justify-between gap-3 border-b border-[rgba(var(--accent-rgb,228,190,120),0.3)] bg-white/[0.04] px-4 py-2 text-xs text-[#F4F1EA] backdrop-blur-md">
+              <div className="mb-3 flex items-center justify-between gap-3 rounded-2xl border border-[rgba(var(--accent-rgb,228,190,120),0.3)] bg-white/[0.05] px-4 py-2 text-xs text-[#F4F1EA]">
                 <span className="flex min-w-0 items-center gap-2">
-                  <ArrowUpCircle className="h-4 w-4 shrink-0 text-[var(--accent-gold,#D4AF6A)]" strokeWidth={1.5} />
+                  <ArrowUpCircle
+                    className="h-4 w-4 shrink-0 text-[var(--accent-gold,#E4BE78)]"
+                    strokeWidth={1.5}
+                  />
                   <span className="truncate tabular-nums">
                     Vesper v{updateInfo.latestVersion ?? 'latest'} available
                     (current v{updateInfo.currentVersion})
@@ -461,7 +539,7 @@ export function App() {
                     type="button"
                     disabled={updateInstalling}
                     onClick={() => void installUpdate()}
-                    className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-gold,#D4AF6A)] px-2.5 py-1 text-[11px] font-semibold text-[#0B0D12] transition-[filter] hover:brightness-110 disabled:opacity-50"
+                    className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-gold,#E4BE78)] px-2.5 py-1 text-[11px] font-semibold text-[#0B0D12] transition-[filter] hover:brightness-110 disabled:opacity-50"
                   >
                     {updateInstalling && (
                       <Loader2 className="h-3 w-3 animate-spin" strokeWidth={1.5} />
@@ -480,7 +558,9 @@ export function App() {
               </div>
             )}
 
-            {isAndroid && (!showRemotePanel || remoteStatus === 'unauthorized') && <RemoteBanner />}
+            {isAndroid && (!showRemotePanel || remoteStatus === 'unauthorized') && (
+              <RemoteBanner />
+            )}
 
             {showRemotePanel ? (
               <RemoteControlPanel />
@@ -490,19 +570,19 @@ export function App() {
               </div>
             )}
           </main>
-
-          {!isMobileLayout && !showRemotePanel && stageOpen && (
-            <DesktopStage onClose={() => setStageOpen(false)} />
-          )}
         </div>
 
-        {!showRemotePanel && (
-          <PlayerBar
-            stageOpen={stageOpen}
-            onToggleStage={() => setStageOpen((v) => !v)}
-          />
+        {!isMobileLayout && !showRemotePanel && stageOpen && (
+          <DesktopStage onClose={() => setStageOpen(false)} />
         )}
       </div>
+
+      {!showRemotePanel && (
+        <PlayerBar
+          stageOpen={stageOpen}
+          onToggleStage={() => setStageOpen((v) => !v)}
+        />
+      )}
 
       {isMobileLayout && !showRemotePanel && (
         <div className="relative z-10">
@@ -520,7 +600,10 @@ export function App() {
       <BulkSelectionBar />
       <TrackContextMenu />
       <ToastHost />
-      <DiagnosticsModal open={diagnosticsOpen} onClose={() => setDiagnosticsOpen(false)} />
+      <DiagnosticsModal
+        open={diagnosticsOpen}
+        onClose={() => setDiagnosticsOpen(false)}
+      />
       <RemoteQuickModal
         open={remoteModalOpen}
         onClose={() => setRemoteModalOpen(false)}

@@ -74,25 +74,25 @@ const SETTINGS_TABS: {
 ];
 
 const GLASS_SECTION_CLASS =
-  'v-glass-card rounded-[var(--r-card)] border border-white/[0.11] bg-white/[0.045] backdrop-blur-xl';
+  'v-glass-tile rounded-[20px] border border-white/[0.10] bg-white/[0.045]';
 
 const GLASS_SUBCARD_CLASS =
-  'rounded-[var(--r-row)] border border-white/[0.09] bg-white/[0.035] backdrop-blur-md';
+  'rounded-[var(--r-row)] border border-white/[0.10] bg-white/[0.04]';
 
 const GLASS_INPUT_CLASS =
-  'border border-white/[0.12] bg-white/[0.05] text-[#F4F1EA] placeholder:text-[#6D685E] backdrop-blur-md outline-none transition-colors focus:border-[var(--accent-gold-border)] focus:bg-white/[0.08]';
+  'border border-white/[0.12] bg-white/[0.05] text-[#F4F1EA] placeholder:text-[#6D685E] outline-none transition-colors focus:border-[var(--accent-gold-border)] focus:bg-white/[0.08]';
 
 const GLASS_BTN_SECONDARY_CLASS =
-  'border border-white/[0.12] bg-white/[0.06] text-[#F4F1EA] backdrop-blur-md transition-colors hover:border-white/[0.18] hover:bg-white/[0.11]';
+  'border border-white/[0.12] bg-white/[0.06] text-[#F4F1EA] transition-colors hover:border-white/[0.18] hover:bg-white/[0.11]';
 
 const GLASS_BTN_ACCENT_CLASS =
   'bg-[var(--accent-gold)] font-semibold text-[#0B0D12] shadow-[0_6px_20px_-6px_rgba(var(--accent-rgb,212,175,106),0.5)] transition-all hover:brightness-110';
 
 const GLASS_BTN_ACCENT_SOFT_CLASS =
-  'border border-[var(--accent-gold-border)] bg-[var(--accent-gold-soft)] text-[var(--accent-gold)] backdrop-blur-md transition-colors hover:bg-[rgba(var(--accent-rgb,212,175,106),0.22)]';
+  'border border-[var(--accent-gold-border)] bg-[var(--accent-gold-soft)] text-[var(--accent-gold)] transition-colors hover:bg-[rgba(var(--accent-rgb,212,175,106),0.22)]';
 
 const GLASS_BTN_DANGER_CLASS =
-  'border border-[rgba(217,107,107,0.35)] bg-[rgba(217,107,107,0.12)] text-[#D96B6B] backdrop-blur-md transition-colors hover:bg-[rgba(217,107,107,0.2)]';
+  'border border-[rgba(217,107,107,0.35)] bg-[rgba(217,107,107,0.12)] text-[#D96B6B] transition-colors hover:bg-[rgba(217,107,107,0.2)]';
 
 const QUALITY_OPTIONS: { value: StreamQuality; label: string }[] = [
   { value: 'low', label: 'Low' },
@@ -125,7 +125,7 @@ function QualitySelector({
         <p className="text-sm font-medium text-[#F4F1EA]">{label}</p>
         <p className="text-xs text-[#A09A8E]">{description}</p>
       </div>
-      <div className="inline-flex shrink-0 gap-1 rounded-[var(--r-row)] border border-white/[0.1] bg-white/[0.04] p-1 backdrop-blur-md">
+      <div className="inline-flex shrink-0 gap-1 rounded-[var(--r-row)] border border-white/[0.1] bg-white/[0.04] p-1">
         {QUALITY_OPTIONS.map((option) => {
           const active = value === option.value;
           return (
@@ -214,7 +214,7 @@ function AppearanceControl<T extends string>({
       <div
         role="radiogroup"
         aria-label={label}
-        className="flex shrink-0 gap-1 rounded-[var(--r-row)] border border-white/[0.1] bg-white/[0.04] p-1 backdrop-blur-md"
+        className="flex shrink-0 gap-1 rounded-[var(--r-row)] border border-white/[0.1] bg-white/[0.04] p-1"
       >
         {options.map((opt, i) => {
           const selected = opt.value === value;
@@ -551,7 +551,7 @@ export function SettingsView() {
         <div
           role="tablist"
           aria-label="Settings categories"
-          className="no-scrollbar flex items-center gap-1 overflow-x-auto rounded-2xl border border-white/[0.12] bg-white/[0.06] p-1.5 backdrop-blur-xl shadow-[0_10px_30px_-14px_rgba(0,0,0,0.75)]"
+          className="no-scrollbar flex items-center gap-1 overflow-x-auto rounded-2xl border border-white/[0.12] bg-[#0E1018]/80 p-1.5 backdrop-blur-xl shadow-[0_10px_30px_-14px_rgba(0,0,0,0.75)]"
         >
           {SETTINGS_TABS.map((tab, index) => {
             const Icon = tab.icon;
@@ -687,7 +687,7 @@ export function SettingsView() {
                       Adjust audio tempo without changing pitch
                     </p>
                   </div>
-                  <div className="inline-flex flex-wrap gap-1 rounded-[var(--r-row)] border border-white/[0.1] bg-white/[0.04] p-1 backdrop-blur-md">
+                  <div className="inline-flex flex-wrap gap-1 rounded-[var(--r-row)] border border-white/[0.1] bg-white/[0.04] p-1">
                     {SPEED_OPTIONS.map((option) => {
                       const active =
                         Math.abs(playbackSpeed - option.value) < 0.01;
@@ -1943,7 +1943,7 @@ export function SettingsView() {
               </div>
 
               {updateInfo?.available && updateInfo.notes && (
-                <div className="whitespace-pre-wrap rounded-[var(--r-row)] border border-[var(--accent-gold-border)] bg-white/[0.04] p-3 text-xs text-[#A09A8E] backdrop-blur-md">
+                <div className="whitespace-pre-wrap rounded-[var(--r-row)] border border-[var(--accent-gold-border)] bg-white/[0.04] p-3 text-xs text-[#A09A8E]">
                   {updateInfo.notes}
                 </div>
               )}
