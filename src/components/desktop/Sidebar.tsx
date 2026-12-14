@@ -1,24 +1,17 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
-  Download,
   Home,
   Library,
   ListMusic,
+  PanelRight,
   Search,
   Settings,
   Smartphone,
 } from 'lucide-react';
-import { getUserPlaylistTracks, isTauriRuntime } from '../../services/tauri';
+import { useEffect } from 'react';
+import { isTauriRuntime } from '../../services/tauri';
 import { useDownloadStore } from '../../stores/useDownloadStore';
-import { useLibraryStore } from '../../stores/useLibraryStore';
 import type { AppTab } from '../../stores/useNavigationStore';
-import { usePlayerStore } from '../../stores/usePlayerStore';
-import { usePluginStore } from '../../stores/usePluginStore';
 import { useRemoteStore } from '../../stores/useRemoteStore';
-import { useToastStore } from '../../stores/useToastStore';
-import { toErrorMessage } from '../../stores/utils';
-import { SelectMenu } from '../shared/SelectMenu';
-import { VesperMark } from '../shared/VesperMark';
 
 export type { AppTab } from '../../stores/useNavigationStore';
 
@@ -27,6 +20,8 @@ interface SidebarProps {
   onSelectTab: (tab: AppTab) => void;
   queueCount: number;
   onOpenRemote?: () => void;
+  stageOpen?: boolean;
+  onToggleStage?: () => void;
 }
 
 const NAV_ITEMS: Array<{
@@ -41,17 +36,16 @@ const NAV_ITEMS: Array<{
   { id: 'settings', label: 'Settings', Icon: Settings },
 ];
 
-/** Slim 220px frosted-glass desktop navigation rail with chameleon active pill and compact playlists. */
-export function Sidebar({ activeTab, onSelectTab, queueCount, onOpenRemote }: SidebarProps) {
-  const plugins = usePluginStore((s) => s.plugins);
-  const activeCatalogPluginId = usePluginStore((s) => s.activeCatalogPluginId);
-  const setActiveCatalogPlugin = usePluginStore((s) => s.setActiveCatalogPlugin);
-
+/** Slim 64px floating frosted-glass icon rail with chameleon active circle and compact status dots. */
+export function Sidebar({
+  activeTab,
+  onSelectTab,
+  queueCount,
+  onOpenRemote,
+  stageOpen,
+  onToggleStage,
+}: SidebarProps) {
   const downloads = useDownloadStore((s) => s.downloads);
-  const userPlaylists = useLibraryStore((s) => s.userPlaylists);
-  const enqueueMany = usePlayerStore((s) => s.enqueueMany);
-  const playNextMany = usePlayerStore((s) => s.playNextMany);
-  const showToast = useToastStore((s) => s.showToast);
   const remoteRunning = useRemoteStore((s) => s.status?.running ?? false);
   const remoteEnabled = useRemoteStore((s) => s.status?.enabled ?? false);
 
@@ -60,85 +54,6 @@ export function Sidebar({ activeTab, onSelectTab, queueCount, onOpenRemote }: Si
       void useRemoteStore.getState().refresh();
     }
   }, []);
-  const [menu, setMenu] = useState<{
-    id: string;
-    title: string;
-    x: number;
-    y: number;
-  } | null>(null);
-
-  const menuRef = useRef<HTMLDivElement>(null);
-  const [menuPos, setMenuPos] = useState<{ left: number; top: number } | null>(
-    null,
-  );
-
-  useLayoutEffect(() => {
-    if (!menu) {
-      setMenuPos(null);
-      return;
-    }
-    const rect = menuRef.current?.getBoundingClientRect();
-    const width = rect?.width || 176;
-    const height = rect?.height || 76;
-    setMenuPos({
-      left: Math.max(0, Math.min(menu.x, window.innerWidth - width)),
-      top: Math.max(0, Math.min(menu.y, window.innerHeight - height)),
-    });
-  }, [menu]);
-
-  useEffect(() => {
-    if (!menu) {
-      return;
-    }
-    const close = () => setMenu(null);
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        close();
-      }
-    };
-    window.addEventListener('click', close);
-    window.addEventListener('blur', close);
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('click', close);
-      window.removeEventListener('blur', close);
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [menu]);
-
-  const queuePlaylist = async (
-    playlistId: string,
-    title: string,
-    mode: 'enqueue' | 'next',
-  ) => {
-    setMenu(null);
-    try {
-      const tracks = await getUserPlaylistTracks(playlistId);
-      if (tracks.length === 0) {
-        showToast(`"${title}" is empty`);
-        return;
-      }
-      if (mode === 'enqueue') {
-        await enqueueMany(tracks);
-      } else {
-        await playNextMany(tracks);
-      }
-      showToast(
-        `${mode === 'enqueue' ? 'Added to queue' : 'Playing next'}: ${title}`,
-      );
-    } catch (error) {
-      showToast(toErrorMessage(error));
-    }
-  };
-
-  const enabledCatalogs = plugins.filter(
-    (p) => p.enabled && p.manifest.capabilities.includes('catalog'),
-  );
-  const activeCatalog = enabledCatalogs.find(
-    (p) => p.manifest.id === activeCatalogPluginId,
-  );
-  const defaultResolver = plugins.find((p) => p.enabled && p.isDefaultResolver);
-  const enabledCount = plugins.filter((p) => p.enabled).length;
 
   const activeDownloadsCount = downloads.filter(
     (d) => d.status === 'queued' || d.status === 'downloading',
@@ -146,188 +61,134 @@ export function Sidebar({ activeTab, onSelectTab, queueCount, onOpenRemote }: Si
   const completedDownloadsCount = downloads.filter(
     (d) => d.status === 'completed',
   ).length;
+  const downloadBadgeCount =
+    activeDownloadsCount > 0 ? activeDownloadsCount : completedDownloadsCount;
 
   return (
-    <aside className="v-glass-island flex w-[220px] shrink-0 flex-col p-4">
-      <div className="mb-6 px-2">
-        <VesperMark />
-      </div>
+    <aside
+      aria-label="Primary sidebar"
+      className="v-glass-shell flex w-[64px] shrink-0 flex-col items-center justify-between rounded-full py-3"
+    >
+      {/* Top: compact V chameleon badge + divider + 5 circular icon buttons */}
+      <div className="flex flex-col items-center">
+        <button
+          type="button"
+          title="Vesper Home"
+          aria-label="Vesper Home"
+          onClick={() => onSelectTab('home')}
+          className="press flex h-10 w-10 items-center justify-center rounded-full border border-[rgba(var(--accent-rgb,228,190,120),0.4)] bg-[rgba(var(--accent-rgb,228,190,120),0.16)] text-[var(--accent-gold,#E4BE78)] shadow-[0_8px_20px_-8px_rgba(var(--accent-rgb,228,190,120),0.65)] transition-colors hover:bg-[rgba(var(--accent-rgb,228,190,120),0.24)]"
+        >
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            aria-hidden="true"
+          >
+            <path
+              d="M6.5 7L12 17L17.5 7"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <circle cx="12" cy="6.75" r="1.4" fill="#F4F1EA" />
+          </svg>
+        </button>
 
-      <nav aria-label="Primary" className="space-y-1">
-        {NAV_ITEMS.map(({ id, label, Icon }) => {
-          const isActive = activeTab === id;
-          return (
-            <button
-              key={id}
-              type="button"
-              onClick={() => onSelectTab(id)}
-              aria-current={isActive ? 'page' : undefined}
-              className={`press relative flex h-10 w-full items-center justify-between rounded-full border px-3.5 text-sm font-medium transition-colors ${
-                isActive
-                  ? 'border-[rgba(var(--accent-rgb,228,190,120),0.34)] bg-[rgba(var(--accent-rgb,228,190,120),0.16)] text-[var(--accent-gold,#D4AF6A)]'
-                  : 'border-transparent text-[#A09A8E] hover:bg-white/[0.06] hover:text-[#F4F1EA]'
-              }`}
-            >
-              <span className="flex items-center gap-2.5">
-                <Icon
-                  className={`h-4 w-4 ${isActive ? 'text-[var(--accent-gold,#D4AF6A)]' : 'text-[#6D685E]'}`}
-                  strokeWidth={1.5}
-                />
-                <span>{label}</span>
-              </span>
+        <div className="my-3 h-px w-7 bg-white/[0.12]" aria-hidden="true" />
 
-              {id === 'library' &&
-                (activeDownloadsCount > 0 || completedDownloadsCount > 0) && (
-                  <span className="inline-flex items-center gap-1 text-xs tabular-nums text-[#A09A8E]">
-                    <Download className="h-3 w-3" strokeWidth={1.5} />
-                    {activeDownloadsCount > 0
-                      ? activeDownloadsCount
-                      : completedDownloadsCount}
+        <nav aria-label="Primary" className="flex flex-col items-center gap-1.5">
+          {NAV_ITEMS.map(({ id, label, Icon }) => {
+            const isActive = activeTab === id;
+            const badgeCount =
+              id === 'library'
+                ? downloadBadgeCount
+                : id === 'queue'
+                  ? queueCount
+                  : 0;
+
+            return (
+              <button
+                key={id}
+                type="button"
+                title={label}
+                aria-label={label}
+                aria-current={isActive ? 'page' : undefined}
+                onClick={() => onSelectTab(id)}
+                className={`press relative flex h-10 w-10 items-center justify-center rounded-full transition-colors ${
+                  isActive
+                    ? 'bg-[var(--accent-gold,#E4BE78)] text-[#0B0D12] shadow-[0_8px_22px_-8px_rgba(var(--accent-rgb,228,190,120),0.75)]'
+                    : 'text-[#A09A8E] hover:bg-white/[0.08] hover:text-[#F4F1EA]'
+                }`}
+              >
+                <Icon className="h-[18px] w-[18px]" strokeWidth={1.7} />
+
+                {badgeCount > 0 && (
+                  <span
+                    className={`pointer-events-none absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[9px] font-bold leading-none tabular-nums ${
+                      isActive
+                        ? 'border border-[rgba(var(--accent-rgb,228,190,120),0.55)] bg-[#0B0D12] text-[var(--accent-gold,#E4BE78)]'
+                        : 'bg-[var(--accent-gold,#E4BE78)] text-[#0B0D12]'
+                    }`}
+                  >
+                    {badgeCount > 99 ? '99+' : badgeCount}
                   </span>
                 )}
-
-              {id === 'queue' && queueCount > 0 && (
-                <span className="text-xs tabular-nums text-[#A09A8E]">
-                  {queueCount}
-                </span>
-              )}
-
-              {id === 'settings' && plugins.length > 0 && (
-                <span className="text-xs tabular-nums text-[#6D685E]">
-                  {enabledCount}/{plugins.length}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </nav>
-
-      {/* Compact Playlists list */}
-      {userPlaylists.length > 0 && (
-        <div className="mt-6 min-h-0 flex-1 overflow-y-auto">
-          <p className="mb-2 px-3 text-xs font-medium text-[#6D685E]">
-            Playlists
-          </p>
-          <div className="space-y-0.5">
-            {userPlaylists.slice(0, 8).map((playlist) => (
-              <button
-                key={playlist.id}
-                type="button"
-                onClick={() => onSelectTab('library')}
-                onContextMenu={(event) => {
-                  event.preventDefault();
-                  setMenu({
-                    id: playlist.id,
-                    title: playlist.title,
-                    x: event.clientX,
-                    y: event.clientY,
-                  });
-                }}
-                className="flex h-8 w-full items-center justify-between gap-2 rounded-full px-3 text-left text-xs text-[#A09A8E] transition-colors hover:bg-white/[0.06] hover:text-[#F4F1EA]"
-              >
-                <span className="truncate">{playlist.title}</span>
-                <span className="shrink-0 tabular-nums text-[#6D685E]">
-                  {playlist.trackCount}
-                </span>
               </button>
-            ))}
-          </div>
-        </div>
-      )}
+            );
+          })}
+        </nav>
+      </div>
 
-      {menu && (
-        <div
-          ref={menuRef}
-          role="menu"
-          style={{
-            left: menuPos?.left ?? menu.x,
-            top: menuPos?.top ?? menu.y,
-          }}
-          className="v-menu fixed z-50 w-48 p-1"
-          onClick={(event) => event.stopPropagation()}
-        >
+      {/* Bottom: Stage Dock toggle + Remote Control */}
+      <div className="flex flex-col items-center gap-1.5 pt-2">
+        <div className="mb-1 h-px w-7 bg-white/[0.1]" aria-hidden="true" />
+
+        {onToggleStage && (
           <button
             type="button"
-            role="menuitem"
-            onClick={() => void queuePlaylist(menu.id, menu.title, 'enqueue')}
-            className="flex h-9 w-full items-center rounded-[10px] px-3 text-left text-xs text-[#F4F1EA] transition-colors hover:bg-white/[0.08]"
+            title={stageOpen ? 'Hide stage dock' : 'Show stage dock'}
+            aria-label={stageOpen ? 'Hide stage dock' : 'Show stage dock'}
+            aria-pressed={Boolean(stageOpen)}
+            onClick={onToggleStage}
+            className={`press flex h-10 w-10 items-center justify-center rounded-full border transition-colors ${
+              stageOpen
+                ? 'border-[rgba(var(--accent-rgb,228,190,120),0.36)] bg-[rgba(var(--accent-rgb,228,190,120),0.14)] text-[var(--accent-gold,#E4BE78)]'
+                : 'border-transparent text-[#A09A8E] hover:bg-white/[0.08] hover:text-[#F4F1EA]'
+            }`}
           >
-            Add to queue
+            <PanelRight className="h-[18px] w-[18px]" strokeWidth={1.6} />
           </button>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => void queuePlaylist(menu.id, menu.title, 'next')}
-            className="flex h-9 w-full items-center rounded-[10px] px-3 text-left text-xs text-[#F4F1EA] transition-colors hover:bg-white/[0.08]"
-          >
-            Play next
-          </button>
-        </div>
-      )}
+        )}
 
-      {enabledCatalogs.length > 1 && (
-        <div className="mt-4">
-          <label
-            htmlFor="catalog-select"
-            className="mb-1.5 block px-1 text-xs font-medium text-[#6D685E]"
-          >
-            Catalog source
-          </label>
-          <SelectMenu
-            id="catalog-select"
-            ariaLabel="Catalog source"
-            value={activeCatalogPluginId ?? ''}
-            options={enabledCatalogs.map((plugin) => ({
-              value: plugin.manifest.id,
-              label: plugin.manifest.name,
-            }))}
-            onChange={(val) => setActiveCatalogPlugin(val || null)}
-            buttonClassName="bg-white/[0.06] backdrop-blur-xl border-white/[0.12]"
-          />
-        </div>
-      )}
-
-      <div className="mt-auto space-y-2 pt-4">
         {onOpenRemote && (
           <button
             type="button"
+            title={
+              remoteRunning
+                ? 'Remote Control (Running)'
+                : remoteEnabled
+                  ? 'Remote Control (Ready)'
+                  : 'Remote Control'
+            }
+            aria-label="Remote Control"
             onClick={onOpenRemote}
-            className="press flex h-9 w-full items-center justify-between gap-2 rounded-[var(--r-row)] border border-white/[0.11] bg-white/[0.05] px-3 text-xs backdrop-blur-xl transition-colors hover:border-[rgba(var(--accent-rgb,228,190,120),0.4)] hover:bg-white/[0.09]"
+            className="press relative flex h-10 w-10 items-center justify-center rounded-full text-[#A09A8E] transition-colors hover:bg-white/[0.08] hover:text-[#F4F1EA]"
           >
-            <span className="flex items-center gap-2 text-[#F4F1EA]">
-              <Smartphone className="h-3.5 w-3.5 text-[var(--accent-gold,#D4AF6A)]" strokeWidth={1.5} />
-              <span className="font-medium">Remote Control</span>
-            </span>
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#A09A8E]">
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  remoteRunning ? 'bg-[#6FBF8B]' : remoteEnabled ? 'bg-[#D4A359]' : 'bg-[#6D685E]'
-                }`}
-              />
-              <span>{remoteRunning ? 'On' : 'Off'}</span>
-            </span>
+            <Smartphone className="h-[18px] w-[18px]" strokeWidth={1.6} />
+            <span
+              aria-hidden="true"
+              className={`absolute right-2 top-2 h-2 w-2 rounded-full ring-2 ring-[#0B0D12] ${
+                remoteRunning
+                  ? 'bg-emerald-400'
+                  : remoteEnabled
+                    ? 'bg-[#D4A359]'
+                    : 'bg-[#6D685E]'
+              }`}
+            />
           </button>
         )}
-        <div className="space-y-2 rounded-[var(--r-row)] border border-white/[0.11] bg-white/[0.05] p-3 text-xs backdrop-blur-xl">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[#6D685E]">Catalog</span>
-            <span className="truncate font-medium text-[#F4F1EA]">
-              {activeCatalog ? activeCatalog.manifest.name : 'None'}
-            </span>
-          </div>
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[#6D685E]">Resolver</span>
-            <span className="truncate font-medium text-[var(--accent-gold,#D4AF6A)]">
-              {defaultResolver ? defaultResolver.manifest.name : 'None'}
-            </span>
-          </div>
-          <div className="flex items-center justify-between border-t border-white/[0.09] pt-2 text-[#6D685E]">
-            <span>Queue</span>
-            <span className="font-medium tabular-nums text-[#F4F1EA]">
-              {queueCount} {queueCount === 1 ? 'track' : 'tracks'}
-            </span>
-          </div>
-        </div>
       </div>
     </aside>
   );
