@@ -66,9 +66,9 @@ function AlbumGrid({
           key={`${album.pluginId}:${album.id}`}
           type="button"
           onClick={() => onSelect(album)}
-          className="rounded-[6px] border border-[rgba(244,241,234,0.08)] bg-[#131210] p-3 text-left transition-colors hover:border-[rgba(212,175,106,0.36)] hover:bg-[#1C1B18]"
+          className="v-glass-card card-lift rounded-[14px] border border-white/[0.11] bg-white/[0.05] p-3 text-left backdrop-blur-xl transition-colors hover:border-[rgba(var(--accent-rgb,228,190,120),0.38)] hover:bg-white/[0.085]"
         >
-          <div className="mb-2.5 flex aspect-square items-center justify-center overflow-hidden rounded-[4px] bg-[#1C1B18]">
+          <div className="mb-2.5 flex aspect-square items-center justify-center overflow-hidden rounded-[8px] border border-white/[0.08] bg-white/[0.06]">
             {album.artworkUrl ? (
               <Art
                 src={album.artworkUrl}
@@ -114,9 +114,9 @@ function ArtistGrid({
           key={`${artist.pluginId}:${artist.id}`}
           type="button"
           onClick={() => onSelect(artist)}
-          className="flex flex-col items-center rounded-[var(--r-row)] border border-[rgba(244,241,234,0.08)] bg-[#131210] p-4 text-center transition-colors hover:border-[rgba(212,175,106,0.36)] hover:bg-[#1C1B18]"
+          className="v-glass-card card-lift flex flex-col items-center rounded-[14px] border border-white/[0.11] bg-white/[0.05] p-4 text-center backdrop-blur-xl transition-colors hover:border-[rgba(var(--accent-rgb,228,190,120),0.38)] hover:bg-white/[0.085]"
         >
-          <div className="mb-2.5 flex h-16 w-16 items-center justify-center overflow-hidden rounded-full border border-[rgba(244,241,234,0.08)] bg-[#1C1B18]">
+          <div className="mb-2.5 flex h-16 w-16 items-center justify-center overflow-hidden rounded-full border border-white/[0.12] bg-white/[0.06]">
             {artist.artworkUrl ? (
               <Art
                 src={artist.artworkUrl}
@@ -159,9 +159,9 @@ function PlaylistGrid({
           key={`${playlist.pluginId}:${playlist.id}`}
           type="button"
           onClick={() => onSelect(playlist)}
-          className="flex min-h-[68px] items-center gap-3 rounded-[var(--r-row)] border border-[rgba(244,241,234,0.08)] bg-[#131210] p-3 text-left transition-colors hover:border-[rgba(212,175,106,0.36)] hover:bg-[#1C1B18]"
+          className="v-glass-card card-lift flex min-h-[68px] items-center gap-3 rounded-[14px] border border-white/[0.11] bg-white/[0.05] p-3 text-left backdrop-blur-xl transition-colors hover:border-[rgba(var(--accent-rgb,228,190,120),0.38)] hover:bg-white/[0.085]"
         >
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-[10px] border border-[rgba(244,241,234,0.08)] bg-[#1C1B18]">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-[10px] border border-white/[0.1] bg-white/[0.06]">
             {playlist.artworkUrl ? (
               <Art
                 src={playlist.artworkUrl}
@@ -170,7 +170,7 @@ function PlaylistGrid({
                 className="h-full w-full object-cover"
               />
             ) : (
-              <ListMusic className="h-5 w-5 text-[#D4AF6A]" strokeWidth={1.5} />
+              <ListMusic className="h-5 w-5 text-[var(--accent-gold,#E0BD7C)]" strokeWidth={1.5} />
             )}
           </div>
           <div className="min-w-0">
@@ -201,7 +201,7 @@ function TrackResultSection({
 }) {
   if (tracks.length === 0) {
     return (
-      <p className="rounded-[var(--r-row)] border border-[rgba(244,241,234,0.08)] bg-[#131210] px-4 py-6 text-center text-sm text-[#A09A8E]">
+      <p className="rounded-[var(--r-row)] border border-white/[0.11] bg-white/[0.045] px-4 py-6 text-center text-sm text-[#A09A8E] backdrop-blur-xl">
         No matching tracks found
       </p>
     );
@@ -213,7 +213,7 @@ function TrackResultSection({
         <div className="flex items-center gap-2">
           <h3 className="text-sm font-semibold text-[#F4F1EA]">{title}</h3>
           {isVideo && (
-            <span className="inline-flex items-center gap-1 rounded-[4px] border border-[rgba(212,175,106,0.36)] bg-[#131210] px-2 py-0.5 text-[11px] font-medium text-[#D4AF6A]">
+            <span className="inline-flex items-center gap-1 rounded-[6px] border border-[rgba(var(--accent-rgb,228,190,120),0.38)] bg-[rgba(var(--accent-rgb,228,190,120),0.12)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent-gold,#E0BD7C)]">
               <Video className="h-3 w-3" strokeWidth={1.5} />
               Video
             </span>
@@ -224,15 +224,15 @@ function TrackResultSection({
           <button
             type="button"
             onClick={() => onPlayAll(tracks)}
-            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[rgba(244,241,234,0.08)] bg-[#131210] px-3 text-xs font-medium text-[#F4F1EA] transition-colors hover:bg-[#1C1B18]"
+            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-white/[0.11] bg-white/[0.05] px-3 text-xs font-medium text-[#F4F1EA] backdrop-blur-xl transition-colors hover:border-[rgba(var(--accent-rgb,228,190,120),0.36)] hover:bg-white/[0.1]"
           >
-            <Play className="h-3 w-3 fill-current text-[#D4AF6A]" strokeWidth={1.5} />
+            <Play className="h-3 w-3 fill-current text-[var(--accent-gold,#E0BD7C)]" strokeWidth={1.5} />
             <span>Play all</span>
           </button>
         </div>
       </div>
 
-      <div className="rounded-[var(--r-card)] border border-[rgba(244,241,234,0.08)] bg-[#131210] p-2">
+      <div className="rounded-[var(--r-card)] border border-white/[0.11] bg-white/[0.045] p-2 backdrop-blur-xl">
         {tracks.map((track, idx) => (
           <TrackRow
             key={`${track.pluginId}:${track.id}:${idx}`}
@@ -305,14 +305,14 @@ export function LyricsDrawer() {
     <div
       role="dialog"
       aria-label="Track lyrics"
-      className="fixed inset-0 z-50 flex justify-end bg-[#0A0A09]/75"
+      className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm"
       onClick={closeLyrics}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="pb-safe flex h-full w-full max-w-md flex-col border-l border-[rgba(244,241,234,0.08)] bg-[#0E0D0B] p-5"
+        className="pb-safe flex h-full w-full max-w-md flex-col border-l border-white/[0.12] bg-[#0B0D14]/85 p-5 backdrop-blur-2xl"
       >
-        <div className="flex items-center justify-between border-b border-[rgba(244,241,234,0.08)] pb-3">
+        <div className="flex items-center justify-between border-b border-white/[0.1] pb-3">
           <div>
             <h3 className="text-base font-semibold text-[#F4F1EA]">Lyrics</h3>
             {lyrics && (
@@ -325,7 +325,7 @@ export function LyricsDrawer() {
             type="button"
             aria-label="Close lyrics"
             onClick={closeLyrics}
-            className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-full text-[#A09A8E] transition-colors hover:bg-[#1C1B18] hover:text-[#F4F1EA]"
+            className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-full text-[#A09A8E] transition-colors hover:bg-white/[0.08] hover:text-[#F4F1EA]"
           >
             <X className="h-5 w-5" strokeWidth={1.5} />
           </button>
@@ -353,8 +353,8 @@ export function LyricsDrawer() {
                       onClick={() => void seek(line.timeMs)}
                       className={`w-full rounded-full border px-3 py-2.5 text-left transition-colors ${
                         isActive
-                          ? 'border-[rgba(212,175,106,0.36)] bg-[#1C1B18] text-[#D4AF6A]'
-                          : 'border-transparent text-[#F4F1EA] hover:bg-[#131210]'
+                          ? 'border-[rgba(var(--accent-rgb,228,190,120),0.42)] bg-[rgba(var(--accent-rgb,228,190,120),0.14)] text-[var(--accent-gold,#E0BD7C)]'
+                          : 'border-transparent text-[#F4F1EA] hover:bg-white/[0.06]'
                       }`}
                     >
                       <div className="flex items-baseline justify-between gap-2">
@@ -586,7 +586,7 @@ export function SearchView() {
     <PullToRefresh onRefresh={handleRefreshSearch}>
       <div className="mx-auto max-w-5xl space-y-6 p-4 md:p-6">
         {offlineMode && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--r-row)] border border-[rgba(212,163,89,0.35)] bg-[rgba(212,163,89,0.1)] px-4 py-2.5 text-xs text-[#F4F1EA]">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--r-row)] border border-[rgba(212,163,89,0.35)] bg-[rgba(212,163,89,0.12)] px-4 py-2.5 text-xs text-[#F4F1EA] backdrop-blur-xl">
             <span className="flex items-center gap-2">
               <WifiOff className="h-4 w-4 shrink-0 text-[#D4A359]" strokeWidth={1.5} />
               <span>Offline-only mode is active. Filter downloaded music in Library.</span>
@@ -594,7 +594,7 @@ export function SearchView() {
             <button
               type="button"
               onClick={() => void setOfflineMode(false)}
-              className="rounded-full bg-[#D4AF6A] px-3 py-1 font-semibold text-[#14110A] hover:bg-[#E0BD7C]"
+              className="v-accent-btn rounded-full bg-[var(--accent-gold,#E0BD7C)] px-3 py-1 font-semibold text-[#0B0D12] transition-all hover:brightness-110"
             >
               Go online
             </button>
@@ -637,21 +637,21 @@ export function SearchView() {
                   setDebouncedQuery('');
                   setSuggestionQuery('');
                 }}
-                className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-[6px] text-[#A09A8E] transition-colors hover:bg-[#1C1B18] hover:text-[#F4F1EA]"
+                className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-[6px] text-[#A09A8E] transition-colors hover:bg-white/[0.1] hover:text-[#F4F1EA]"
               >
                 <X className="h-4 w-4" strokeWidth={1.5} />
               </button>
             )}
 
             {showSuggestions && (
-              <div className="absolute left-0 right-0 top-full z-30 mt-1.5 overflow-hidden rounded-[var(--r-row)] border border-[rgba(244,241,234,0.1)] bg-[#131210]">
+              <div className="absolute left-0 right-0 top-full z-30 mt-1.5 overflow-hidden rounded-[var(--r-row)] border border-white/[0.14] bg-[#101219]/90 shadow-[0_14px_34px_rgba(0,0,0,0.6)] backdrop-blur-2xl">
                 {suggestions.map((suggestion) => (
                   <button
                     key={suggestion}
                     type="button"
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => executeQuery(suggestion)}
-                    className="flex min-h-[40px] w-full items-center gap-3 border-b border-[rgba(244,241,234,0.06)] px-4 py-2 text-left text-sm text-[#F4F1EA] transition-colors last:border-b-0 hover:bg-[#1C1B18]"
+                    className="flex min-h-[40px] w-full items-center gap-3 border-b border-white/[0.07] px-4 py-2 text-left text-sm text-[#F4F1EA] transition-colors last:border-b-0 hover:bg-white/[0.08]"
                   >
                     <Search className="h-3.5 w-3.5 shrink-0 text-[#6D685E]" strokeWidth={1.5} />
                     <span className="truncate">{suggestion}</span>
@@ -680,7 +680,7 @@ export function SearchView() {
         </div>
 
         {!activeCatalogPluginId ? (
-          <div className="rounded-[var(--r-card)] border border-dashed border-[rgba(244,241,234,0.12)] bg-[#131210] p-8 text-center">
+          <div className="rounded-[var(--r-card)] border border-dashed border-white/[0.14] bg-white/[0.045] p-8 text-center backdrop-blur-xl">
             <Music2 className="mx-auto mb-2 h-6 w-6 text-[#6D685E]" strokeWidth={1.5} />
             <p className="text-sm font-medium text-[#F4F1EA]">
               No active catalog plugin
@@ -691,7 +691,7 @@ export function SearchView() {
             <button
               type="button"
               onClick={() => setActiveTab('settings')}
-              className="mt-4 inline-flex min-h-[40px] items-center gap-2 rounded-full bg-[#D4AF6A] px-4 py-2 text-sm font-semibold text-[#14110A] transition-colors hover:bg-[#E0BD7C]"
+              className="v-accent-btn mt-4 inline-flex min-h-[40px] items-center gap-2 rounded-full bg-[var(--accent-gold,#E0BD7C)] px-4 py-2 text-sm font-semibold text-[#0B0D12] transition-all hover:brightness-110"
             >
               <Settings className="h-4 w-4" strokeWidth={1.5} />
               <span>Open settings</span>
@@ -720,7 +720,7 @@ export function SearchView() {
                     searchQuery.data.albums.length === 0 &&
                     searchQuery.data.artists.length === 0 &&
                     searchQuery.data.playlists.length === 0 ? (
-                      <p className="rounded-[var(--r-row)] border border-[rgba(244,241,234,0.08)] bg-[#131210] px-4 py-8 text-center text-sm text-[#A09A8E]">
+                      <p className="rounded-[var(--r-row)] border border-white/[0.11] bg-white/[0.045] px-4 py-8 text-center text-sm text-[#A09A8E] backdrop-blur-xl">
                         No matching results found
                       </p>
                     ) : (
@@ -817,7 +817,7 @@ export function SearchView() {
               <button
                 type="button"
                 onClick={() => setSelectedPlaylist(null)}
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-[rgba(244,241,234,0.08)] bg-[#131210] px-3.5 py-2 text-xs font-medium text-[#F4F1EA] hover:bg-[#1C1B18]"
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-white/[0.11] bg-white/[0.05] px-3.5 py-2 text-xs font-medium text-[#F4F1EA] backdrop-blur-xl transition-colors hover:bg-white/[0.1]"
               >
                 <ArrowLeft className="h-4 w-4" strokeWidth={1.5} />
                 <span>Back</span>
@@ -836,7 +836,7 @@ export function SearchView() {
                       );
                     }
                   }}
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-[#D4AF6A] px-4 py-2 text-xs font-semibold text-[#14110A] transition-colors hover:bg-[#E0BD7C] disabled:opacity-40"
+                  className="v-accent-btn inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-[var(--accent-gold,#E0BD7C)] px-4 py-2 text-xs font-semibold text-[#0B0D12] transition-all hover:brightness-110 disabled:opacity-40"
                 >
                   <Play className="h-3.5 w-3.5 fill-current" strokeWidth={1.5} />
                   <span>Play all</span>
@@ -852,7 +852,7 @@ export function SearchView() {
                       downloadQuality,
                     )
                   }
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-[rgba(244,241,234,0.08)] bg-[#131210] px-4 py-2 text-xs font-medium text-[#F4F1EA] transition-colors hover:bg-[#1C1B18] disabled:opacity-40"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-white/[0.11] bg-white/[0.05] px-4 py-2 text-xs font-medium text-[#F4F1EA] backdrop-blur-xl transition-colors hover:bg-white/[0.1] disabled:opacity-40"
                 >
                   <Download className="h-3.5 w-3.5" strokeWidth={1.5} />
                   <span>Download playlist</span>
@@ -860,8 +860,8 @@ export function SearchView() {
               </div>
             </div>
 
-            <div className="flex items-center gap-4 rounded-[var(--r-card)] border border-[rgba(244,241,234,0.08)] bg-[#131210] p-4">
-              <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-[10px] border border-[rgba(244,241,234,0.08)] bg-[#1C1B18]">
+            <div className="v-glass-card flex items-center gap-4 rounded-[var(--r-card)] border border-white/[0.11] bg-white/[0.05] p-4 backdrop-blur-xl">
+              <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-[10px] border border-white/[0.1] bg-white/[0.06]">
                 {selectedPlaylist.artworkUrl ? (
                   <Art
                     src={selectedPlaylist.artworkUrl}
@@ -869,7 +869,7 @@ export function SearchView() {
                     className="h-full w-full object-cover"
                   />
                 ) : (
-                  <ListMusic className="h-6 w-6 text-[#D4AF6A]" strokeWidth={1.5} />
+                  <ListMusic className="h-6 w-6 text-[var(--accent-gold,#E0BD7C)]" strokeWidth={1.5} />
                 )}
               </div>
               <div className="min-w-0">
@@ -891,7 +891,7 @@ export function SearchView() {
                 {(playlistTracksQuery.error as Error).message}
               </p>
             ) : (
-              <div className="rounded-[var(--r-card)] border border-[rgba(244,241,234,0.08)] bg-[#131210] p-2">
+              <div className="rounded-[var(--r-card)] border border-white/[0.11] bg-white/[0.045] p-2 backdrop-blur-xl">
                 {visibleSelectedPlaylistTracks.map((track, idx) => (
                   <TrackRow
                     key={`${track.pluginId}:${track.id}:${idx}`}
@@ -914,7 +914,7 @@ export function SearchView() {
                   <button
                     type="button"
                     onClick={() => void clearSearchHistory()}
-                    className="min-h-[32px] rounded-full px-3 py-1 text-[13px] font-medium text-[#D4AF6A] transition-colors hover:bg-[rgba(212,175,106,0.14)]"
+                    className="min-h-[32px] rounded-full px-3 py-1 text-[13px] font-medium text-[var(--accent-gold,#E0BD7C)] transition-colors hover:bg-[rgba(var(--accent-rgb,228,190,120),0.14)]"
                   >
                     Clear
                   </button>
@@ -925,7 +925,7 @@ export function SearchView() {
                       key={item}
                       type="button"
                       onClick={() => executeQuery(item)}
-                      className="press inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[rgba(244,241,234,0.08)] bg-[#131210] px-3.5 py-1.5 text-[13px] text-[#A09A8E] transition-colors hover:border-[rgba(212,175,106,0.36)] hover:bg-[#1C1B18] hover:text-[#F4F1EA]"
+                      className="press inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-white/[0.11] bg-white/[0.05] px-3.5 py-1.5 text-[13px] text-[#A09A8E] backdrop-blur-xl transition-colors hover:border-[rgba(var(--accent-rgb,228,190,120),0.38)] hover:bg-white/[0.09] hover:text-[#F4F1EA]"
                     >
                       <Clock className="h-3.5 w-3.5 text-[#6D685E]" strokeWidth={1.5} />
                       <span>{item}</span>
@@ -934,7 +934,7 @@ export function SearchView() {
                 </div>
               </section>
             ) : (
-              <div className="rounded-[var(--r-card)] border border-dashed border-[rgba(244,241,234,0.1)] bg-[#131210] px-4 py-12 text-center">
+              <div className="rounded-[var(--r-card)] border border-dashed border-white/[0.14] bg-white/[0.045] px-4 py-12 text-center backdrop-blur-xl">
                 <Search className="mx-auto mb-2 h-6 w-6 text-[#6D685E]" strokeWidth={1.5} />
                 <p className="text-sm font-medium text-[#F4F1EA]">
                   Search Vesper

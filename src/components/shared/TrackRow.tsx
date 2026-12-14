@@ -189,10 +189,10 @@ export const TrackRow = memo(function TrackRow({
         compact ? 'py-1' : 'py-1.5'
       } ${
         selectionMode && isSelected
-          ? 'border-[rgba(212,175,106,0.45)] bg-[rgba(212,175,106,0.12)]'
+          ? 'border-[rgba(var(--accent-rgb,228,190,120),0.45)] bg-[rgba(var(--accent-rgb,228,190,120),0.14)]'
           : isActive
-            ? 'tr-row-active border-[rgba(212,175,106,0.36)] bg-[#1C1B18]'
-            : 'border-transparent hover:border-[rgba(244,241,234,0.06)] hover:bg-[#1C1B18]/75'
+            ? 'tr-row-active border-[rgba(var(--accent-rgb,228,190,120),0.38)] bg-[rgba(var(--accent-rgb,228,190,120),0.11)]'
+            : 'border-transparent hover:border-white/[0.09] hover:bg-white/[0.06]'
       }`}
     >
       <button
@@ -207,8 +207,8 @@ export const TrackRow = memo(function TrackRow({
             aria-hidden="true"
             className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-[6px] border transition-colors ${
               isSelected
-                ? 'border-[#D4AF6A] bg-[#D4AF6A] text-[#0A0A09]'
-                : 'border-[rgba(244,241,234,0.28)] bg-[#0E0D0B] text-transparent'
+                ? 'border-[var(--accent-gold,#E0BD7C)] bg-[var(--accent-gold,#E0BD7C)] text-[#0B0D12]'
+                : 'border-white/[0.28] bg-white/[0.05] text-transparent'
             }`}
           >
             <Check className="h-3.5 w-3.5" strokeWidth={2.5} />
@@ -217,7 +217,7 @@ export const TrackRow = memo(function TrackRow({
         {index !== undefined && (
           <span className="flex w-6 shrink-0 items-center justify-center text-xs tabular-nums text-[#6D685E]">
             {isActive ? (
-              <Volume2 className="h-4 w-4 text-[#D4AF6A]" strokeWidth={1.5} />
+              <Volume2 className="h-4 w-4 text-[var(--accent-gold,#E0BD7C)]" strokeWidth={1.5} />
             ) : (
               index + 1
             )}
@@ -230,7 +230,7 @@ export const TrackRow = memo(function TrackRow({
               width: compact ? 'max(32px, calc(var(--row-h) - 16px))' : 'max(32px, calc(var(--row-h) - 12px))',
               height: compact ? 'max(32px, calc(var(--row-h) - 16px))' : 'max(32px, calc(var(--row-h) - 12px))',
             }}
-            className="relative flex shrink-0 items-center justify-center overflow-hidden rounded-[10px] border border-[rgba(244,241,234,0.08)] bg-[#1C1B18]"
+            className="relative flex shrink-0 items-center justify-center overflow-hidden rounded-[10px] border border-white/[0.1] bg-white/[0.06]"
           >
             {track.artworkUrl ? (
               <Art
@@ -243,8 +243,8 @@ export const TrackRow = memo(function TrackRow({
               <Music2 className="h-4 w-4 text-[#6D685E]" strokeWidth={1.5} />
             )}
             {isActive && index === undefined && (
-              <span className="absolute inset-0 flex items-center justify-center bg-[#0A0A09]/60">
-                <Volume2 className="h-4 w-4 text-[#D4AF6A]" strokeWidth={1.5} />
+              <span className="absolute inset-0 flex items-center justify-center bg-black/55 backdrop-blur-[2px]">
+                <Volume2 className="h-4 w-4 text-[var(--accent-gold,#E0BD7C)]" strokeWidth={1.5} />
               </span>
             )}
           </div>
@@ -254,13 +254,13 @@ export const TrackRow = memo(function TrackRow({
           <div className="flex items-center gap-1.5">
             <p
               className={`truncate text-sm font-medium ${
-                isActive ? 'text-[#D4AF6A]' : 'text-[#F4F1EA]'
+                isActive ? 'text-[var(--accent-gold,#E0BD7C)]' : 'text-[#F4F1EA]'
               }`}
             >
               {track.title}
             </p>
             {track.explicit && (
-              <span className="shrink-0 rounded-[4px] border border-[rgba(244,241,234,0.14)] bg-[#1C1B18] px-1 py-0.5 text-[10px] font-medium leading-none text-[#A09A8E]">
+              <span className="shrink-0 rounded-[4px] border border-white/[0.14] bg-white/[0.07] px-1 py-0.5 text-[10px] font-medium leading-none text-[#A09A8E]">
                 E
               </span>
             )}
@@ -273,7 +273,7 @@ export const TrackRow = memo(function TrackRow({
 
       <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
         {effectiveBitrateTag && (
-          <span className="hidden rounded-[4px] border border-[rgba(212,175,106,0.36)] bg-[#131210] px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-[#D4AF6A] sm:inline-block">
+          <span className="hidden rounded-[4px] border border-[rgba(var(--accent-rgb,228,190,120),0.36)] bg-[rgba(var(--accent-rgb,228,190,120),0.1)] px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-[var(--accent-gold,#E0BD7C)] sm:inline-block">
             {effectiveBitrateTag}
           </span>
         )}
@@ -287,8 +287,8 @@ export const TrackRow = memo(function TrackRow({
           aria-label={isLiked ? `Unlike ${track.title}` : `Like ${track.title}`}
           aria-pressed={isLiked}
           onClick={() => void toggleLike(track)}
-          className={`flex min-h-[40px] min-w-[36px] items-center justify-center rounded-full transition-colors hover:bg-[#24221E] ${
-            isLiked ? 'text-[#D4AF6A]' : 'text-[#6D685E] hover:text-[#F4F1EA]'
+          className={`flex min-h-[40px] min-w-[36px] items-center justify-center rounded-full transition-colors hover:bg-white/[0.08] ${
+            isLiked ? 'text-[var(--accent-gold,#E0BD7C)]' : 'text-[#6D685E] hover:text-[#F4F1EA]'
           }`}
         >
           <Heart
@@ -314,11 +314,11 @@ export const TrackRow = memo(function TrackRow({
                 : 'Download track'
           }
           onClick={handleDownloadClick}
-          className={`flex min-h-[40px] min-w-[36px] items-center justify-center gap-1 rounded-full px-1.5 transition-colors hover:bg-[#24221E] ${
+          className={`flex min-h-[40px] min-w-[36px] items-center justify-center gap-1 rounded-full px-1.5 transition-colors hover:bg-white/[0.08] ${
             isCompleted
               ? 'text-[#7FB685]'
               : isDownloading
-                ? 'text-[#D4AF6A]'
+                ? 'text-[var(--accent-gold,#E0BD7C)]'
                 : 'text-[#6D685E] hover:text-[#F4F1EA]'
           }`}
         >
@@ -342,7 +342,7 @@ export const TrackRow = memo(function TrackRow({
             aria-label={`Move ${track.title} up`}
             disabled={disableMoveUp}
             onClick={onMoveUp}
-            className="flex min-h-[40px] min-w-[32px] items-center justify-center rounded-full text-[#6D685E] transition-colors hover:bg-[#24221E] hover:text-[#F4F1EA] disabled:opacity-30"
+            className="flex min-h-[40px] min-w-[32px] items-center justify-center rounded-full text-[#6D685E] transition-colors hover:bg-white/[0.08] hover:text-[#F4F1EA] disabled:opacity-30"
           >
             <ChevronUp className="h-4 w-4" strokeWidth={1.5} />
           </button>
@@ -354,7 +354,7 @@ export const TrackRow = memo(function TrackRow({
             aria-label={`Move ${track.title} down`}
             disabled={disableMoveDown}
             onClick={onMoveDown}
-            className="flex min-h-[40px] min-w-[32px] items-center justify-center rounded-full text-[#6D685E] transition-colors hover:bg-[#24221E] hover:text-[#F4F1EA] disabled:opacity-30"
+            className="flex min-h-[40px] min-w-[32px] items-center justify-center rounded-full text-[#6D685E] transition-colors hover:bg-white/[0.08] hover:text-[#F4F1EA] disabled:opacity-30"
           >
             <ChevronDown className="h-4 w-4" strokeWidth={1.5} />
           </button>
@@ -365,7 +365,7 @@ export const TrackRow = memo(function TrackRow({
             type="button"
             aria-label={`Remove ${track.title}`}
             onClick={onRemove}
-            className="flex min-h-[40px] min-w-[36px] items-center justify-center rounded-full text-[#6D685E] transition-colors hover:bg-[#24221E] hover:text-[#D96B6B]"
+            className="flex min-h-[40px] min-w-[36px] items-center justify-center rounded-full text-[#6D685E] transition-colors hover:bg-white/[0.08] hover:text-[#D96B6B]"
           >
             <Trash2 className="h-4 w-4" strokeWidth={1.5} />
           </button>
@@ -375,7 +375,7 @@ export const TrackRow = memo(function TrackRow({
           type="button"
           aria-label={`More actions for ${track.title}`}
           onClick={() => useNavigationStore.getState().openContextMenu(track)}
-          className="flex min-h-[40px] min-w-[36px] items-center justify-center rounded-full text-[#6D685E] transition-colors hover:bg-[#24221E] hover:text-[#F4F1EA]"
+          className="flex min-h-[40px] min-w-[36px] items-center justify-center rounded-full text-[#6D685E] transition-colors hover:bg-white/[0.08] hover:text-[#F4F1EA]"
         >
           <MoreVertical className="h-4 w-4" strokeWidth={1.5} />
         </button>
