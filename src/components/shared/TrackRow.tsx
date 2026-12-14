@@ -243,7 +243,7 @@ export const TrackRow = memo(function TrackRow({
               <Music2 className="h-4 w-4 text-[#6D685E]" strokeWidth={1.5} />
             )}
             {isActive && index === undefined && (
-              <span className="absolute inset-0 flex items-center justify-center bg-black/55 backdrop-blur-[2px]">
+              <span className="absolute inset-0 flex items-center justify-center bg-black/60">
                 <Volume2 className="h-4 w-4 text-[var(--accent-gold,#E0BD7C)]" strokeWidth={1.5} />
               </span>
             )}
