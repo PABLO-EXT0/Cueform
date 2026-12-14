@@ -33,7 +33,10 @@ export function PluginsView() {
   const setActiveCatalogPlugin = usePluginStore((s) => s.setActiveCatalogPlugin);
 
   const tabBar = (
-    <div role="tablist" className="flex gap-1">
+    <div
+      role="tablist"
+      className="inline-flex gap-1 rounded-full border border-white/[0.11] bg-white/[0.05] p-1 backdrop-blur-xl"
+    >
       {(['installed', 'store'] as const).map((t) => (
         <button
           key={t}
@@ -41,8 +44,10 @@ export function PluginsView() {
           role="tab"
           aria-selected={tab === t}
           onClick={() => setTab(t)}
-          className={`min-h-9 rounded-full px-3.5 text-xs font-medium transition-colors ${
-            tab === t ? 'bg-[#D4AF6A] text-[#14110A]' : 'border border-[rgba(244,241,234,0.1)] bg-[#1C1B18] text-[#F4F1EA] hover:bg-[#24221E]'
+          className={`min-h-9 rounded-full px-3.5 text-xs font-medium transition-all ${
+            tab === t
+              ? 'bg-[var(--accent-gold,#E0BD7C)] font-semibold text-[#0B0D12] shadow-[0_4px_14px_-4px_rgba(var(--accent-rgb,228,190,120),0.55)]'
+              : 'text-[#A09A8E] hover:bg-white/[0.08] hover:text-[#F4F1EA]'
           }`}
         >
           {t === 'installed' ? 'Installed' : 'Store'}
@@ -76,7 +81,7 @@ export function PluginsView() {
           type="button"
           onClick={() => void fetchPlugins()}
           disabled={loading}
-          className="inline-flex h-9 items-center gap-2 rounded-full border border-[rgba(244,241,234,0.08)] bg-[#1C1B18] px-3 text-xs font-medium text-[#F4F1EA] transition-colors hover:bg-[#24221E] disabled:opacity-50"
+          className="inline-flex h-9 items-center gap-2 rounded-full border border-white/[0.11] bg-white/[0.06] px-3 text-xs font-medium text-[#F4F1EA] backdrop-blur-xl transition-colors hover:border-white/[0.2] hover:bg-white/[0.1] disabled:opacity-50"
         >
           <RefreshCw
             className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`}
@@ -87,7 +92,7 @@ export function PluginsView() {
       </div>
 
       {plugins.length === 0 ? (
-        <div className="rounded-[var(--r-row)] border border-dashed border-[rgba(244,241,234,0.12)] bg-[#0E0D0B] p-8 text-center">
+        <div className="rounded-[16px] border border-dashed border-white/[0.14] bg-white/[0.045] p-8 text-center backdrop-blur-xl">
           <p className="text-sm font-medium text-[#F4F1EA]">No plugins loaded</p>
           <p className="mt-1 text-xs text-[#6D685E]">
             Launch Vesper via Tauri to register native Rust plugins
@@ -104,24 +109,24 @@ export function PluginsView() {
             return (
               <div
                 key={manifest.id}
-                className="flex flex-col justify-between gap-4 rounded-[var(--r-row)] border border-[rgba(244,241,234,0.08)] bg-[#0E0D0B] p-4 transition-colors hover:border-[rgba(244,241,234,0.14)] sm:flex-row sm:items-center"
+                className="v-glass-card flex flex-col justify-between gap-4 rounded-[16px] border border-white/[0.11] bg-white/[0.05] p-4 backdrop-blur-xl transition-colors hover:border-[rgba(var(--accent-rgb,228,190,120),0.32)] hover:bg-white/[0.07] sm:flex-row sm:items-center"
               >
                 <div className="min-w-0 space-y-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <h3 className="text-sm font-semibold text-[#F4F1EA]">
                       {manifest.name}
                     </h3>
-                    <span className="rounded-[4px] border border-[rgba(244,241,234,0.08)] bg-[#131210] px-2 py-0.5 text-[11px] tabular-nums text-[#A09A8E]">
+                    <span className="rounded-[6px] border border-white/[0.1] bg-white/[0.06] px-2 py-0.5 text-[11px] tabular-nums text-[#A09A8E]">
                       {manifest.id} · v{manifest.version}
                     </span>
                     {isDefaultResolver && (
-                      <span className="inline-flex items-center gap-1 rounded-[4px] border border-[rgba(212,175,106,0.36)] bg-[rgba(212,175,106,0.14)] px-2 py-0.5 text-[11px] font-medium text-[#D4AF6A]">
+                      <span className="inline-flex items-center gap-1 rounded-[6px] border border-[rgba(var(--accent-rgb,228,190,120),0.38)] bg-[rgba(var(--accent-rgb,228,190,120),0.14)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent-gold,#E0BD7C)]">
                         Default resolver
                       </span>
                     )}
                     {isActiveCatalog && enabled && (
-                      <span className="inline-flex items-center gap-1 rounded-[4px] border border-[rgba(244,241,234,0.14)] bg-[#1C1B18] px-2 py-0.5 text-[11px] font-medium text-[#F4F1EA]">
-                        <CheckCircle2 className="h-3 w-3 text-[#D4AF6A]" strokeWidth={1.5} />
+                      <span className="inline-flex items-center gap-1 rounded-[6px] border border-white/[0.14] bg-white/[0.08] px-2 py-0.5 text-[11px] font-medium text-[#F4F1EA]">
+                        <CheckCircle2 className="h-3 w-3 text-[var(--accent-gold,#E0BD7C)]" strokeWidth={1.5} />
                         Active catalog
                       </span>
                     )}
@@ -133,7 +138,7 @@ export function PluginsView() {
                     {manifest.capabilities.map((cap) => (
                       <span
                         key={cap}
-                        className="rounded-[4px] border border-[rgba(244,241,234,0.08)] bg-[#131210] px-2 py-0.5 text-[11px] text-[#A09A8E]"
+                        className="rounded-[6px] border border-white/[0.09] bg-white/[0.05] px-2 py-0.5 text-[11px] text-[#A09A8E]"
                       >
                         {CAPABILITY_LABELS[cap]}
                       </span>
@@ -149,7 +154,7 @@ export function PluginsView() {
                     <button
                       type="button"
                       onClick={() => setActiveCatalogPlugin(manifest.id)}
-                      className="rounded-full border border-[rgba(244,241,234,0.1)] bg-[#1C1B18] px-3 py-2 text-xs font-medium text-[#F4F1EA] transition-colors hover:bg-[#24221E]"
+                      className="rounded-full border border-white/[0.11] bg-white/[0.06] px-3 py-2 text-xs font-medium text-[#F4F1EA] transition-colors hover:bg-white/[0.12]"
                     >
                       Use catalog
                     </button>
@@ -160,7 +165,7 @@ export function PluginsView() {
                       type="button"
                       disabled={!enabled}
                       onClick={() => setOauthPluginId(manifest.id)}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-[rgba(212,175,106,0.36)] bg-[rgba(212,175,106,0.12)] px-3 py-2 text-xs font-medium text-[#D4AF6A] transition-colors hover:bg-[rgba(212,175,106,0.2)] disabled:cursor-not-allowed disabled:opacity-40"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[rgba(var(--accent-rgb,228,190,120),0.38)] bg-[rgba(var(--accent-rgb,228,190,120),0.14)] px-3 py-2 text-xs font-medium text-[var(--accent-gold,#E0BD7C)] transition-colors hover:bg-[rgba(var(--accent-rgb,228,190,120),0.22)] disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       <LogIn className="h-3.5 w-3.5" strokeWidth={1.5} />
                       <span>Account</span>
@@ -171,9 +176,9 @@ export function PluginsView() {
                     <button
                       type="button"
                       onClick={() => setConfigPluginId(manifest.id)}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-[rgba(244,241,234,0.1)] bg-[#1C1B18] px-3 py-2 text-xs font-medium text-[#F4F1EA] transition-colors hover:bg-[#24221E]"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.11] bg-white/[0.06] px-3 py-2 text-xs font-medium text-[#F4F1EA] transition-colors hover:bg-white/[0.12]"
                     >
-                      <Sliders className="h-3.5 w-3.5 text-[#D4AF6A]" strokeWidth={1.5} />
+                      <Sliders className="h-3.5 w-3.5 text-[var(--accent-gold,#E0BD7C)]" strokeWidth={1.5} />
                       <span>Configure</span>
                     </button>
                   )}
@@ -183,7 +188,7 @@ export function PluginsView() {
                       type="button"
                       disabled={!enabled}
                       onClick={() => setImportPluginId(manifest.id)}
-                      className="rounded-full border border-[rgba(212,175,106,0.36)] bg-[rgba(212,175,106,0.12)] px-3 py-2 text-xs font-medium text-[#D4AF6A] transition-colors hover:bg-[rgba(212,175,106,0.2)] disabled:cursor-not-allowed disabled:opacity-40"
+                      className="rounded-full border border-[rgba(var(--accent-rgb,228,190,120),0.38)] bg-[rgba(var(--accent-rgb,228,190,120),0.14)] px-3 py-2 text-xs font-medium text-[var(--accent-gold,#E0BD7C)] transition-colors hover:bg-[rgba(var(--accent-rgb,228,190,120),0.22)] disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       Import
                     </button>
@@ -194,7 +199,7 @@ export function PluginsView() {
                       type="button"
                       disabled={!enabled || loading}
                       onClick={() => void makeDefaultResolver(manifest.id)}
-                      className="rounded-full border border-[rgba(212,175,106,0.36)] bg-[rgba(212,175,106,0.12)] px-3 py-2 text-xs font-medium text-[#D4AF6A] transition-colors hover:bg-[rgba(212,175,106,0.2)] disabled:cursor-not-allowed disabled:opacity-40"
+                      className="rounded-full border border-[rgba(var(--accent-rgb,228,190,120),0.38)] bg-[rgba(var(--accent-rgb,228,190,120),0.14)] px-3 py-2 text-xs font-medium text-[var(--accent-gold,#E0BD7C)] transition-colors hover:bg-[rgba(var(--accent-rgb,228,190,120),0.22)] disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       Set default resolver
                     </button>
@@ -205,10 +210,10 @@ export function PluginsView() {
                     aria-pressed={enabled}
                     disabled={loading}
                     onClick={() => void togglePluginEnabled(manifest.id, !enabled)}
-                    className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold transition-colors disabled:opacity-50 ${
+                    className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold transition-all disabled:opacity-50 ${
                       enabled
-                        ? 'border border-[rgba(244,241,234,0.1)] bg-[#1C1B18] text-[#F4F1EA] hover:bg-[#24221E]'
-                        : 'bg-[#D4AF6A] text-[#14110A] hover:bg-[#E0BD7C]'
+                        ? 'border border-white/[0.11] bg-white/[0.06] text-[#F4F1EA] hover:bg-white/[0.12]'
+                        : 'v-accent-btn bg-[var(--accent-gold,#E0BD7C)] text-[#0B0D12] hover:brightness-110'
                     }`}
                   >
                     <Power className="h-3.5 w-3.5" strokeWidth={1.5} />

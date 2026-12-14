@@ -41,7 +41,7 @@ const NAV_ITEMS: Array<{
   { id: 'settings', label: 'Settings', Icon: Settings },
 ];
 
-/** Slim 220px warm-charcoal desktop navigation rail with brushed-gold active bar and compact playlists. */
+/** Slim 220px frosted-glass desktop navigation rail with chameleon active pill and compact playlists. */
 export function Sidebar({ activeTab, onSelectTab, queueCount, onOpenRemote }: SidebarProps) {
   const plugins = usePluginStore((s) => s.plugins);
   const activeCatalogPluginId = usePluginStore((s) => s.activeCatalogPluginId);
@@ -148,7 +148,7 @@ export function Sidebar({ activeTab, onSelectTab, queueCount, onOpenRemote }: Si
   ).length;
 
   return (
-    <aside className="flex w-[220px] shrink-0 flex-col border-r border-[rgba(244,241,234,0.08)] bg-[#0E0D0B] p-4">
+    <aside className="v-glass-island flex w-[220px] shrink-0 flex-col p-4">
       <div className="mb-6 px-2">
         <VesperMark />
       </div>
@@ -162,15 +162,15 @@ export function Sidebar({ activeTab, onSelectTab, queueCount, onOpenRemote }: Si
               type="button"
               onClick={() => onSelectTab(id)}
               aria-current={isActive ? 'page' : undefined}
-              className={`press relative flex h-10 w-full items-center justify-between rounded-full px-3.5 text-sm font-medium transition-colors ${
+              className={`press relative flex h-10 w-full items-center justify-between rounded-full border px-3.5 text-sm font-medium transition-colors ${
                 isActive
-                  ? 'bg-[rgba(212,175,106,0.14)] text-[#D4AF6A]'
-                  : 'text-[#A09A8E] hover:bg-[#131210] hover:text-[#F4F1EA]'
+                  ? 'border-[rgba(var(--accent-rgb,228,190,120),0.34)] bg-[rgba(var(--accent-rgb,228,190,120),0.16)] text-[var(--accent-gold,#D4AF6A)]'
+                  : 'border-transparent text-[#A09A8E] hover:bg-white/[0.06] hover:text-[#F4F1EA]'
               }`}
             >
               <span className="flex items-center gap-2.5">
                 <Icon
-                  className={`h-4 w-4 ${isActive ? 'text-[#D4AF6A]' : 'text-[#6D685E]'}`}
+                  className={`h-4 w-4 ${isActive ? 'text-[var(--accent-gold,#D4AF6A)]' : 'text-[#6D685E]'}`}
                   strokeWidth={1.5}
                 />
                 <span>{label}</span>
@@ -223,7 +223,7 @@ export function Sidebar({ activeTab, onSelectTab, queueCount, onOpenRemote }: Si
                     y: event.clientY,
                   });
                 }}
-                className="flex h-8 w-full items-center justify-between gap-2 rounded-full px-3 text-left text-xs text-[#A09A8E] transition-colors hover:bg-[#131210] hover:text-[#F4F1EA]"
+                className="flex h-8 w-full items-center justify-between gap-2 rounded-full px-3 text-left text-xs text-[#A09A8E] transition-colors hover:bg-white/[0.06] hover:text-[#F4F1EA]"
               >
                 <span className="truncate">{playlist.title}</span>
                 <span className="shrink-0 tabular-nums text-[#6D685E]">
@@ -250,7 +250,7 @@ export function Sidebar({ activeTab, onSelectTab, queueCount, onOpenRemote }: Si
             type="button"
             role="menuitem"
             onClick={() => void queuePlaylist(menu.id, menu.title, 'enqueue')}
-            className="flex h-9 w-full items-center rounded-[10px] px-3 text-left text-xs text-[#F4F1EA] transition-colors hover:bg-[#24221E]"
+            className="flex h-9 w-full items-center rounded-[10px] px-3 text-left text-xs text-[#F4F1EA] transition-colors hover:bg-white/[0.08]"
           >
             Add to queue
           </button>
@@ -258,7 +258,7 @@ export function Sidebar({ activeTab, onSelectTab, queueCount, onOpenRemote }: Si
             type="button"
             role="menuitem"
             onClick={() => void queuePlaylist(menu.id, menu.title, 'next')}
-            className="flex h-9 w-full items-center rounded-[10px] px-3 text-left text-xs text-[#F4F1EA] transition-colors hover:bg-[#24221E]"
+            className="flex h-9 w-full items-center rounded-[10px] px-3 text-left text-xs text-[#F4F1EA] transition-colors hover:bg-white/[0.08]"
           >
             Play next
           </button>
@@ -282,7 +282,7 @@ export function Sidebar({ activeTab, onSelectTab, queueCount, onOpenRemote }: Si
               label: plugin.manifest.name,
             }))}
             onChange={(val) => setActiveCatalogPlugin(val || null)}
-            buttonClassName="bg-[#131210]"
+            buttonClassName="bg-white/[0.06] backdrop-blur-xl border-white/[0.12]"
           />
         </div>
       )}
@@ -292,10 +292,10 @@ export function Sidebar({ activeTab, onSelectTab, queueCount, onOpenRemote }: Si
           <button
             type="button"
             onClick={onOpenRemote}
-            className="press flex h-9 w-full items-center justify-between gap-2 rounded-[var(--r-row)] border border-[rgba(244,241,234,0.08)] bg-[#131210] px-3 text-xs transition-colors hover:border-[rgba(212,175,106,0.35)] hover:bg-[#1C1B18]"
+            className="press flex h-9 w-full items-center justify-between gap-2 rounded-[var(--r-row)] border border-white/[0.11] bg-white/[0.05] px-3 text-xs backdrop-blur-xl transition-colors hover:border-[rgba(var(--accent-rgb,228,190,120),0.4)] hover:bg-white/[0.09]"
           >
             <span className="flex items-center gap-2 text-[#F4F1EA]">
-              <Smartphone className="h-3.5 w-3.5 text-[#D4AF6A]" strokeWidth={1.5} />
+              <Smartphone className="h-3.5 w-3.5 text-[var(--accent-gold,#D4AF6A)]" strokeWidth={1.5} />
               <span className="font-medium">Remote Control</span>
             </span>
             <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#A09A8E]">
@@ -308,7 +308,7 @@ export function Sidebar({ activeTab, onSelectTab, queueCount, onOpenRemote }: Si
             </span>
           </button>
         )}
-        <div className="space-y-2 rounded-[var(--r-row)] border border-[rgba(244,241,234,0.08)] bg-[#131210] p-3 text-xs">
+        <div className="space-y-2 rounded-[var(--r-row)] border border-white/[0.11] bg-white/[0.05] p-3 text-xs backdrop-blur-xl">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[#6D685E]">Catalog</span>
             <span className="truncate font-medium text-[#F4F1EA]">
@@ -317,11 +317,11 @@ export function Sidebar({ activeTab, onSelectTab, queueCount, onOpenRemote }: Si
           </div>
           <div className="flex items-center justify-between gap-2">
             <span className="text-[#6D685E]">Resolver</span>
-            <span className="truncate font-medium text-[#D4AF6A]">
+            <span className="truncate font-medium text-[var(--accent-gold,#D4AF6A)]">
               {defaultResolver ? defaultResolver.manifest.name : 'None'}
             </span>
           </div>
-          <div className="flex items-center justify-between border-t border-[rgba(244,241,234,0.08)] pt-2 text-[#6D685E]">
+          <div className="flex items-center justify-between border-t border-white/[0.09] pt-2 text-[#6D685E]">
             <span>Queue</span>
             <span className="font-medium tabular-nums text-[#F4F1EA]">
               {queueCount} {queueCount === 1 ? 'track' : 'tracks'}
