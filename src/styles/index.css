@@ -372,7 +372,6 @@ html[data-art-crop="fill"] [data-art-box="1"][data-square] img[data-yt="1"] {
 
   /* Coverflow card hover lift + subtle scale using GPU transform only */
   .cf-card {
-    will-change: transform;
     transition:
       transform var(--dur-base) var(--ease-vesper),
       border-color var(--dur-base) var(--ease-vesper),
@@ -639,6 +638,27 @@ html[data-platform="linux"] .sheet-surface {
   background-color: rgba(15, 17, 25, 0.96);
 }
 
+html[data-platform="linux"] .screen-in,
+html[data-platform="linux"] .tr-row,
+html[data-platform="linux"] .tr-row-enter {
+  animation: none !important;
+}
+
+html[data-platform="linux"] .v-glass-tile,
+html[data-platform="linux"] .v-glass-card,
+html[data-platform="linux"] .cf-card,
+html[data-platform="linux"] .card-lift {
+  transition:
+    border-color 100ms ease-out,
+    background-color 100ms ease-out !important;
+}
+
+html[data-platform="linux"] .v-glass-tile:hover,
+html[data-platform="linux"] .card-lift:hover {
+  transform: none !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12) !important;
+}
+
 /* Keyboard focus: chameleon accent ring everywhere on desktop. */
 :focus-visible {
   outline: 2px solid var(--accent-gold);
@@ -668,6 +688,11 @@ input[type="range"].vesper-range:focus-visible {
   );
   background-size: 200% 100%;
   animation: vesper-shimmer var(--shimmer-dur) linear infinite;
+}
+
+html[data-hidden="1"] .eq-bar,
+html[data-hidden="1"] .sk {
+  animation-play-state: paused !important;
 }
 
 .press {

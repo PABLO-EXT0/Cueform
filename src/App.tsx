@@ -124,6 +124,18 @@ export function App() {
     document.documentElement.dataset.npOpen = nowPlayingOpenForGlow ? '1' : '0';
   }, [nowPlayingOpenForGlow]);
 
+  // Pause infinite CSS animations while the window/tab is hidden or minimized to tray.
+  useEffect(() => {
+    const syncHidden = () => {
+      document.documentElement.dataset.hidden = document.hidden ? '1' : '0';
+    };
+    syncHidden();
+    document.addEventListener('visibilitychange', syncHidden);
+    return () => {
+      document.removeEventListener('visibilitychange', syncHidden);
+    };
+  }, []);
+
   const syncConfigured = useSyncStore((s) => s.status.configured);
   const syncError = useSyncStore((s) => s.error);
   const loadSyncStatus = useSyncStore((s) => s.loadStatus);
