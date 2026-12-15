@@ -135,6 +135,7 @@ jobs:
           exec "$this_dir"/AppRun.wrapped "$@"
           EOF
           chmod 0755 /tmp/vesper-appimage-repack/squashfs-root/AppRun
+          chmod -R a+rX /tmp/vesper-appimage-repack/squashfs-root
 
           APPIMAGETOOL=$(find "$HOME/.cache/tauri" -maxdepth 4 -type f \( -name "appimagetool*" -o -name "*appimagetool*" \) 2>/dev/null | head -n 1 || true)
           if [ -z "$APPIMAGETOOL" ]; then
