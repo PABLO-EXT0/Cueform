@@ -35,6 +35,8 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
@@ -83,6 +85,10 @@ object PlaybackBridgeState {
      */
     @Volatile
     var userVolume: Float = 1.0f
+    @Volatile
+    var lastMediaItem: MediaItem? = null
+    @Volatile
+    var lastPositionMs: Long = 0L
     val pauseOnMuteEnabled = AtomicBoolean(false)
     val resumeOnBluetoothEnabled = AtomicBoolean(false)
     val preferredAudioDeviceId = AtomicReference<String?>(null)
@@ -535,6 +541,18 @@ class PlaybackService : MediaSessionService() {
                 if (player.volume != PlaybackBridgeState.userVolume) {
                     player.volume = PlaybackBridgeState.userVolume
                 }
+                val activeItem = mediaItem ?: player.currentMediaItem
+                if (activeItem != null) {
+                    PlaybackBridgeState.lastMediaItem = activeItem
+                    PlaybackBridgeState.lastPositionMs = player.currentPosition.coerceAtLeast(0L)
+                }
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (player.mediaItemCount > 0) {
+                    PlaybackBridgeState.lastPositionMs = player.currentPosition.coerceAtLeast(0L)
+                    player.currentMediaItem?.let { PlaybackBridgeState.lastMediaItem = it }
+                }
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -555,6 +573,8 @@ class PlaybackService : MediaSessionService() {
                         }
                     }, delayMs)
                 } else {
+                    PlaybackBridgeState.lastPositionMs = player.currentPosition.coerceAtLeast(0L)
+                    player.currentMediaItem?.let { PlaybackBridgeState.lastMediaItem = it }
                     PlaybackBridgeState.lastError.set(error.message ?: error.errorCodeName)
                     acquireTransitionWakeLock()
                     // Retries exhausted: reset the player so it cannot hang in a loading/error
@@ -571,6 +591,10 @@ class PlaybackService : MediaSessionService() {
                 Log.i(TAG, "Playback state changed: $playbackState, isPlaying=${player.isPlaying}")
                 if (player.volume != PlaybackBridgeState.userVolume) {
                     player.volume = PlaybackBridgeState.userVolume
+                }
+                if (player.mediaItemCount > 0) {
+                    PlaybackBridgeState.lastPositionMs = player.currentPosition.coerceAtLeast(0L)
+                    player.currentMediaItem?.let { PlaybackBridgeState.lastMediaItem = it }
                 }
                 if (playbackState == Player.STATE_READY) {
                     PlaybackBridgeState.autoRetryCount.set(0)
@@ -615,8 +639,23 @@ class PlaybackService : MediaSessionService() {
                 if (player.mediaItemCount == 0 ||
                     (player.playerError != null && PlaybackBridgeState.lastError.get() != null)
                 ) {
-                    acquireTransitionWakeLock()
-                    PlaybackBridgeState.pendingAction.set("reload")
+                    val cachedItem = PlaybackBridgeState.lastMediaItem
+                    val cachedPos = PlaybackBridgeState.lastPositionMs.coerceAtLeast(0L)
+                    if (cachedItem != null && PlaybackBridgeState.lastError.get() == null) {
+                        player.setMediaItem(cachedItem, cachedPos)
+                        player.prepare()
+                        super.play()
+                    } else {
+                        acquireTransitionWakeLock()
+                        PlaybackBridgeState.pendingAction.set("reload")
+                        if (cachedItem != null) {
+                            PlaybackBridgeState.lastError.set(null)
+                            PlaybackBridgeState.autoRetryCount.set(0)
+                            player.setMediaItem(cachedItem, cachedPos)
+                            player.prepare()
+                            super.play()
+                        }
+                    }
                     return
                 }
                 if (player.playerError != null || player.playbackState == Player.STATE_IDLE) {
@@ -670,6 +709,29 @@ class PlaybackService : MediaSessionService() {
         }
 
         val sessionBuilder = MediaSession.Builder(this, forwardingPlayer)
+        sessionBuilder.setCallback(object : MediaSession.Callback {
+            override fun onConnect(
+                session: MediaSession,
+                controller: MediaSession.ControllerInfo
+            ): MediaSession.ConnectionResult {
+                return super.onConnect(session, controller)
+            }
+
+            @OptIn(UnstableApi::class)
+            override fun onPlaybackResumption(
+                mediaSession: MediaSession,
+                controller: MediaSession.ControllerInfo
+            ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+                val item = PlaybackBridgeState.lastMediaItem
+                if (item != null) {
+                    val pos = PlaybackBridgeState.lastPositionMs.coerceAtLeast(0L)
+                    return Futures.immediateFuture(
+                        MediaSession.MediaItemsWithStartPosition(listOf(item), 0, pos)
+                    )
+                }
+                return super.onPlaybackResumption(mediaSession, controller)
+            }
+        })
         val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
         if (launchIntent != null) {
             val launchPendingIntent = PendingIntent.getActivity(
@@ -683,13 +745,21 @@ class PlaybackService : MediaSessionService() {
         mediaSession = sessionBuilder.build()
     }
 
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        super.onStartCommand(intent, flags, startId)
+        return START_STICKY
+    }
+
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
         return mediaSession
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val player = mediaSession?.player
-        if (player == null || (!player.playWhenReady && !player.isPlaying) || player.mediaItemCount == 0) {
+        if (player == null ||
+            (!player.playWhenReady && !player.isPlaying) ||
+            (player.mediaItemCount == 0 && PlaybackBridgeState.lastMediaItem == null)
+        ) {
             stopSelf()
         }
     }

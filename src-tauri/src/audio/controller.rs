@@ -1437,6 +1437,20 @@ impl PlaybackController {
         Ok(guard.clone())
     }
 
+    /// Executes a pending media-notification action (`"next"`, `"prev"`, or `"reload"`),
+    /// returning `Some(result)` when recognized or `None` otherwise.
+    async fn handle_pending_action(
+        &self,
+        pending_action: Option<&str>,
+    ) -> Option<AppResult<PlaybackState>> {
+        match pending_action {
+            Some("next") => Some(self.next_track().await),
+            Some("prev") => Some(self.prev_track().await),
+            Some("reload") => Some(self.reload_current_track_at_position().await),
+            _ => None,
+        }
+    }
+
     /// Synchronizes playback position and duration from the [`AudioBackend`] while playing,
     /// returning a snapshot of the current [`PlaybackState`] and skipping redundant JNI calls
     /// when `tick_monitor` synced recently.
@@ -1461,6 +1475,12 @@ impl PlaybackController {
                 if let Some(snap) = self.backend.get_snapshot().await {
                     if let Ok(mut sync_guard) = self.last_backend_sync.write() {
                         *sync_guard = Some(Instant::now());
+                    }
+                    if let Some(res) = self
+                        .handle_pending_action(snap.pending_action.as_deref())
+                        .await
+                    {
+                        return res.or_else(|_| self.get_state());
                     }
                     let (snapshot, persist_duration) = {
                         let mut guard = self
@@ -1533,20 +1553,12 @@ impl PlaybackController {
             if let Ok(mut sync_guard) = self.last_backend_sync.write() {
                 *sync_guard = Some(Instant::now());
             }
-            match snap.pending_action.as_deref() {
-                Some("next") => {
-                    let _ = self.next_track().await;
-                    return;
-                }
-                Some("prev") => {
-                    let _ = self.prev_track().await;
-                    return;
-                }
-                Some("reload") => {
-                    let _ = self.reload_current_track_at_position().await;
-                    return;
-                }
-                _ => {}
+            if self
+                .handle_pending_action(snap.pending_action.as_deref())
+                .await
+                .is_some()
+            {
+                return;
             }
 
             let (active_track, active_pos_ms, active_dur_ms, is_playing_now, persist_duration) = {
@@ -2927,7 +2939,10 @@ mod tests {
             Ok(())
         }
         async fn get_snapshot(&self) -> Option<BackendPlaybackSnapshot> {
-            Some(self.snapshot.read().unwrap().clone())
+            let mut guard = self.snapshot.write().unwrap();
+            let mut snap = guard.clone();
+            snap.pending_action = guard.pending_action.take();
+            Some(snap)
         }
     }
 
@@ -2969,6 +2984,68 @@ mod tests {
 
         let synced = ctrl.sync_state().await.unwrap();
         assert_eq!(synced.position_ms, 10_000);
+    }
+
+    #[tokio::test]
+    async fn sync_state_executes_pending_action_instead_of_dropping() {
+        let db = Arc::new(Database::open_in_memory().unwrap());
+        let host = Arc::new(PluginHost::new(Arc::clone(&db)));
+        host.register(Arc::new(DummyResolver {
+            manifest: dummy_manifest(),
+            related: Vec::new(),
+        }))
+        .unwrap();
+
+        let backend = Arc::new(SnapshotReportingBackend::new(BackendPlaybackSnapshot {
+            position_ms: 5_000,
+            duration_ms: 100_000,
+            is_playing: true,
+            ended: false,
+            pending_action: Some("next".into()),
+        }));
+        let ctrl = PlaybackController::new(host, backend.clone(), db);
+
+        let t1 = sample_track("1", 100_000);
+        let t2 = sample_track("2", 120_000);
+        ctrl.play_track(t1.clone(), Some(vec![t1, t2]), None)
+            .await
+            .unwrap();
+
+        let after_next = ctrl.sync_state().await.unwrap();
+        assert_eq!(after_next.current_track.as_ref().unwrap().id, "2");
+        assert!(ctrl.last_backend_sync.read().unwrap().is_some());
+        assert!(backend.snapshot.read().unwrap().pending_action.is_none());
+
+        // Reset sync cache and verify "prev" is also executed instead of dropped.
+        *ctrl.last_backend_sync.write().unwrap() = None;
+        backend.set_snapshot(BackendPlaybackSnapshot {
+            position_ms: 5_000,
+            duration_ms: 120_000,
+            is_playing: true,
+            ended: false,
+            pending_action: Some("prev".into()),
+        });
+        let after_prev = ctrl.sync_state().await.unwrap();
+        assert_eq!(after_prev.current_track.as_ref().unwrap().id, "1");
+
+        // Reset sync cache and verify "reload" reloads the current track at its saved position.
+        ctrl.seek_to(15_000).await.unwrap();
+        let loads_before_reload = backend.loads.load(std::sync::atomic::Ordering::SeqCst);
+        *ctrl.last_backend_sync.write().unwrap() = None;
+        backend.set_snapshot(BackendPlaybackSnapshot {
+            position_ms: 15_000,
+            duration_ms: 100_000,
+            is_playing: true,
+            ended: false,
+            pending_action: Some("reload".into()),
+        });
+        let after_reload = ctrl.sync_state().await.unwrap();
+        assert_eq!(
+            backend.loads.load(std::sync::atomic::Ordering::SeqCst),
+            loads_before_reload + 1
+        );
+        assert_eq!(after_reload.current_track.as_ref().unwrap().id, "1");
+        assert_eq!(after_reload.position_ms, 15_000);
     }
 
     struct FlakyResolver {
