@@ -261,6 +261,18 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
+    private fun ensurePlaybackServiceStarted() {
+        runCatching {
+            val appContext = activity.applicationContext
+            ContextCompat.startForegroundService(
+                appContext,
+                Intent(appContext, PlaybackService::class.java)
+            )
+        }.onFailure { err ->
+            Log.w("AudioPlugin", "Failed to start PlaybackService in foreground: ${err.message}")
+        }
+    }
+
     private fun ensureYtDlpInitialized() {
         if (!ytdlpInitialized) {
             synchronized(ytdlpLock) {
@@ -322,9 +334,11 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
         normalizedMime?.let { itemBuilder.setMimeType(it) }
         val mediaItem = itemBuilder.build()
 
+        PlaybackBridgeState.lastMediaItem = mediaItem
+        PlaybackBridgeState.lastPositionMs = 0L
+
+        ensurePlaybackServiceStarted()
         withController(invoke) { controller ->
-            runCatching { controller.stop() }
-            controller.clearMediaItems()
             try {
                 controller.setMediaItem(mediaItem)
                 controller.volume = PlaybackBridgeState.userVolume
@@ -352,6 +366,7 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
 
     @Command
     fun resume(invoke: Invoke) {
+        ensurePlaybackServiceStarted()
         withController(invoke) { controller ->
             if (controller.playbackState == Player.STATE_IDLE && controller.mediaItemCount > 0) {
                 controller.prepare()
