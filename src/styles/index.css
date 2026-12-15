@@ -115,6 +115,42 @@ body,
   font-variant-numeric: tabular-nums;
 }
 
+.desktop-stage {
+  width: 312px;
+}
+
+@media (min-width: 1280px) {
+  .desktop-stage {
+    width: 336px;
+  }
+}
+
+.desktop-stage--overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  width: 100%;
+  background: rgba(15, 16, 22, 0.96);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.58);
+  backdrop-filter: blur(20px);
+}
+
+@media (max-height: 680px) {
+  .desktop-stage {
+    padding: 12px;
+  }
+
+  .desktop-stage-art {
+    max-width: 196px;
+  }
+}
+
+@media (max-height: 540px) {
+  .desktop-stage-art {
+    max-width: 152px;
+  }
+}
+
 select,
 option {
   background-color: #101219;

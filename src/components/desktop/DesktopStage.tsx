@@ -32,7 +32,13 @@ function computeActiveLyricIndex(
 }
 
 /** Collapsible desktop right-side glass stage dock with Now Playing, synced Lyrics, and Queue tabs. */
-export function DesktopStage({ onClose }: { onClose?: () => void }) {
+export function DesktopStage({
+  onClose,
+  compact = false,
+}: {
+  onClose?: () => void;
+  compact?: boolean;
+}) {
   const [tab, setTab] = useState<StageTab>('now');
 
   const track = usePlayerStore((s) => s.playback.currentTrack);
@@ -111,7 +117,9 @@ export function DesktopStage({ onClose }: { onClose?: () => void }) {
   return (
     <aside
       aria-label="Now Playing stage"
-      className="v-glass-shell flex w-[312px] xl:w-[336px] shrink-0 flex-col overflow-hidden rounded-[24px] p-4"
+      className={`v-glass-shell desktop-stage flex shrink-0 flex-col overflow-hidden rounded-[24px] p-4 ${
+        compact ? 'desktop-stage--overlay' : ''
+      }`}
     >
       {/* Top segmented tabs + optional collapse button (zero nested backdrop-blur) */}
       <div className="mb-4 flex items-center gap-2">
@@ -175,7 +183,7 @@ export function DesktopStage({ onClose }: { onClose?: () => void }) {
           ) : (
             <div className="flex flex-1 flex-col gap-4">
               {/* Large rounded artwork with soft chameleon ambient radial wash */}
-              <div className="relative mx-auto mt-1 w-full max-w-[256px]">
+              <div className="desktop-stage-art relative mx-auto mt-1 w-full max-w-[256px]">
                 <div
                   aria-hidden="true"
                   className="pointer-events-none absolute -inset-4 -z-10 rounded-[32px] opacity-80 transition-opacity duration-500"

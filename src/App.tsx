@@ -60,7 +60,7 @@ declare global {
 
 /** Root adaptive application shell in Layout B (64px Rail + Transparent Canvas + Stage Dock + Floating Capsule). */
 export function App() {
-  const { isMobileLayout, isAndroid, isLinuxDesktop } = usePlatform();
+  const { isMobileLayout, isCompactDesktop, isAndroid, isLinuxDesktop } = usePlatform();
 
   const activeTab = useNavigationStore((s) => s.activeTab);
   const detailRoute = useNavigationStore((s) => s.detailRoute);
@@ -312,7 +312,12 @@ export function App() {
   }, []);
 
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
-  const [stageOpen, setStageOpen] = useState(true);
+  const [stageOpen, setStageOpen] = useState(() => !isCompactDesktop);
+  useEffect(() => {
+    if (isCompactDesktop) {
+      setStageOpen(false);
+    }
+  }, [isCompactDesktop]);
 
   const activeError =
     playerError ??
@@ -631,7 +636,15 @@ export function App() {
         </div>
 
         {!isMobileLayout && !showRemotePanel && stageOpen && (
-          <DesktopStage onClose={() => setStageOpen(false)} />
+          <div
+            className={
+              isCompactDesktop
+                ? 'absolute right-3.5 top-3.5 bottom-[5.5rem] z-30 w-[312px] max-w-[calc(100%-5rem)]'
+                : 'flex min-h-0 shrink-0'
+            }
+          >
+            <DesktopStage onClose={() => setStageOpen(false)} compact={isCompactDesktop} />
+          </div>
         )}
       </div>
 
