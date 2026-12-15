@@ -20,6 +20,7 @@ export function RemotePhoneSection() {
   const pairing = useRemoteControlStore((s) => s.pairing);
   const error = useRemoteControlStore((s) => s.error);
   const pair = useRemoteControlStore((s) => s.pair);
+  const cancelPairing = useRemoteControlStore((s) => s.cancelPairing);
   const connect = useRemoteControlStore((s) => s.connect);
   const setMode = useRemoteControlStore((s) => s.setMode);
   const forgetHost = useRemoteControlStore((s) => s.forgetHost);
@@ -165,17 +166,31 @@ export function RemotePhoneSection() {
             value={code}
             onChange={(e) => setCode(e.target.value)}
           />
-          <button
-            type="button"
-            disabled={pairing || !host || !code}
-            onClick={() => void submitManual()}
-            className="flex w-full items-center justify-center gap-2 rounded-[8px] bg-[#F4F1EA] px-3 py-2.5 text-sm font-semibold text-[#0A0A09] active:bg-[#EAE5DA] disabled:opacity-50"
-          >
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={pairing || !host || !code}
+              onClick={() => void submitManual()}
+              className="flex flex-1 items-center justify-center gap-2 rounded-[8px] bg-[#F4F1EA] px-3 py-2.5 text-sm font-semibold text-[#0A0A09] active:bg-[#EAE5DA] disabled:opacity-50"
+            >
+              {pairing && (
+                <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.5} />
+              )}
+              Pair
+            </button>
             {pairing && (
-              <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.5} />
+              <button
+                type="button"
+                onClick={() => {
+                  cancelPairing();
+                  setLocalError(null);
+                }}
+                className="rounded-[8px] border border-[rgba(244,241,234,0.08)] bg-[#1C1B18] px-4 py-2.5 text-sm font-medium text-[#F4F1EA] active:bg-[#24221E]"
+              >
+                Cancel
+              </button>
             )}
-            Pair
-          </button>
+          </div>
         </div>
       </div>
 

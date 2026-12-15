@@ -6,7 +6,21 @@ vi.mock('../../services/tauri', () => ({
   remoteClientDeleteToken: vi.fn(async () => {}),
 }));
 
-import { RemoteError, type RemoteClientOptions, type RemoteStatePayload } from '../../services/remoteClient';
+vi.mock('../../services/remoteClient', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/remoteClient')>();
+  return {
+    ...actual,
+    pairWithHost: vi.fn(actual.pairWithHost),
+  };
+});
+
+import {
+  pairWithHost,
+  RemoteError,
+  type PairResult,
+  type RemoteClientOptions,
+  type RemoteStatePayload,
+} from '../../services/remoteClient';
 import * as tauri from '../../services/tauri';
 import type { Track } from '../../types';
 import {
@@ -124,6 +138,7 @@ beforeEach(() => {
     dirty: false,
     staleNotice: false,
     error: null,
+    pairing: false,
   });
 });
 
@@ -513,6 +528,65 @@ describe('useRemoteControlStore offline and retry', () => {
       expect(useRemoteControlStore.getState().keepAwake).toBe(true);
       useRemoteControlStore.getState().setKeepAwake(false);
       expect(useRemoteControlStore.getState().keepAwake).toBe(false);
+    });
+
+    it('cancelPairing clears pairing immediately and ignores a slow pairWithHost promise that resolves or rejects afterwards', async () => {
+      const target = {
+        name: 'PC',
+        port: 47821,
+        addresses: ['192.168.1.5'],
+        code: '123456',
+      };
+
+      let resolvePair!: (value: PairResult) => void;
+      vi.mocked(pairWithHost).mockImplementationOnce(
+        () =>
+          new Promise<PairResult>((resolve) => {
+            resolvePair = resolve;
+          }),
+      );
+
+      const pendingResolve = useRemoteControlStore.getState().pair(target);
+      expect(useRemoteControlStore.getState().pairing).toBe(true);
+
+      useRemoteControlStore.getState().cancelPairing();
+      expect(useRemoteControlStore.getState().pairing).toBe(false);
+      expect(useRemoteControlStore.getState().error).toBeNull();
+
+      resolvePair({
+        address: '192.168.1.5',
+        deviceId: 'dev-1',
+        token: 'secret-tok',
+        serverName: 'PC',
+        protocolVersion: 1,
+      });
+
+      await expect(pendingResolve).resolves.toBe(false);
+      expect(tauri.remoteClientStoreToken).not.toHaveBeenCalled();
+      expect(useRemoteControlStore.getState().hosts).toHaveLength(0);
+      expect(useRemoteControlStore.getState().mode).toBe('phone');
+      expect(useRemoteControlStore.getState().pairing).toBe(false);
+
+      let rejectPair!: (reason?: unknown) => void;
+      vi.mocked(pairWithHost).mockImplementationOnce(
+        () =>
+          new Promise<PairResult>((_resolve, reject) => {
+            rejectPair = reject;
+          }),
+      );
+
+      const pendingReject = useRemoteControlStore.getState().pair(target);
+      expect(useRemoteControlStore.getState().pairing).toBe(true);
+
+      useRemoteControlStore.getState().cancelPairing();
+      expect(useRemoteControlStore.getState().pairing).toBe(false);
+
+      rejectPair(new RemoteError('timeout', 'Timed out'));
+
+      await expect(pendingReject).resolves.toBe(false);
+      expect(useRemoteControlStore.getState().error).toBeNull();
+      expect(useRemoteControlStore.getState().hosts).toHaveLength(0);
+      expect(useRemoteControlStore.getState().mode).toBe('phone');
     });
   });
 });
