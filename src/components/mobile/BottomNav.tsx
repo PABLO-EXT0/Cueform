@@ -7,10 +7,17 @@ interface BottomNavProps {
   onSelectTab: (tab: AppTab) => void;
   queueCount?: number;
   downloadCount?: number;
+  className?: string;
 }
 
 /** Phone bottom navigation (same TabBar as the remote): Home, Search, Library, Queue, Settings. */
-export function BottomNav({ activeTab, onSelectTab, queueCount = 0, downloadCount = 0 }: BottomNavProps) {
+export function BottomNav({
+  activeTab,
+  onSelectTab,
+  queueCount = 0,
+  downloadCount = 0,
+  className,
+}: BottomNavProps) {
   const items = [
     { id: 'home' as const, label: 'Home', Icon: Home },
     { id: 'search' as const, label: 'Search', Icon: Search },
@@ -18,5 +25,13 @@ export function BottomNav({ activeTab, onSelectTab, queueCount = 0, downloadCoun
     { id: 'queue' as const, label: 'Queue', Icon: ListMusic, badge: queueCount },
     { id: 'settings' as const, label: 'Settings', Icon: Settings },
   ];
-  return <TabBar label="Mobile navigation" items={items} active={activeTab} onSelect={onSelectTab} />;
+  return (
+    <TabBar
+      label="Mobile navigation"
+      items={items}
+      active={activeTab}
+      onSelect={onSelectTab}
+      className={className}
+    />
+  );
 }

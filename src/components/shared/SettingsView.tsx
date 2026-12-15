@@ -3,6 +3,7 @@ import {
   ArrowUpCircle,
   BatteryCharging,
   CheckCircle2,
+  ChevronDown,
   Cloud,
   Copy,
   Download,
@@ -31,12 +32,13 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { usePlatform } from '../../hooks/usePlatform';
 import { isTauriRuntime, openExternalUrl } from '../../services/tauri';
 import { useDownloadStore } from '../../stores/useDownloadStore';
 import { useLibraryStore } from '../../stores/useLibraryStore';
 import { useNavigationStore } from '../../stores/useNavigationStore';
+import { usePluginStore } from '../../stores/usePluginStore';
 import { useSettingsStore } from '../../stores/useSettingsStore';
 import { useSyncStore } from '../../stores/useSyncStore';
 import { useToastStore } from '../../stores/useToastStore';
@@ -52,32 +54,22 @@ import { PluginsView } from './PluginsView';
 import { RemoteControlSection } from './RemoteControlSection';
 import { SelectMenu } from './SelectMenu';
 
-type SettingsTab =
+type SettingsSection =
   | 'playback'
   | 'appearance'
-  | 'accounts'
+  | 'sync'
   | 'plugins'
   | 'storage'
   | 'system';
 
-const SETTINGS_TABS: {
-  id: SettingsTab;
-  label: string;
-  icon: typeof Volume2;
-}[] = [
-  { id: 'playback', label: 'Audio & Playback', icon: Volume2 },
-  { id: 'appearance', label: 'Appearance', icon: Palette },
-  { id: 'accounts', label: 'Accounts & Sync', icon: Cloud },
-  { id: 'plugins', label: 'Plugins', icon: Puzzle },
-  { id: 'storage', label: 'Storage & Backup', icon: HardDrive },
-  { id: 'system', label: 'System', icon: Sliders },
-];
-
-const GLASS_SECTION_CLASS =
+const GLASS_ACCORDION_CLASS =
   'v-glass-tile rounded-[20px] border border-white/[0.10] bg-white/[0.045]';
 
+const FLAT_SECTION_CLASS =
+  'rounded-[14px] border border-white/[0.06] bg-white/[0.03]';
+
 const GLASS_SUBCARD_CLASS =
-  'rounded-[var(--r-row)] border border-white/[0.10] bg-white/[0.04]';
+  'rounded-[var(--r-row)] border border-white/[0.06] bg-white/[0.03]';
 
 const GLASS_INPUT_CLASS =
   'border border-white/[0.12] bg-white/[0.05] text-[#F4F1EA] placeholder:text-[#6D685E] outline-none transition-colors focus:border-[var(--accent-gold-border)] focus:bg-white/[0.08]';
@@ -265,12 +257,117 @@ function AppearanceControl<T extends string>({
   );
 }
 
-/** Application settings view organized into 6 frosted-glass category tabs. */
+function formatQualityLabel(quality: StreamQuality): string {
+  switch (quality) {
+    case 'low':
+      return 'Low';
+    case 'medium':
+      return 'Medium';
+    case 'high':
+      return 'High';
+  }
+}
+
+function capitalizeWord(value: string): string {
+  return value.length > 0 ? value[0].toUpperCase() + value.slice(1) : value;
+}
+
+/** Collapsible frosted-glass settings accordion card (zero backdrop-filter). */
+function AccordionCard({
+  id,
+  title,
+  subtitle,
+  statusPill,
+  statusTone = 'neutral',
+  icon: Icon,
+  isOpen,
+  onToggle,
+  children,
+}: {
+  id: SettingsSection;
+  title: string;
+  subtitle: string;
+  statusPill?: string;
+  statusTone?: 'neutral' | 'accent' | 'success';
+  icon: typeof Volume2;
+  isOpen: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <section className={GLASS_ACCORDION_CLASS}>
+      <button
+        id={`settings-accordion-header-${id}`}
+        type="button"
+        aria-expanded={isOpen}
+        aria-controls={`settings-accordion-panel-${id}`}
+        onClick={onToggle}
+        className={`flex w-full items-center gap-3.5 px-4 py-3.5 text-left transition-colors hover:bg-white/[0.03] focus-visible:outline-2 focus-visible:outline-[var(--accent-gold)] md:px-5 ${
+          isOpen ? 'rounded-t-[20px]' : 'rounded-[20px]'
+        }`}
+      >
+        <div
+          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border transition-colors ${
+            isOpen
+              ? 'border-[var(--accent-gold-border)] bg-[var(--accent-gold-soft)] text-[var(--accent-gold)] shadow-[0_4px_16px_-6px_rgba(var(--accent-rgb,212,175,106),0.45)]'
+              : 'border-white/[0.10] bg-white/[0.05] text-[#A09A8E]'
+          }`}
+        >
+          <Icon className="h-5 w-5" strokeWidth={1.6} />
+        </div>
+
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-semibold tracking-tight text-[#F4F1EA] sm:text-base">
+              {title}
+            </span>
+            {statusPill && (
+              <span
+                className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-medium ${
+                  statusTone === 'success'
+                    ? 'border-[rgba(127,182,133,0.35)] bg-[rgba(127,182,133,0.12)] text-[#7FB685]'
+                    : statusTone === 'accent'
+                      ? 'border-[var(--accent-gold-border)] bg-[var(--accent-gold-soft)] text-[var(--accent-gold)]'
+                      : 'border-white/[0.10] bg-white/[0.05] text-[#A09A8E]'
+                }`}
+              >
+                {statusPill}
+              </span>
+            )}
+          </div>
+          <p className="mt-0.5 truncate text-xs text-[#A09A8E]">{subtitle}</p>
+        </div>
+
+        <ChevronDown
+          className={`h-4 w-4 shrink-0 transition-transform duration-200 ${
+            isOpen ? 'rotate-180 text-[var(--accent-gold)]' : 'text-[#A09A8E]'
+          }`}
+          strokeWidth={1.75}
+        />
+      </button>
+
+      {isOpen && (
+        <div
+          id={`settings-accordion-panel-${id}`}
+          role="region"
+          aria-labelledby={`settings-accordion-header-${id}`}
+          className="screen-in border-t border-white/[0.07] px-4 pb-4 pt-3 md:px-5 md:pb-5"
+        >
+          {children}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** Application settings view organized into 6 frosted-glass collapsible accordions. */
 export function SettingsView() {
   const queryClient = useQueryClient();
   const { isAndroid } = usePlatform();
   const inTauri = isTauriRuntime();
   const setActiveTab = useNavigationStore((s) => s.setActiveTab);
+  const plugins = usePluginStore((s) => s.plugins);
+  const activeCatalogPluginId = usePluginStore((s) => s.activeCatalogPluginId);
 
   const density = useSettingsStore((s) => s.density);
   const artCrop = useSettingsStore((s) => s.artCrop);
@@ -375,7 +472,23 @@ export function SettingsView() {
   const setSyncOptions = useSyncStore((s) => s.setOptions);
   const syncNow = useSyncStore((s) => s.syncNow);
 
-  const [settingsTab, setSettingsTab] = useState<SettingsTab>('playback');
+  const [expandedSections, setExpandedSections] = useState<
+    Record<SettingsSection, boolean>
+  >({
+    playback: true,
+    appearance: false,
+    sync: false,
+    plugins: false,
+    storage: false,
+    system: false,
+  });
+
+  const toggleSection = (section: SettingsSection) => {
+    setExpandedSections((prev) => ({
+      ...prev,
+      [section]: !prev[section],
+    }));
+  };
   const [cookieInput, setCookieInput] = useState('');
   const [showCookie, setShowCookie] = useState(false);
   const [syncTokenInput, setSyncTokenInput] = useState('');
@@ -535,6 +648,22 @@ export function SettingsView() {
     }
   };
 
+  const enabledPluginsCount = plugins.filter((p) => p.enabled).length;
+  const activeCatalogName = plugins.find(
+    (p) => p.manifest.id === activeCatalogPluginId,
+  )?.manifest.name;
+  const currentVersion = updateInfo?.currentVersion ?? '0.1.0';
+
+  const playbackSubtitle = `Wi-Fi: ${formatQualityLabel(wifiQuality)} · Crossfade ${crossfadeSecs === 0 ? 'off' : `${crossfadeSecs}s`} · ${playbackSpeed}x${normalization ? ' · Normalized' : ''}`;
+  const appearanceSubtitle = `Density: ${capitalizeWord(density)} · Art crop: ${artCrop === 'fill' ? 'Fill' : 'Off'} · Motion: ${capitalizeWord(reduceMotion)}`;
+  const syncSubtitle = `${hasYtmusicCookie ? 'YT Music signed in' : 'YT Music anonymous'} · ${syncStatus.configured ? `Sync: @${syncStatus.githubUser ?? 'github'}` : 'Cloud sync off'}`;
+  const pluginsSubtitle =
+    plugins.length > 0
+      ? `${enabledPluginsCount} of ${plugins.length} enabled${activeCatalogName ? ` · Catalog: ${activeCatalogName}` : ''}`
+      : 'Installed plugins, resolvers & catalog store';
+  const storageSubtitle = `${storageStats.downloadedTracks} downloaded (${formatBytes(storageStats.totalBytes)}) · Download: ${formatQualityLabel(downloadQuality)}${offlineMode ? ' · Offline' : ''}`;
+  const systemSubtitle = `v${currentVersion} · ${isAndroid ? 'Android' : 'Desktop'} · Equalizer, yt-dlp & updates`;
+
   return (
     <div className="mx-auto max-w-4xl space-y-5 p-4 md:p-6">
       <div className="border-b border-white/[0.08] pb-4">
@@ -546,78 +675,26 @@ export function SettingsView() {
         </p>
       </div>
 
-      {/* Sticky frosted-glass category tab bar */}
-      <div className="sticky top-2 z-20">
-        <div
-          role="tablist"
-          aria-label="Settings categories"
-          className="no-scrollbar flex items-center gap-1 overflow-x-auto rounded-2xl border border-white/[0.12] bg-[#0E1018]/80 p-1.5 backdrop-blur-xl shadow-[0_10px_30px_-14px_rgba(0,0,0,0.75)]"
+      <div className="space-y-3">
+        <AccordionCard
+          id="playback"
+          title="Audio & Playback"
+          subtitle={playbackSubtitle}
+          statusPill={
+            offlineMode
+              ? 'Offline only'
+              : dataSaver
+                ? 'Data Saver'
+                : `${formatQualityLabel(wifiQuality)} audio`
+          }
+          statusTone={offlineMode || dataSaver ? 'accent' : 'neutral'}
+          icon={Volume2}
+          isOpen={expandedSections.playback}
+          onToggle={() => toggleSection('playback')}
         >
-          {SETTINGS_TABS.map((tab, index) => {
-            const Icon = tab.icon;
-            const active = settingsTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                id={`settings-tab-${tab.id}`}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                aria-controls={`settings-panel-${tab.id}`}
-                tabIndex={active ? 0 : -1}
-                onClick={() => setSettingsTab(tab.id)}
-                onKeyDown={(e) => {
-                  const delta =
-                    e.key === 'ArrowRight' || e.key === 'ArrowDown'
-                      ? 1
-                      : e.key === 'ArrowLeft' || e.key === 'ArrowUp'
-                        ? -1
-                        : null;
-                  let nextIndex = -1;
-                  if (delta !== null) {
-                    nextIndex =
-                      (index + delta + SETTINGS_TABS.length) %
-                      SETTINGS_TABS.length;
-                  } else if (e.key === 'Home') {
-                    nextIndex = 0;
-                  } else if (e.key === 'End') {
-                    nextIndex = SETTINGS_TABS.length - 1;
-                  }
-                  if (nextIndex < 0) return;
-                  e.preventDefault();
-                  setSettingsTab(SETTINGS_TABS[nextIndex].id);
-                  const tabs =
-                    e.currentTarget.parentElement?.querySelectorAll<HTMLElement>(
-                      '[role="tab"]',
-                    );
-                  tabs?.[nextIndex]?.focus();
-                }}
-                className={`press inline-flex min-h-[38px] shrink-0 items-center gap-2 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs transition-all ${
-                  active
-                    ? 'bg-[var(--accent-gold)] font-semibold text-[#0B0D12] shadow-[0_4px_18px_-4px_rgba(var(--accent-rgb,212,175,106),0.55)]'
-                    : 'font-medium text-[#A09A8E] hover:bg-white/[0.06] hover:text-[#F4F1EA]'
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Active tab panel */}
-      <div
-        key={settingsTab}
-        id={`settings-panel-${settingsTab}`}
-        role="tabpanel"
-        aria-labelledby={`settings-tab-${settingsTab}`}
-        className="screen-in space-y-5"
-      >
-        {settingsTab === 'playback' && (
-          <>
+          <div className="space-y-4">
             {/* Audio Quality & Playback */}
-            <section className={`${GLASS_SECTION_CLASS} p-4 md:p-5`}>
+            <div className={`${FLAT_SECTION_CLASS} p-3.5 md:p-4`}>
               <div className="mb-2 flex items-center gap-2">
                 <Volume2
                   className="h-4 w-4 text-[var(--accent-gold)]"
@@ -794,7 +871,7 @@ export function SettingsView() {
                       Route audio to a specific speaker, DAC, or Bluetooth output
                     </p>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
                     <SelectMenu
                       ariaLabel="Audio output device"
                       disabled={!inTauri}
@@ -813,7 +890,7 @@ export function SettingsView() {
                         void selectAudioOutputDevice(val || null)
                       }
                       align="right"
-                      className="w-[220px]"
+                      className="min-w-0 flex-1 sm:w-[220px] sm:flex-initial"
                     />
                     <button
                       type="button"
@@ -881,10 +958,10 @@ export function SettingsView() {
                   </button>
                 </div>
               </div>
-            </section>
+            </div>
 
             {/* Content & Discovery Filters */}
-            <section className={`${GLASS_SECTION_CLASS} space-y-4 p-4 md:p-5`}>
+            <div className={`${FLAT_SECTION_CLASS} space-y-4 p-3.5 md:p-4`}>
               <div className="flex items-center gap-2">
                 <Filter
                   className="h-4 w-4 text-[var(--accent-gold)]"
@@ -998,61 +1075,82 @@ export function SettingsView() {
                   )}
                 </div>
               </div>
-            </section>
-          </>
-        )}
-
-        {settingsTab === 'appearance' && (
-          <section className={`${GLASS_SECTION_CLASS} space-y-4 p-4 md:p-5`}>
-            <div className="flex items-center gap-2">
-              <Palette
-                className="h-4 w-4 text-[var(--accent-gold)]"
-                strokeWidth={1.5}
-              />
-              <h2 className="text-base font-semibold text-[#F4F1EA]">
-                Appearance
-              </h2>
             </div>
+          </div>
+        </AccordionCard>
 
-            <AppearanceControl
-              label="List density"
-              hint="Row height and spacing. Text size and touch targets stay the same."
-              value={density}
-              onChange={(v) => void setDensity(v)}
-              options={[
-                { value: 'compact', label: 'Compact' },
-                { value: 'comfortable', label: 'Comfortable' },
-                { value: 'spacious', label: 'Spacious' },
-              ]}
-            />
-            <AppearanceControl
-              label="Artwork crop"
-              hint="Fill trims the black bars from YouTube thumbnails. Square album art is never cropped."
-              value={artCrop}
-              onChange={(v) => void setArtCrop(v)}
-              options={[
-                { value: 'fill', label: 'Fill' },
-                { value: 'off', label: 'Off' },
-              ]}
-            />
-            <AppearanceControl
-              label="Reduce motion"
-              hint="System follows your device setting. On removes slides, staggers and scaling."
-              value={reduceMotion}
-              onChange={(v) => void setReduceMotion(v)}
-              options={[
-                { value: 'system', label: 'System' },
-                { value: 'on', label: 'On' },
-                { value: 'off', label: 'Off' },
-              ]}
-            />
-          </section>
-        )}
+        <AccordionCard
+          id="appearance"
+          title="Appearance"
+          subtitle={appearanceSubtitle}
+          statusPill={capitalizeWord(density)}
+          icon={Palette}
+          isOpen={expandedSections.appearance}
+          onToggle={() => toggleSection('appearance')}
+        >
+          <div className="space-y-3">
+            <div className={`${FLAT_SECTION_CLASS} p-3.5`}>
+              <AppearanceControl
+                label="List density"
+                hint="Row height and spacing. Text size and touch targets stay the same."
+                value={density}
+                onChange={(v) => void setDensity(v)}
+                options={[
+                  { value: 'compact', label: 'Compact' },
+                  { value: 'comfortable', label: 'Comfortable' },
+                  { value: 'spacious', label: 'Spacious' },
+                ]}
+              />
+            </div>
+            <div className={`${FLAT_SECTION_CLASS} p-3.5`}>
+              <AppearanceControl
+                label="Artwork crop"
+                hint="Fill trims the black bars from YouTube thumbnails. Square album art is never cropped."
+                value={artCrop}
+                onChange={(v) => void setArtCrop(v)}
+                options={[
+                  { value: 'fill', label: 'Fill' },
+                  { value: 'off', label: 'Off' },
+                ]}
+              />
+            </div>
+            <div className={`${FLAT_SECTION_CLASS} p-3.5`}>
+              <AppearanceControl
+                label="Reduce motion"
+                hint="System follows your device setting. On removes slides, staggers and scaling."
+                value={reduceMotion}
+                onChange={(v) => void setReduceMotion(v)}
+                options={[
+                  { value: 'system', label: 'System' },
+                  { value: 'on', label: 'On' },
+                  { value: 'off', label: 'Off' },
+                ]}
+              />
+            </div>
+          </div>
+        </AccordionCard>
 
-        {settingsTab === 'accounts' && (
-          <>
+        <AccordionCard
+          id="sync"
+          title="Accounts & Sync"
+          subtitle={syncSubtitle}
+          statusPill={
+            syncStatus.configured
+              ? 'Synced'
+              : hasYtmusicCookie
+                ? 'Signed in'
+                : 'Local only'
+          }
+          statusTone={
+            syncStatus.configured || hasYtmusicCookie ? 'success' : 'neutral'
+          }
+          icon={Cloud}
+          isOpen={expandedSections.sync}
+          onToggle={() => toggleSection('sync')}
+        >
+          <div className="space-y-4">
             {/* YouTube Music Account */}
-            <section className={`${GLASS_SECTION_CLASS} space-y-4 p-4 md:p-5`}>
+            <div className={`${FLAT_SECTION_CLASS} space-y-4 p-3.5 md:p-4`}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <KeyRound
@@ -1167,10 +1265,10 @@ export function SettingsView() {
                   )}
                 </div>
               </form>
-            </section>
+            </div>
 
             {/* Cloud Sync (Private GitHub Gist) */}
-            <section className={`${GLASS_SECTION_CLASS} space-y-4 p-4 md:p-5`}>
+            <div className={`${FLAT_SECTION_CLASS} space-y-4 p-3.5 md:p-4`}>
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--accent-gold-border)] bg-[var(--accent-gold-soft)] text-[var(--accent-gold)]">
@@ -1385,7 +1483,7 @@ export function SettingsView() {
                   </div>
                 </form>
               )}
-            </section>
+            </div>
 
             {/* Remote Control (Desktop / Android, device-local) */}
             {!isAndroid && <RemoteControlSection />}
@@ -1393,9 +1491,7 @@ export function SettingsView() {
 
             {/* Discord Rich Presence (Desktop) */}
             {!isAndroid && (
-              <section
-                className={`${GLASS_SECTION_CLASS} space-y-4 p-4 md:p-5`}
-              >
+              <div className={`${FLAT_SECTION_CLASS} space-y-4 p-3.5 md:p-4`}>
                 <div className="flex items-center gap-2">
                   <MessageSquare
                     className="h-4 w-4 text-[var(--accent-gold)]"
@@ -1452,21 +1548,43 @@ export function SettingsView() {
                     </div>
                   </form>
                 </div>
-              </section>
+              </div>
             )}
-          </>
-        )}
+          </div>
+        </AccordionCard>
 
-        {settingsTab === 'plugins' && (
-          <section className={`${GLASS_SECTION_CLASS} overflow-hidden`}>
+        <AccordionCard
+          id="plugins"
+          title="Plugins"
+          subtitle={pluginsSubtitle}
+          statusPill={
+            plugins.length > 0 ? `${enabledPluginsCount} active` : undefined
+          }
+          statusTone={enabledPluginsCount > 0 ? 'accent' : 'neutral'}
+          icon={Puzzle}
+          isOpen={expandedSections.plugins}
+          onToggle={() => toggleSection('plugins')}
+        >
+          <div className={`${FLAT_SECTION_CLASS} overflow-hidden`}>
             <PluginsView />
-          </section>
-        )}
+          </div>
+        </AccordionCard>
 
-        {settingsTab === 'storage' && (
-          <>
+        <AccordionCard
+          id="storage"
+          title="Storage & Backup"
+          subtitle={storageSubtitle}
+          statusPill={
+            offlineMode ? 'Offline mode' : formatBytes(storageStats.totalBytes)
+          }
+          statusTone={offlineMode ? 'accent' : 'neutral'}
+          icon={HardDrive}
+          isOpen={expandedSections.storage}
+          onToggle={() => toggleSection('storage')}
+        >
+          <div className="space-y-4">
             {/* Storage & Cache */}
-            <section className={`${GLASS_SECTION_CLASS} space-y-4 p-4 md:p-5`}>
+            <div className={`${FLAT_SECTION_CLASS} space-y-4 p-3.5 md:p-4`}>
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--accent-gold-border)] bg-[var(--accent-gold-soft)] text-[var(--accent-gold)]">
@@ -1624,10 +1742,10 @@ export function SettingsView() {
                   </button>
                 </div>
               </form>
-            </section>
+            </div>
 
             {/* Library Backup & Restore (JSON) */}
-            <section className={`${GLASS_SECTION_CLASS} space-y-4 p-4 md:p-5`}>
+            <div className={`${FLAT_SECTION_CLASS} space-y-4 p-3.5 md:p-4`}>
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--accent-gold-border)] bg-[var(--accent-gold-soft)] text-[var(--accent-gold)]">
@@ -1745,14 +1863,27 @@ export function SettingsView() {
                   />
                 </div>
               )}
-            </section>
-          </>
-        )}
+            </div>
+          </div>
+        </AccordionCard>
 
-        {settingsTab === 'system' && (
-          <>
+        <AccordionCard
+          id="system"
+          title="System"
+          subtitle={systemSubtitle}
+          statusPill={
+            updateInfo?.available
+              ? `Update v${updateInfo.latestVersion ?? 'new'}`
+              : `v${currentVersion}`
+          }
+          statusTone={updateInfo?.available ? 'accent' : 'neutral'}
+          icon={Sliders}
+          isOpen={expandedSections.system}
+          onToggle={() => toggleSection('system')}
+        >
+          <div className="space-y-4">
             {/* Android & System Tools */}
-            <section className={`${GLASS_SECTION_CLASS} space-y-4 p-4 md:p-5`}>
+            <div className={`${FLAT_SECTION_CLASS} space-y-4 p-3.5 md:p-4`}>
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Sliders
@@ -1876,10 +2007,10 @@ export function SettingsView() {
                   <span>Update yt-dlp</span>
                 </button>
               </div>
-            </section>
+            </div>
 
             {/* App Updates */}
-            <section className={`${GLASS_SECTION_CLASS} space-y-3 p-4 md:p-5`}>
+            <div className={`${FLAT_SECTION_CLASS} space-y-3 p-3.5 md:p-4`}>
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--accent-gold-border)] bg-[var(--accent-gold-soft)] text-[var(--accent-gold)]">
@@ -1947,9 +2078,9 @@ export function SettingsView() {
                   {updateInfo.notes}
                 </div>
               )}
-            </section>
-          </>
-        )}
+            </div>
+          </div>
+        </AccordionCard>
       </div>
 
       <EqualizerModal open={eqOpen} onClose={() => setEqOpen(false)} />
