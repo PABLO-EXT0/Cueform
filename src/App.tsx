@@ -60,7 +60,7 @@ declare global {
 
 /** Root adaptive application shell in Layout B (64px Rail + Transparent Canvas + Stage Dock + Floating Capsule). */
 export function App() {
-  const { isMobileLayout, isAndroid, isLinuxDesktop } = usePlatform();
+  const { isMobileLayout, isAndroid } = usePlatform();
 
   const activeTab = useNavigationStore((s) => s.activeTab);
   const detailRoute = useNavigationStore((s) => s.detailRoute);
@@ -424,7 +424,11 @@ export function App() {
           />
         )}
 
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
+        <div
+          className={`flex min-h-0 min-w-0 flex-1 flex-col ${
+            isMobileLayout ? '' : 'gap-3'
+          }`}
+        >
           {!isMobileLayout && !showRemotePanel && (
             <header className="flex shrink-0 items-center justify-between gap-3">
               <button
@@ -467,29 +471,40 @@ export function App() {
             </header>
           )}
 
-          <main
-            className={`min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain ${
-              isMobileLayout ? 'bg-transparent' : 'pb-24 pr-1'
-            } ${showRemotePanel ? 'flex flex-col' : ''}`}
-          >
-            {isMobileLayout && !showRemotePanel && (
-              <header className="v-glass-shell sticky top-0 z-20 flex shrink-0 items-center justify-between rounded-none border-x-0 border-t-0 px-4 py-1.5">
+          {isMobileLayout && !showRemotePanel && (
+            <header className="shrink-0 px-3 pt-2 pb-1">
+              <div className="v-glass-shell flex items-center justify-between gap-2 rounded-[18px] px-3.5 py-2">
                 <VesperMark size={20} />
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    aria-label="Search"
+                    onClick={() => {
+                      closeDetail();
+                      setActiveTab('search');
+                    }}
+                    className={`v-glass-tile flex h-8 w-8 items-center justify-center rounded-full transition-colors ${
+                      activeTab === 'search' && !detailRoute
+                        ? 'border-[rgba(var(--accent-rgb,228,190,120),0.38)] bg-[rgba(var(--accent-rgb,228,190,120),0.16)] text-[var(--accent-gold,#E4BE78)]'
+                        : 'text-[#A5A29B] hover:text-[#F4F1EA]'
+                    }`}
+                  >
+                    <Search className="h-3.5 w-3.5" strokeWidth={1.7} />
+                  </button>
                   <button
                     type="button"
                     onClick={() => setRemoteModalOpen(true)}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.12] bg-white/[0.06] px-2.5 py-0.5 text-[11px] font-medium text-[#F4F1EA] transition-colors hover:border-[rgba(var(--accent-rgb,228,190,120),0.45)] hover:bg-white/[0.1]"
+                    className="v-glass-tile inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[11px] font-medium text-[#F4F1EA] transition-colors hover:border-[rgba(var(--accent-rgb,228,190,120),0.45)]"
                   >
                     {isAndroid ? (
                       <Monitor
-                        className="h-3 w-3 text-[var(--accent-gold,#E4BE78)]"
-                        strokeWidth={1.5}
+                        className="h-3.5 w-3.5 text-[var(--accent-gold,#E4BE78)]"
+                        strokeWidth={1.6}
                       />
                     ) : (
                       <Smartphone
-                        className="h-3 w-3 text-[var(--accent-gold,#E4BE78)]"
-                        strokeWidth={1.5}
+                        className="h-3.5 w-3.5 text-[var(--accent-gold,#E4BE78)]"
+                        strokeWidth={1.6}
                       />
                     )}
                     <span>Remote</span>
@@ -497,15 +512,26 @@ export function App() {
                       <span className="h-1.5 w-1.5 rounded-full bg-[#6FBF8B]" />
                     )}
                   </button>
-                  <span className="rounded-full border border-white/[0.1] bg-white/[0.05] px-2.5 py-0.5 text-[11px] text-[#A09A8E]">
-                    {isAndroid ? 'Android' : isLinuxDesktop ? 'Linux' : 'Desktop'}
-                  </span>
                 </div>
-              </header>
-            )}
+              </div>
+            </header>
+          )}
 
+          <main
+            className={`min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain ${
+              isMobileLayout
+                ? showRemotePanel
+                  ? 'bg-transparent'
+                  : 'bg-transparent pb-40'
+                : 'pb-24 pr-1'
+            } ${showRemotePanel ? 'flex flex-col' : ''}`}
+          >
             {offlineMode && (
-              <div className="mb-3 flex items-center justify-between gap-2 rounded-2xl border border-[rgba(212,163,89,0.28)] bg-white/[0.05] px-4 py-2 text-xs text-[#F4F1EA]">
+              <div
+                className={`mb-3 flex items-center justify-between gap-2 rounded-2xl border border-[rgba(212,163,89,0.28)] bg-white/[0.05] px-4 py-2 text-xs text-[#F4F1EA] ${
+                  isMobileLayout ? 'mx-3 mt-2' : ''
+                }`}
+              >
                 <span className="flex min-w-0 items-center gap-2 truncate">
                   <WifiOff className="h-3.5 w-3.5 shrink-0 text-[#D4A359]" strokeWidth={1.5} />
                   <span className="truncate">
@@ -523,7 +549,11 @@ export function App() {
             )}
 
             {updateInfo?.available && !updateDismissed && (
-              <div className="mb-3 flex items-center justify-between gap-3 rounded-2xl border border-[rgba(var(--accent-rgb,228,190,120),0.3)] bg-white/[0.05] px-4 py-2 text-xs text-[#F4F1EA]">
+              <div
+                className={`mb-3 flex items-center justify-between gap-3 rounded-2xl border border-[rgba(var(--accent-rgb,228,190,120),0.3)] bg-white/[0.05] px-4 py-2 text-xs text-[#F4F1EA] ${
+                  isMobileLayout ? 'mx-3 mt-2' : ''
+                }`}
+              >
                 <span className="flex min-w-0 items-center gap-2">
                   <ArrowUpCircle
                     className="h-4 w-4 shrink-0 text-[var(--accent-gold,#E4BE78)]"
@@ -577,7 +607,7 @@ export function App() {
         )}
       </div>
 
-      {!showRemotePanel && (
+      {!isMobileLayout && !showRemotePanel && (
         <PlayerBar
           stageOpen={stageOpen}
           onToggleStage={() => setStageOpen((v) => !v)}
@@ -585,13 +615,19 @@ export function App() {
       )}
 
       {isMobileLayout && !showRemotePanel && (
-        <div className="relative z-10">
-          <BottomNav
-            activeTab={activeTab}
-            onSelectTab={setActiveTab}
-            queueCount={queueCount}
-            downloadCount={completedDownloadCount}
-          />
+        <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex flex-col gap-2 bg-gradient-to-t from-[#07080D] via-[#07080D]/70 to-transparent px-3 pt-5 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          <div className="pointer-events-auto">
+            <PlayerBar />
+          </div>
+          <div className="pointer-events-auto">
+            <BottomNav
+              activeTab={activeTab}
+              onSelectTab={setActiveTab}
+              queueCount={queueCount}
+              downloadCount={completedDownloadCount}
+              className="w-full"
+            />
+          </div>
         </div>
       )}
 

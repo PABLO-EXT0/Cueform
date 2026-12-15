@@ -32,9 +32,9 @@ export function MiniPlayer({
   const pct = Math.max(0, Math.min(100, progressPct));
   return (
     <div
-      className={`v-glass-capsule relative shrink-0 overflow-hidden rounded-[var(--r-card)] ${className}`}
+      className={`v-glass-capsule relative shrink-0 overflow-hidden rounded-[20px] shadow-[0_12px_32px_rgba(0,0,0,0.52)] ${className}`}
     >
-      <div className="flex items-center gap-3 p-2">
+      <div className="flex items-center gap-2.5 px-2.5 py-2">
         <button
           type="button"
           aria-label="Open Now Playing"
@@ -43,10 +43,10 @@ export function MiniPlayer({
         >
           {art}
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm font-semibold text-[#F4F1EA]">
+            <span className="block truncate text-[13px] font-semibold leading-tight text-[#F4F1EA]">
               {title}
             </span>
-            <span className="block truncate text-xs text-[#A09A8E]">
+            <span className="mt-0.5 block truncate text-[11px] leading-tight text-[#A5A29B]">
               {subtitle}
             </span>
           </span>
@@ -55,31 +55,31 @@ export function MiniPlayer({
           type="button"
           aria-label="Next"
           onClick={onNext}
-          className="press flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[#A09A8E] transition-colors hover:bg-white/[0.08] hover:text-[#F4F1EA]"
+          className="press flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[#A5A29B] transition-colors hover:bg-white/[0.08] hover:text-[#F4F1EA]"
         >
-          <SkipForward className="h-5 w-5" strokeWidth={1.6} />
+          <SkipForward className="h-[18px] w-[18px]" strokeWidth={1.65} />
         </button>
         <button
           type="button"
           aria-label={playing ? 'Pause' : 'Play'}
           onClick={onToggle}
-          className="v-accent-btn press flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--accent-gold,#E4BE78)] text-[#0B0D12]"
+          className="v-accent-btn press flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--accent-gold,#E4BE78)] text-[#0B0D12]"
         >
           {loading ? (
-            <Loader2 className="h-5 w-5 animate-spin" strokeWidth={1.8} />
+            <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.8} />
           ) : playing ? (
-            <Pause className="h-5 w-5" strokeWidth={1.8} fill="currentColor" />
+            <Pause className="h-4 w-4" strokeWidth={1.8} fill="currentColor" />
           ) : (
-            <Play className="h-5 w-5" strokeWidth={1.8} fill="currentColor" />
+            <Play className="h-4 w-4 translate-x-[0.5px]" strokeWidth={1.8} fill="currentColor" />
           )}
         </button>
       </div>
       <div
-        className="absolute inset-x-3 bottom-0 h-[2px] rounded-full bg-white/[0.12]"
+        className="pointer-events-none absolute inset-x-4 bottom-0 h-[2px] rounded-full bg-white/[0.10]"
         aria-hidden="true"
       >
         <div
-          className="h-full rounded-full bg-[var(--accent-gold,#E4BE78)]"
+          className="h-full rounded-full bg-[var(--accent-gold,#E4BE78)] transition-[width] duration-200"
           style={{ width: `${pct}%` }}
         />
       </div>

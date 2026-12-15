@@ -282,12 +282,13 @@ export function PlayerBar({ stageOpen, onToggleStage }: PlayerBarProps = {}) {
             <TrackArt
               src={track.artworkUrl}
               alt={track.title}
-              className="h-11 w-11 shrink-0 rounded-[var(--r-row)]"
+              className="h-11 w-11 shrink-0 rounded-[12px]"
             />
           }
           playing={isPlaying}
           loading={isLoading}
           progressPct={progressPct}
+          className="w-full"
           onOpen={() => {
             if (suppressOpenClickRef.current) {
               suppressOpenClickRef.current = false;
