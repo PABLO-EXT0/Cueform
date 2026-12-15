@@ -60,7 +60,7 @@ declare global {
 
 /** Root adaptive application shell in Layout B (64px Rail + Transparent Canvas + Stage Dock + Floating Capsule). */
 export function App() {
-  const { isMobileLayout, isAndroid } = usePlatform();
+  const { isMobileLayout, isAndroid, isLinuxDesktop } = usePlatform();
 
   const activeTab = useNavigationStore((s) => s.activeTab);
   const detailRoute = useNavigationStore((s) => s.detailRoute);
@@ -103,7 +103,8 @@ export function App() {
     root.dataset.density = density;
     root.dataset.artCrop = artCrop;
     root.dataset.reduceMotion = reduceMotion;
-  }, [density, artCrop, reduceMotion]);
+    root.dataset.platform = isLinuxDesktop ? 'linux' : isAndroid ? 'android' : 'desktop';
+  }, [density, artCrop, reduceMotion, isLinuxDesktop, isAndroid]);
 
   // Single app-level source of the dynamic chameleon artwork palette CSS variables.
   const ambientArtUrl = usePlayerStore((s) => s.playback.currentTrack?.artworkUrl);
@@ -647,7 +648,7 @@ export function App() {
       )}
 
       <LyricsDrawer />
-      {!showRemotePanel && <NowPlayingSheet />}
+      {isMobileLayout && !showRemotePanel && <NowPlayingSheet />}
       <BulkSelectionBar />
       <TrackContextMenu />
       <ToastHost />

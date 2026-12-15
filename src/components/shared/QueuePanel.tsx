@@ -6,24 +6,25 @@ import { TrackArt } from './TrackArt';
 
 /** Local queue: the shared queue list (swipe, drag reorder, Undo, save as playlist) bound to the player store. */
 export function QueuePanel({ compact = false, headerActions }: { compact?: boolean; headerActions?: ReactNode }) {
-  const playback = usePlayerStore((s) => s.playback);
+  const queue = usePlayerStore((s) => s.playback.queue);
+  const queueIndex = usePlayerStore((s) => s.playback.queueIndex);
+  const currentTrack = usePlayerStore((s) => s.playback.currentTrack);
   const play = usePlayerStore((s) => s.play);
   const reorderQueue = usePlayerStore((s) => s.reorderQueue);
   const removeFromQueue = usePlayerStore((s) => s.removeFromQueue);
   const clearQueue = usePlayerStore((s) => s.clearQueue);
 
-  const queue = playback.queue;
   const activeIndex =
-    playback.queueIndex ??
-    (playback.currentTrack
-      ? queue.findIndex((t) => t.id === playback.currentTrack?.id && t.pluginId === playback.currentTrack?.pluginId)
+    queueIndex ??
+    (currentTrack
+      ? queue.findIndex((t) => t.id === currentTrack.id && t.pluginId === currentTrack.pluginId)
       : -1);
 
   return (
     <QueueList
       queue={queue}
       currentIndex={activeIndex >= 0 ? activeIndex : null}
-      positionMs={playback.positionMs}
+      positionMs={0}
       compact={compact}
       headerActions={headerActions}
       emptyText="Queue is empty. Play or add tracks to build your up-next list."

@@ -148,7 +148,10 @@ export function HomeView() {
     [enabledCatalogs, activeCatalogPluginId],
   );
 
-  const playback = usePlayerStore((s) => s.playback);
+  const currentTrack = usePlayerStore((s) => s.playback.currentTrack);
+  const currentStream = usePlayerStore((s) => s.playback.currentStream);
+  const isPlaying = usePlayerStore((s) => s.playback.status === 'playing');
+  const queueLength = usePlayerStore((s) => s.playback.queue.length);
   const play = usePlayerStore((s) => s.play);
   const togglePlayPause = usePlayerStore((s) => s.togglePlayPause);
   const openNowPlaying = usePlayerStore((s) => s.openNowPlaying);
@@ -251,10 +254,7 @@ export function HomeView() {
     return collected;
   }, [savedAlbums, feedQuery.data]);
 
-  const currentTrack = playback.currentTrack;
-  const currentStream = playback.currentStream;
   const currentQualityBadge = formatStreamQualityBadge(currentStream);
-  const isPlaying = playback.status === 'playing';
 
   const spotlightTrack = currentTrack ?? recentTracks[0] ?? null;
   const isSpotlightCurrent = Boolean(
@@ -279,7 +279,7 @@ export function HomeView() {
   const handlePlayAllQuickPicks = () => {
     if (recentTracks.length > 0) {
       void play(recentTracks[0], recentTracks);
-    } else if (playback.queue.length > 0) {
+    } else if (queueLength > 0) {
       void togglePlayPause();
     } else {
       setActiveTab('search');
@@ -567,8 +567,8 @@ export function HomeView() {
                   {activeCatalogPlugin?.manifest.name ?? 'Local Library'}
                 </p>
                 <p className="text-xs tabular-nums text-[#A09A8E]">
-                  {playback.queue.length}{' '}
-                  {playback.queue.length === 1 ? 'track' : 'tracks'} in queue
+                  {queueLength}{' '}
+                  {queueLength === 1 ? 'track' : 'tracks'} in queue
                 </p>
               </div>
 
@@ -600,7 +600,7 @@ export function HomeView() {
               </span>
               <button
                 type="button"
-                disabled={recentTracks.length === 0 && playback.queue.length === 0}
+                disabled={recentTracks.length === 0 && queueLength === 0}
                 onClick={handlePlayAllQuickPicks}
                 className="v-accent-btn min-h-[34px] shrink-0 px-3.5 py-1.5 text-xs"
               >

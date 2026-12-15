@@ -28,7 +28,7 @@ import { useNavigationStore } from '../../stores/useNavigationStore';
 import { usePlayerStore } from '../../stores/usePlayerStore';
 import { usePluginStore } from '../../stores/usePluginStore';
 import { useSettingsStore } from '../../stores/useSettingsStore';
-import type { Album, Artist, Playlist, SearchType, Track } from '../../types';
+import type { Album, Artist, Lyrics, Playlist, SearchType, Track } from '../../types';
 import { formatDurationMs } from './format';
 import { SelectTracksButton } from './BulkSelectionBar';
 import { FilterChips } from './FilterChips';
@@ -246,37 +246,41 @@ function TrackResultSection({
   );
 }
 
+function computeActiveLyricIndex(
+  trackId: string | undefined,
+  lyrics: Lyrics | null,
+  positionMs: number,
+): number {
+  if (!trackId || !lyrics || lyrics.trackId !== trackId || !lyrics.synced || lyrics.lines.length === 0) {
+    return -1;
+  }
+  return lyrics.lines.findIndex((line, idx) => {
+    const nextLine = lyrics.lines[idx + 1];
+    return positionMs >= line.timeMs && (!nextLine || positionMs < nextLine.timeMs);
+  });
+}
+
 /** Slide-over drawer displaying synced or plain-text lyrics for a selected track. */
 export function LyricsDrawer() {
+  const lyricsOpen = usePlayerStore((s) => s.lyricsOpen);
+  if (!lyricsOpen) {
+    return null;
+  }
+  return <LyricsDrawerContent />;
+}
+
+function LyricsDrawerContent() {
   const lyrics = usePlayerStore((s) => s.lyrics);
   const lyricsLoading = usePlayerStore((s) => s.lyricsLoading);
-  const lyricsOpen = usePlayerStore((s) => s.lyricsOpen);
-  const playback = usePlayerStore((s) => s.playback);
   const closeLyrics = usePlayerStore((s) => s.closeLyrics);
   const seek = usePlayerStore((s) => s.seek);
+  const activeLineIndex = usePlayerStore((s) =>
+    computeActiveLyricIndex(s.playback.currentTrack?.id, s.lyrics, s.playback.positionMs),
+  );
 
   const activeLineRef = useRef<HTMLButtonElement | null>(null);
 
-  const activeLineIndex = useMemo(() => {
-    if (!lyrics?.synced || lyrics.lines.length === 0) {
-      return -1;
-    }
-    if (playback.currentTrack?.id !== lyrics.trackId) {
-      return -1;
-    }
-    return lyrics.lines.findIndex((line, idx) => {
-      const nextLine = lyrics.lines[idx + 1];
-      return (
-        playback.positionMs >= line.timeMs &&
-        (!nextLine || playback.positionMs < nextLine.timeMs)
-      );
-    });
-  }, [lyrics, playback.currentTrack?.id, playback.positionMs]);
-
   useEffect(() => {
-    if (!lyricsOpen) {
-      return;
-    }
     const handleBack = (event: Event) => {
       if (event.defaultPrevented) {
         return;
@@ -286,20 +290,16 @@ export function LyricsDrawer() {
     };
     window.addEventListener('agmusic:back', handleBack);
     return () => window.removeEventListener('agmusic:back', handleBack);
-  }, [lyricsOpen, closeLyrics]);
+  }, [closeLyrics]);
 
   useEffect(() => {
-    if (lyricsOpen && activeLineIndex >= 0 && activeLineRef.current) {
+    if (activeLineIndex >= 0 && activeLineRef.current) {
       activeLineRef.current.scrollIntoView({
         behavior: 'smooth',
         block: 'center',
       });
     }
-  }, [lyricsOpen, activeLineIndex]);
-
-  if (!lyricsOpen) {
-    return null;
-  }
+  }, [activeLineIndex]);
 
   return (
     <div

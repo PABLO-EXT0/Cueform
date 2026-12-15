@@ -314,6 +314,7 @@ html[data-art-crop="fill"] [data-art-box="1"][data-square] img[data-yt="1"] {
 @layer components {
   /* Outer shell (64px Icon Rail & Right Stage Dock ONLY) */
   .v-glass-shell {
+    contain: layout style;
     background: linear-gradient(155deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.025) 60%);
     border: 1px solid rgba(255, 255, 255, 0.12);
     backdrop-filter: blur(16px) saturate(135%);
@@ -328,6 +329,7 @@ html[data-art-crop="fill"] [data-art-box="1"][data-square] img[data-yt="1"] {
 
   /* Centered Floating Glass Capsule Player */
   .v-glass-capsule {
+    contain: layout style;
     background: linear-gradient(160deg, rgba(18, 20, 30, 0.84), rgba(10, 11, 17, 0.90));
     border: 1px solid rgba(255, 255, 255, 0.16);
     backdrop-filter: blur(18px) saturate(145%);
@@ -603,6 +605,38 @@ html[data-art-crop="fill"] [data-art-box="1"][data-square] img[data-yt="1"] {
   backdrop-filter: blur(24px) saturate(145%);
   -webkit-backdrop-filter: blur(24px) saturate(145%);
   box-shadow: var(--shadow-pop);
+}
+
+/* Linux WebKitGTK: eliminate backdrop-filter software readback lag while keeping frosted glass crisp. */
+html[data-platform="linux"] .v-glass-shell,
+html[data-platform="linux"] .v-glass-capsule,
+html[data-platform="linux"] .v-menu,
+html[data-platform="linux"] .v-glass-bar,
+html[data-platform="linux"] .sheet-surface,
+html[data-platform="linux"] [class*="backdrop-blur"] {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html[data-platform="linux"] .v-glass-shell {
+  background: linear-gradient(155deg, rgba(22, 25, 36, 0.84), rgba(11, 13, 20, 0.88) 65%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 18px 42px -18px rgba(0, 0, 0, 0.65);
+}
+
+html[data-platform="linux"] .v-glass-capsule {
+  background: linear-gradient(160deg, rgba(20, 23, 34, 0.92), rgba(10, 12, 19, 0.96));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 22px 44px -12px rgba(0, 0, 0, 0.85),
+    0 0 32px -14px rgba(var(--accent-rgb), 0.35);
+}
+
+html[data-platform="linux"] .v-menu,
+html[data-platform="linux"] .v-glass-bar,
+html[data-platform="linux"] .sheet-surface {
+  background-color: rgba(15, 17, 25, 0.96);
 }
 
 /* Keyboard focus: chameleon accent ring everywhere on desktop. */

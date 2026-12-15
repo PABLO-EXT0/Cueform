@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLibraryStore } from '../../stores/useLibraryStore';
 import { usePlayerStore } from '../../stores/usePlayerStore';
 import { mediaKey } from '../../stores/utils';
+import type { Lyrics } from '../../types';
 import { formatDurationMs, formatStreamQualityBadge } from '../shared/format';
 import { QueuePanel } from '../shared/QueuePanel';
 import { TrackArt } from '../shared/TrackArt';
@@ -12,19 +13,39 @@ type StageTab = 'now' | 'lyrics' | 'queue';
 const EQ_BAR_HEIGHTS = ['h-3', 'h-4', 'h-2.5', 'h-3.5'] as const;
 const EQ_BAR_DELAYS = ['0ms', '160ms', '320ms', '90ms'] as const;
 
+function computeActiveLyricIndex(
+  trackId: string | undefined,
+  lyrics: Lyrics | null,
+  positionMs: number,
+): number {
+  if (!trackId || !lyrics || lyrics.trackId !== trackId || !lyrics.synced) {
+    return -1;
+  }
+  for (let idx = 0; idx < lyrics.lines.length; idx += 1) {
+    const line = lyrics.lines[idx];
+    const nextLine = lyrics.lines[idx + 1];
+    if (positionMs >= line.timeMs && (!nextLine || positionMs < nextLine.timeMs)) {
+      return idx;
+    }
+  }
+  return -1;
+}
+
 /** Collapsible desktop right-side glass stage dock with Now Playing, synced Lyrics, and Queue tabs. */
 export function DesktopStage({ onClose }: { onClose?: () => void }) {
   const [tab, setTab] = useState<StageTab>('now');
 
-  const playback = usePlayerStore((s) => s.playback);
+  const track = usePlayerStore((s) => s.playback.currentTrack);
+  const stream = usePlayerStore((s) => s.playback.currentStream);
+  const isPlaying = usePlayerStore((s) => s.playback.status === 'playing');
   const lyrics = usePlayerStore((s) => s.lyrics);
   const lyricsLoading = usePlayerStore((s) => s.lyricsLoading);
   const seek = usePlayerStore((s) => s.seek);
+  const activeLyricIndex = usePlayerStore((s) =>
+    computeActiveLyricIndex(s.playback.currentTrack?.id, s.lyrics, s.playback.positionMs),
+  );
 
-  const track = playback.currentTrack;
-  const stream = playback.currentStream;
   const qualityBadge = formatStreamQualityBadge(stream);
-  const isPlaying = playback.status === 'playing';
 
   const isLiked = useLibraryStore((s) =>
     track ? Boolean(s.likedIds[mediaKey(track.pluginId, track.id)]) : false,
@@ -48,23 +69,6 @@ export function DesktopStage({ onClose }: { onClose?: () => void }) {
     lastRequestedTrackIdRef.current = track.id;
     void usePlayerStore.getState().fetchLyrics(track, false);
   }, [tab, track, lyrics, lyricsLoading]);
-
-  const activeLyricIndex = useMemo(() => {
-    if (!track || !lyrics || lyrics.trackId !== track.id || !lyrics.synced) {
-      return -1;
-    }
-    for (let idx = 0; idx < lyrics.lines.length; idx += 1) {
-      const line = lyrics.lines[idx];
-      const nextLine = lyrics.lines[idx + 1];
-      if (
-        playback.positionMs >= line.timeMs &&
-        (!nextLine || playback.positionMs < nextLine.timeMs)
-      ) {
-        return idx;
-      }
-    }
-    return -1;
-  }, [track, lyrics, playback.positionMs]);
 
   useEffect(() => {
     if (tab !== 'lyrics' || activeLyricIndex < 0) {
