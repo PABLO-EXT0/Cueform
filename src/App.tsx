@@ -640,7 +640,7 @@ export function App() {
             className={
               isCompactDesktop
                 ? 'absolute right-3.5 top-3.5 bottom-[5.5rem] z-30 w-[312px] max-w-[calc(100%-5rem)]'
-                : 'shrink-0'
+                : 'flex min-h-0 shrink-0'
             }
           >
             <DesktopStage onClose={() => setStageOpen(false)} compact={isCompactDesktop} />
