@@ -15,8 +15,8 @@ export function GlassBackdrop() {
           'radial-gradient(58% 54% at 86% 24%, rgba(var(--art-glow-2-rgb), 0.30) 0%, rgba(var(--art-glow-2-rgb), 0.12) 36%, rgba(var(--art-glow-2-rgb), 0.03) 66%, transparent 86%)',
           'radial-gradient(62% 52% at 36% 92%, rgba(var(--art-glow-3-rgb), 0.28) 0%, rgba(var(--art-glow-3-rgb), 0.11) 36%, rgba(var(--art-glow-3-rgb), 0.025) 66%, transparent 86%)',
         ].join(', '),
-        transition:
-          'background-image 900ms var(--ease-vesper), opacity 600ms var(--ease-vesper)',
+        contain: 'strict',
+        transform: 'translateZ(0)',
       }}
     />
   );
