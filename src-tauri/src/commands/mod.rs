@@ -1,6 +1,7 @@
 pub mod diagnostics;
 pub mod downloads;
 pub mod library;
+pub mod transfer;
 pub mod playback;
 pub mod plugin_import;
 pub mod plugins;

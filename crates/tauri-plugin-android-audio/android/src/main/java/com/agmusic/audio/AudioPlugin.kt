@@ -33,6 +33,8 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import androidx.activity.result.ActivityResult
+import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
@@ -52,6 +54,9 @@ import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
+
+@InvokeArg
+internal class TransferArgs { var writing: Boolean = false }
 
 @InvokeArg
 internal class LoadTrackArgs {
@@ -133,6 +138,34 @@ internal class OpenUrlArgs {
  */
 @TauriPlugin
 class AudioPlugin(private val activity: Activity) : Plugin(activity) {
+    @Command
+    fun transferDocument(invoke: Invoke) {
+        val writing = invoke.parseArgs(TransferArgs::class.java).writing
+        val intent = Intent(if (writing) Intent.ACTION_CREATE_DOCUMENT else Intent.ACTION_OPEN_DOCUMENT).apply {
+            type = "application/zip"
+            addCategory(Intent.CATEGORY_OPENABLE)
+            if (writing) putExtra(Intent.EXTRA_TITLE, "cueform-transfer.zip")
+        }
+        startActivityForResult(invoke, intent, "transferDocumentSelected")
+    }
+
+    @ActivityCallback
+    fun transferDocumentSelected(invoke: Invoke, result: ActivityResult) {
+        val uri = result.data?.data
+        if (result.resultCode != Activity.RESULT_OK || uri == null) {
+            invoke.reject("Document selection cancelled")
+            return
+        }
+        try {
+            val writing = invoke.parseArgs(TransferArgs::class.java).writing
+            val descriptor = activity.contentResolver.openFileDescriptor(uri, if (writing) "rwt" else "r")
+                ?: throw IllegalStateException("Document could not be opened")
+            invoke.resolve(JSObject().apply { put("fd", descriptor.detachFd()) })
+        } catch (e: Exception) {
+            invoke.reject("Could not open transfer document", e)
+        }
+    }
+
     private val mainHandler = Handler(Looper.getMainLooper())
     private val mainExecutor = Executor { runnable ->
         if (Looper.myLooper() == Looper.getMainLooper()) {

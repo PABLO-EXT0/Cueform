@@ -1,3 +1,6 @@
+import { loadSavedEqBands, restoreEqBands } from '../../services/desktopAudio';
+import { getSetting as readTransferredSetting } from '../../services/tauri';
+import { invoke } from '@tauri-apps/api/core';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   ArrowUpCircle,
@@ -497,6 +500,7 @@ export function SettingsView() {
   const [backupJsonPreview, setBackupJsonPreview] = useState<string | null>(null);
   const [showImportPaste, setShowImportPaste] = useState(false);
   const [importJsonInput, setImportJsonInput] = useState('');
+  const [transferReport, setTransferReport] = useState('');
   const [backupBusy, setBackupBusy] = useState(false);
   const [importingFolder, setImportingFolder] = useState(false);
   const [eqOpen, setEqOpen] = useState(false);
@@ -554,6 +558,23 @@ export function SettingsView() {
     await saveYtmusicCookie(cookieInput);
     setCookieInput('');
     invalidateYtQueries();
+  };
+
+  const transferLibrary = async (exportArchive: boolean) => {
+    setBackupBusy(true);
+    setTransferReport('');
+    try {
+      const result = await invoke<string>('transfer_library', { exportArchive, eqBands: exportArchive ? loadSavedEqBands() : null });
+      setTransferReport(result);
+      if (!exportArchive) {
+        restoreEqBands(await readTransferredSetting('desktop_eq_bands'));
+        await useLibraryStore.getState().loadLibrary();
+      }
+    } catch (error) {
+      setTransferReport(String(error));
+    } finally {
+      setBackupBusy(false);
+    }
   };
 
   const handleExportBackup = async () => {
@@ -1744,6 +1765,15 @@ export function SettingsView() {
               </form>
             </div>
 
+            <div className={`${GLASS_SUBCARD_CLASS} space-y-2 p-4`}>
+              <h2 className="text-base font-semibold">Export for Cueform</h2>
+              <p className="text-xs text-[#A09A8E]">Choose a new ZIP file for your playlists, likes, listening history, preferences and readable offline audio. Review the skipped files before installing Cueform.</p>
+              <button type="button" className={`${GLASS_BTN_SECONDARY_CLASS} rounded-full px-4 py-2`}
+                disabled={!inTauri || backupBusy || importingFolder} onClick={() => void transferLibrary(true)}>
+                Export transfer archive
+              </button>
+              {transferReport && <p role="status" className="whitespace-pre-wrap text-sm">{transferReport}</p>}
+            </div>
             {/* Library Backup & Restore (JSON) */}
             <div className={`${FLAT_SECTION_CLASS} space-y-4 p-3.5 md:p-4`}>
               <div className="flex flex-wrap items-center justify-between gap-3">

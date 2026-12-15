@@ -97,6 +97,15 @@ export function loadSavedEqBands(): number[] {
   return [...EQ_PRESETS.Flat];
 }
 
+export function restoreEqBands(raw: string | null): void {
+  if (!raw || localStorage.getItem(EQ_STORAGE_KEY) !== null) return;
+  const bands: unknown = JSON.parse(raw);
+  if (Array.isArray(bands) && bands.length === EQ_BAND_FREQUENCIES.length &&
+      bands.every((v) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 12)) {
+    persistEqBands(bands);
+  }
+}
+
 function persistEqBands(bands: number[]): void {
   if (typeof localStorage === 'undefined') {
     return;

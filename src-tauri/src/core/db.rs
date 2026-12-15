@@ -79,6 +79,8 @@ pub struct StorageStats {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ExportedUserPlaylist {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
     pub title: String,
     #[serde(default)]
     pub description: Option<String>,
@@ -1991,6 +1993,80 @@ impl Database {
         Ok(removed)
     }
 
+    /// Claim this track only if no concurrent download or earlier transfer owns it.
+    pub fn insert_transferred_audio(&self, track: &Track, path: &str, mime: &str, bitrate: u32, size: u64) -> AppResult<bool> {
+        let mut conn = self.lock_conn()?;
+        let tx = conn.transaction()?;
+        let bytes = i64::try_from(size).map_err(|_| AppError::InvalidInput("Audio file too large".into()))?;
+        let inserted = tx.execute("INSERT OR IGNORE INTO downloaded_tracks
+            (plugin_id,track_id,file_path,mime_type,bitrate,bytes_total,bytes_downloaded,status,downloaded_at)
+            VALUES (?1,?2,?3,?4,?5,?6,?6,'completed',?7)",
+            params![track.plugin_id,track.id,path,mime,bitrate,bytes,Utc::now().timestamp()])?;
+        if inserted > 0 { cache_imported_track(&tx, track)?; }
+        tx.commit()?;
+        Ok(inserted > 0)
+    }
+
+    pub fn transfer_searches(&self) -> AppResult<Vec<(String,i64)>> {
+        let conn = self.lock_conn()?;
+        let mut stmt = conn.prepare("SELECT query,searched_at FROM search_history")?;
+        let rows = stmt.query_map([], |row| Ok((row.get(0)?,row.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    pub fn merge_transfer_searches(&self, searches: &[(String,i64)]) -> AppResult<()> {
+        let mut conn = self.lock_conn()?;
+        let tx = conn.transaction()?;
+        for (query,time) in searches {
+            tx.execute("INSERT OR IGNORE INTO search_history(query,searched_at) VALUES (?1,?2)",params![query,time])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn transfer_history(&self) -> AppResult<Vec<(Track, i64, i64)>> {
+        let conn = self.lock_conn()?;
+        let sql = format!("SELECT {TRACK_SELECT_COLS}, h.played_at, COUNT(*) FROM listening_history h
+            JOIN track_cache t ON t.plugin_id=h.plugin_id AND t.track_id=h.track_id
+            GROUP BY h.plugin_id,h.track_id,h.played_at");
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt.query_map([], |row| Ok((parse_track_from_row(row,0)?,row.get(10)?,row.get(11)?)))?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    pub fn insert_transfer_setting(&self, key: &str, value: &SyncedSetting) -> AppResult<()> {
+        self.lock_conn()?.execute("INSERT OR IGNORE INTO settings(key,value,updated_at) VALUES (?1,?2,?3)",
+            params![key,value.value,value.updated_at])?;
+        Ok(())
+    }
+
+    pub fn merge_transfer_extras(&self, history: &[(Track,i64,i64)], albums: &[Album], artists: &[Artist]) -> AppResult<()> {
+        let mut conn = self.lock_conn()?;
+        let tx = conn.transaction()?;
+        for (track,played,count) in history {
+            if !(1..=1000).contains(count) { return Err(AppError::InvalidInput("Invalid history event count".into())); }
+            cache_imported_track(&tx,track)?;
+            let existing: i64 = tx.query_row("SELECT COUNT(*) FROM listening_history WHERE plugin_id=?1 AND track_id=?2 AND played_at=?3",
+                params![track.plugin_id,track.id,played], |row| row.get(0))?;
+            for _ in existing..*count {
+                tx.execute("INSERT INTO listening_history(plugin_id,track_id,played_at) VALUES (?1,?2,?3)",params![track.plugin_id,track.id,played])?;
+            }
+        }
+        let now = Utc::now().timestamp();
+        for album in albums {
+            let json = serde_json::to_string(album).map_err(|e|AppError::Database(e.to_string()))?;
+            tx.execute("INSERT OR IGNORE INTO saved_albums(plugin_id,album_id,album_json,saved_at) VALUES (?1,?2,?3,?4)",
+               params![album.plugin_id,album.id,json,now])?;
+        }
+        for artist in artists {
+            let json = serde_json::to_string(artist).map_err(|e|AppError::Database(e.to_string()))?;
+            tx.execute("INSERT OR IGNORE INTO saved_artists(plugin_id,artist_id,artist_json,saved_at) VALUES (?1,?2,?3,?4)",
+               params![artist.plugin_id,artist.id,json,now])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Exports all liked tracks and local user playlists into a portable [`LibraryBackup`].
     pub fn export_library_backup(&self) -> AppResult<LibraryBackup> {
         let liked_tracks = self.list_liked_tracks()?;
@@ -1999,6 +2075,7 @@ impl Database {
         for pl in playlists_meta {
             let tracks = self.get_user_playlist_tracks(&pl.id)?;
             playlists.push(ExportedUserPlaylist {
+                id: Some(pl.id),
                 title: pl.title,
                 description: pl.description,
                 artwork_url: pl.artwork_url,
@@ -2022,7 +2099,7 @@ impl Database {
 
         let mut liked_added: u32 = 0;
         for track in &backup.liked_tracks {
-            upsert_track_with_conn(&tx, track)?;
+            cache_imported_track(&tx, track)?;
             let inserted = tx.execute(
                 "INSERT OR IGNORE INTO liked_tracks (plugin_id, track_id, liked_at)
                  VALUES (?1, ?2, ?3)",
@@ -2058,10 +2135,15 @@ impl Database {
             };
             let key = title.to_ascii_lowercase();
 
-            let playlist_id = if let Some(existing_id) = existing_by_title.get(&key) {
-                existing_id.clone()
+            let existing_id = if let Some(id) = &pl.id {
+                tx.query_row("SELECT id FROM user_playlists WHERE id=?1", params![id], |r| r.get(0)).optional()?
             } else {
-                let new_id = Uuid::new_v4().to_string();
+                existing_by_title.get(&key).cloned()
+            };
+            let playlist_id = if let Some(id) = existing_id {
+                id
+            } else {
+                let new_id = pl.id.clone().unwrap_or_else(|| Uuid::new_v4().to_string());
                 let artwork_url = pl
                     .artwork_url
                     .clone()
@@ -2102,7 +2184,7 @@ impl Database {
                 if !seen.insert(track_key) {
                     continue;
                 }
-                upsert_track_with_conn(&tx, track)?;
+                cache_imported_track(&tx, track)?;
                 tx.execute(
                     "INSERT INTO user_playlist_tracks (playlist_id, position, track_plugin_id, track_id)
                      VALUES (?1, ?2, ?3, ?4)",
@@ -3038,6 +3120,13 @@ impl Database {
             top_albums,
         })
     }
+}
+
+fn cache_imported_track(conn: &Connection, track: &Track) -> AppResult<()> {
+    let exists: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM track_cache WHERE plugin_id=?1 AND track_id=?2)",
+        params![track.plugin_id,track.id], |row| row.get(0))?;
+    if !exists { upsert_track_with_conn(conn, track)?; }
+    Ok(())
 }
 
 fn upsert_track_with_conn(conn: &Connection, track: &Track) -> AppResult<()> {

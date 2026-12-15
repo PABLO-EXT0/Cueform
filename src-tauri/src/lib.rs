@@ -528,6 +528,7 @@ pub fn run() {
             commands::library::import_playlist_from_url,
             commands::library::merge_playlist_into_local,
             commands::library::deduplicate_user_playlist,
+            commands::transfer::transfer_library,
             commands::library::export_library_json,
             commands::library::import_library_json,
             commands::library::export_playlist_csv,

@@ -26,6 +26,14 @@ pub fn init<R: Runtime, C: DeserializeOwned>(
 pub struct AndroidAudio<R: Runtime>(PluginHandle<R>);
 
 impl<R: Runtime> AndroidAudio<R> {
+    #[cfg(target_os = "android")]
+    pub fn transfer_document(&self, writing: bool) -> Result<i32> {
+        #[derive(serde::Deserialize)]
+        struct Descriptor { fd: i32 }
+        let result: Descriptor = self.0.run_mobile_plugin("transferDocument", serde_json::json!({ "writing": writing }))?;
+        Ok(result.fd)
+    }
+
     /// Loads the provided audio stream and metadata and starts playback immediately.
     pub fn load_and_play(&self, payload: LoadTrackRequest) -> Result<()> {
         self.0
