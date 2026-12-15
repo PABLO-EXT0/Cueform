@@ -115,6 +115,7 @@ jobs:
           rm -rf /tmp/vesper-appimage-repack
           mkdir -p /tmp/vesper-appimage-repack
           (cd /tmp/vesper-appimage-repack && APPIMAGE_EXTRACT_AND_RUN=1 "$ABS_APPIMAGE_PATH" --appimage-extract >/dev/null)
+          patchelf --remove-rpath /tmp/vesper-appimage-repack/squashfs-root/usr/bin/agmusic
 
           cat <<'EOF' > /tmp/vesper-appimage-repack/squashfs-root/AppRun
           #! /usr/bin/env bash
@@ -131,6 +132,7 @@ jobs:
             fi
           fi
 
+          export LD_LIBRARY_PATH="$this_dir/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           source "$this_dir"/apprun-hooks/"linuxdeploy-plugin-gtk.sh"
           exec "$this_dir"/AppRun.wrapped "$@"
           EOF
