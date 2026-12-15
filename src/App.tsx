@@ -270,6 +270,21 @@ export function App() {
         navigation.closeDetail();
         return true;
       }
+
+      const remote = useRemoteControlStore.getState();
+      if (
+        navigation.activeTab !== 'settings' &&
+        remote.mode === 'remote' &&
+        remote.activeHostId !== null
+      ) {
+        if (remote.status !== 'connected') {
+          remote.disconnect();
+        } else {
+          remote.setMode('phone');
+        }
+        return true;
+      }
+
       if (navigation.activeTab !== 'home') {
         navigation.setActiveTab('home');
         return true;
