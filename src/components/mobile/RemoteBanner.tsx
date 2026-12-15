@@ -11,6 +11,7 @@ export function RemoteBanner() {
   const serverName = useRemoteControlStore((s) => s.serverName);
   const setMode = useRemoteControlStore((s) => s.setMode);
   const retry = useRemoteControlStore((s) => s.retry);
+  const disconnect = useRemoteControlStore((s) => s.disconnect);
   const desktopOffline = useRemoteControlStore((s) => s.desktopOffline);
   const setActiveTab = useNavigationStore((s) => s.setActiveTab);
 
@@ -79,6 +80,16 @@ export function RemoteBanner() {
             className="rounded-[6px] border border-[rgba(244,241,234,0.08)] px-2 py-0.5 text-[11px] text-[#A09A8E] active:bg-[#1C1B18]"
           >
             Retry
+          </button>
+        )}
+        {trying && (
+          <button
+            type="button"
+            aria-label="Cancel remote connection"
+            onClick={() => disconnect()}
+            className="rounded-full border border-[rgba(217,107,107,0.4)] bg-[rgba(217,107,107,0.14)] px-2 py-0.5 text-[11px] font-semibold text-[#F4F1EA] active:bg-[rgba(217,107,107,0.25)]"
+          >
+            Cancel
           </button>
         )}
         <span

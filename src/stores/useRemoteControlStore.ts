@@ -87,6 +87,7 @@ interface RemoteControlState {
 
   loadHosts: () => void;
   pair: (target: PairingTarget) => Promise<boolean>;
+  cancelPairing: () => void;
   connect: (hostId: string) => Promise<void>;
   disconnect: () => void;
   forgetHost: (hostId: string) => Promise<void>;
@@ -210,6 +211,7 @@ function readHosts(): RemoteHost[] {
 type ClientFactory = (options: RemoteClientOptions) => RemoteClient;
 let clientFactory: ClientFactory = (options) => new RemoteClient(options);
 let client: RemoteClient | null = null;
+let pairAttemptSeq = 0;
 
 /** Test hook: replaces how `RemoteClient`s are created. */
 export function setRemoteClientFactory(factory: ClientFactory | null): void {
@@ -423,10 +425,17 @@ export const useRemoteControlStore = create<RemoteControlState>((set, get) => {
     },
 
     pair: async (target) => {
+      const seq = ++pairAttemptSeq;
       set({ pairing: true, error: null });
       try {
         const result = await pairWithHost(target, DEVICE_NAME);
+        if (seq !== pairAttemptSeq) {
+          return false;
+        }
         await remoteClientStoreToken(result.deviceId, result.token);
+        if (seq !== pairAttemptSeq) {
+          return false;
+        }
         const host: RemoteHost = {
           id: result.deviceId,
           name: result.serverName || target.name,
@@ -443,9 +452,17 @@ export const useRemoteControlStore = create<RemoteControlState>((set, get) => {
         set({ mode: 'remote' });
         return true;
       } catch (err) {
+        if (seq !== pairAttemptSeq) {
+          return false;
+        }
         set({ pairing: false, error: toErrorMessage(err) });
         return false;
       }
+    },
+
+    cancelPairing: () => {
+      pairAttemptSeq += 1;
+      set({ pairing: false, error: null });
     },
 
     connect: async (hostId) => {
