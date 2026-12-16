@@ -1,4 +1,4 @@
-package com.agmusic.app
+package com.cueform
 
 import android.Manifest
 import android.content.pm.PackageManager
@@ -29,7 +29,7 @@ class MainActivity : TauriActivity() {
     /** Notification / widget buttons: toggle, next or prev (fixed names only). */
     fun sendRemoteCommand(name: String) {
       if (name == "toggle" || name == "next" || name == "prev") {
-        runJs("window.__agmusicRemoteCommand && window.__agmusicRemoteCommand('$name')")
+        runJs("window.__cueformRemoteCommand && window.__cueformRemoteCommand('$name')")
       }
     }
   }
@@ -39,7 +39,7 @@ class MainActivity : TauriActivity() {
     if (captureVolumeKeys && (code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN)) {
       if (event.action == KeyEvent.ACTION_DOWN) {
         val dir = if (code == KeyEvent.KEYCODE_VOLUME_UP) 1 else -1
-        runJs("window.__agmusicVolumeKey && window.__agmusicVolumeKey($dir)")
+        runJs("window.__cueformVolumeKey && window.__cueformVolumeKey($dir)")
       }
       return true
     }
@@ -59,7 +59,7 @@ class MainActivity : TauriActivity() {
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
     sharedWebView = WeakReference(webView)
-    webView.addJavascriptInterface(RemoteBridge(applicationContext), "VesperRemoteNative")
+    webView.addJavascriptInterface(RemoteBridge(applicationContext), "CueformRemoteNative")
     webView.settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
     webView.settings.mediaPlaybackRequiresUserGesture = false
     webViewRef = WeakReference(webView)
@@ -85,7 +85,7 @@ class MainActivity : TauriActivity() {
             return
           }
           webView.evaluateJavascript(
-            "(function(){ return typeof window.__agmusicHandleBack === 'function' ? window.__agmusicHandleBack() : false; })()"
+            "(function(){ return typeof window.__cueformHandleBack === 'function' ? window.__cueformHandleBack() : false; })()"
           ) { result ->
             if (result != "true") {
               runOnUiThread { moveTaskToBack(true) }

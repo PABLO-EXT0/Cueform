@@ -42,9 +42,9 @@ describe('recent searches', () => {
     expect(loadRecentSearches()).toEqual([]);
   });
   it('survives corrupt stored data', () => {
-    localStorage.setItem('vesper.remote.recentSearches', '{not json');
+    localStorage.setItem('cueform.remote.recentSearches', '{not json');
     expect(loadRecentSearches()).toEqual([]);
-    localStorage.setItem('vesper.remote.recentSearches', '[1,"ok"]');
+    localStorage.setItem('cueform.remote.recentSearches', '[1,"ok"]');
     expect(loadRecentSearches()).toEqual(['ok']);
   });
 });

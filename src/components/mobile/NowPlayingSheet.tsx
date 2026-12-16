@@ -214,8 +214,8 @@ export function NowPlayingSheet() {
         closeNowPlaying();
       }
     };
-    window.addEventListener('agmusic:back', handleBack);
-    return () => window.removeEventListener('agmusic:back', handleBack);
+    window.addEventListener('cueform:back', handleBack);
+    return () => window.removeEventListener('cueform:back', handleBack);
   }, [nowPlayingOpen, sheet, drawerTab, closeNowPlaying]);
 
   useEffect(() => {
@@ -470,7 +470,7 @@ export function NowPlayingSheet() {
         transition:
           dragOffsetY > 0
             ? 'none'
-            : 'transform 200ms var(--ease-vesper), background-image 900ms var(--ease-vesper)',
+            : 'transform 200ms var(--ease-cueform), background-image 900ms var(--ease-cueform)',
       }}
       className="np-sheet np-dock pt-safe pb-safe fixed inset-0 isolate z-50 flex flex-col bg-[#07080D] text-[#F4F1EA] md:bottom-[var(--playerbar-h,96px)] md:left-auto md:w-[440px] md:border-l md:border-white/[0.10] md:shadow-[-24px_0_60px_-24px_rgba(0,0,0,0.85)]"
     >
@@ -817,7 +817,7 @@ export function NowPlayingSheet() {
               style={{
                 background: `linear-gradient(to right, var(--accent-gold, #E4BE78) ${volumePct}%, rgba(255, 255, 255, 0.14) ${volumePct}%)`,
               }}
-              className="vesper-range h-[3px] w-full rounded-full"
+              className="cueform-range h-[3px] w-full rounded-full"
             />
             <span className="w-7 text-right text-xs tabular-nums text-[#A5A29B]">
               {Math.round(volumePct)}

@@ -119,7 +119,7 @@ export function PluginStoreTab() {
 
       {s.restartRequired && (
         <div role="status" className="flex items-center justify-between gap-2 rounded-[var(--r-row)] border border-[rgba(212,175,106,0.36)] bg-[rgba(212,175,106,0.1)] p-3 text-xs text-[#D4AF6A]">
-          <span>Restart Vesper to finish applying plugin changes.</span>
+          <span>Restart Cueform to finish applying plugin changes.</span>
           <button type="button" aria-label="Dismiss" onClick={s.dismissRestart}>
             <X className="h-3.5 w-3.5" strokeWidth={1.5} />
           </button>

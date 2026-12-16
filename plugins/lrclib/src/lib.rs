@@ -9,7 +9,7 @@ use tracing::{debug, warn};
 const PLUGIN_ID: &str = "lrclib";
 const LRCLIB_GET_URL: &str = "https://lrclib.net/api/get";
 const LRCLIB_SEARCH_URL: &str = "https://lrclib.net/api/search";
-const LRCLIB_USER_AGENT: &str = "AGMusic/0.1.0 (https://github.com/agmusic)";
+const LRCLIB_USER_AGENT: &str = "Cueform/0.1.0 (https://github.com/PABLO-EXT0/agmusic)";
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]

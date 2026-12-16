@@ -95,7 +95,7 @@ export function PluginsView() {
         <div className="v-glass-tile rounded-[16px] border-dashed p-8 text-center">
           <p className="text-sm font-medium text-[#F4F1EA]">No plugins loaded</p>
           <p className="mt-1 text-xs text-[#6D685E]">
-            Launch Vesper via Tauri to register native Rust plugins
+            Launch Cueform via Tauri to register native Rust plugins
           </p>
         </div>
       ) : (

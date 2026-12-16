@@ -47,9 +47,9 @@ fn set_linux_tray_app_name() {
         extern "C" {
             fn g_set_application_name(application_name: *const std::ffi::c_char);
         }
-        // SAFETY: `c"Vesper"` is a static null-terminated ASCII C string; GLib copies it.
+        // SAFETY: `c"Cueform"` is a static null-terminated ASCII C string; GLib copies it.
         unsafe {
-            g_set_application_name(c"Vesper".as_ptr());
+            g_set_application_name(c"Cueform".as_ptr());
         }
     }
 }
@@ -61,12 +61,12 @@ fn setup_desktop_tray(app: &tauri::App) -> tauri::Result<()> {
 
     set_linux_tray_app_name();
 
-    let show_item = MenuItem::with_id(app, "tray_show", "Show Vesper", true, None::<&str>)?;
+    let show_item = MenuItem::with_id(app, "tray_show", "Show Cueform", true, None::<&str>)?;
     let play_pause_item =
         MenuItem::with_id(app, "tray_play_pause", "Play / Pause", true, None::<&str>)?;
     let next_item = MenuItem::with_id(app, "tray_next", "Next Track", true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
-    let quit_item = MenuItem::with_id(app, "tray_quit", "Quit Vesper", true, None::<&str>)?;
+    let quit_item = MenuItem::with_id(app, "tray_quit", "Quit Cueform", true, None::<&str>)?;
 
     let menu = Menu::with_items(
         app,
@@ -79,8 +79,8 @@ fn setup_desktop_tray(app: &tauri::App) -> tauri::Result<()> {
         ],
     )?;
 
-    let mut builder = TrayIconBuilder::with_id("vesper-tray")
-        .tooltip("Vesper")
+    let mut builder = TrayIconBuilder::with_id("cueform-tray")
+        .tooltip("Cueform")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app_handle, event| match event.id().as_ref() {
@@ -118,13 +118,11 @@ fn setup_desktop_tray(app: &tauri::App) -> tauri::Result<()> {
             _ => {}
         });
 
-    if let Some(icon) = app.default_window_icon().cloned() {
-        builder = builder.icon(icon);
-    }
+    builder = builder.icon(tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png"))?);
 
     #[cfg(target_os = "linux")]
     {
-        builder = builder.title("Vesper");
+        builder = builder.title("Cueform");
     }
 
     let _tray = builder.build(app)?;
@@ -175,7 +173,7 @@ pub fn run() {
     builder
         .setup(|app| {
             let app_data_dir = app.path().app_data_dir()?;
-            let db = Arc::new(Database::open(&app_data_dir.join("agmusic.db"))?);
+            let db = Arc::new(Database::open(&app_data_dir.join("cueform.db"))?);
 
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             let secrets: Arc<dyn SecretStore> = Arc::new(HybridSecretStore::new(

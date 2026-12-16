@@ -18,7 +18,7 @@ use crate::error::{AppError, AppResult};
 
 pub const SECRET_GITHUB_SYNC_TOKEN: &str = "cloud_sync.github_token";
 pub const SYNC_GIST_FILENAME: &str = "agmusic-sync.json";
-pub const SYNC_GIST_DESCRIPTION: &str = "AGMusic Cloud Sync (playlists, likes, and downloads)";
+pub const SYNC_GIST_DESCRIPTION: &str = "Cueform Cloud Sync (playlists, likes, and downloads)";
 
 const SETTING_DEVICE_ID: &str = "cloud_sync_device_id";
 const SETTING_GIST_ID: &str = "cloud_sync_gist_id";
@@ -671,7 +671,7 @@ impl CloudSyncManager {
             .header("Authorization", format!("Bearer {token}"))
             .header("Accept", "application/vnd.github+json")
             .header("X-GitHub-Api-Version", "2022-11-28")
-            .header("User-Agent", "AGMusic-CloudSync/1.0")
+            .header("User-Agent", "Cueform-CloudSync/1.0")
     }
 }
 

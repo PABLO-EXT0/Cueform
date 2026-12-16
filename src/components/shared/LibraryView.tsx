@@ -430,8 +430,8 @@ export function LibraryView() {
       setSelectedOfflinePlaylist(null);
       setSelectedRemotePlaylist(null);
     };
-    window.addEventListener('agmusic:back', handleBack);
-    return () => window.removeEventListener('agmusic:back', handleBack);
+    window.addEventListener('cueform:back', handleBack);
+    return () => window.removeEventListener('cueform:back', handleBack);
   }, [
     selectedUserPlaylist,
     selectedOfflinePlaylist,
@@ -2144,7 +2144,7 @@ export function LibraryView() {
                           Import playlist from CSV
                         </h3>
                         <p className="text-xs text-[#A09A8E]">
-                          Columns: title, artist, album, durationMs (or exported Vesper CSV)
+                          Columns: title, artist, album, durationMs (or exported Cueform CSV)
                         </p>
                       </div>
                       <div>

@@ -3,6 +3,6 @@
   "name": "Mock Music Provider",
   "version": "0.1.0",
   "description": "Built-in mock catalog, stream resolver, and synced lyrics plugin for end-to-end verification.",
-  "author": "AGMusic",
+  "author": "Cueform",
   "capabilities": ["catalog", "stream_resolver", "lyrics"]
 }

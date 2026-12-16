@@ -1,4 +1,4 @@
-package com.agmusic.audio
+package com.cueform.audio
 
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -43,7 +43,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
-private const val TAG = "AGMusicPlayback"
+private const val TAG = "CueformPlayback"
 private const val YOUTUBE_CHUNK_BYTES = 2_097_152L
 private const val LOUDNESS_TARGET_GAIN_MB = 400
 
@@ -432,7 +432,7 @@ class PlaybackService : MediaSessionService() {
         val powerManager = getSystemService(PowerManager::class.java) ?: return
         val lock = transitionWakeLock ?: powerManager.newWakeLock(
             PowerManager.PARTIAL_WAKE_LOCK,
-            "Vesper:TransitionWakeLock"
+            "Cueform:TransitionWakeLock"
         ).apply {
             setReferenceCounted(false)
             transitionWakeLock = this
@@ -701,7 +701,7 @@ class PlaybackService : MediaSessionService() {
             }
         }
 
-        val smallIconRes = resources.getIdentifier("ic_stat_vesper", "drawable", packageName)
+        val smallIconRes = resources.getIdentifier("ic_stat_cueform", "drawable", packageName)
         if (smallIconRes != 0) {
             val notificationProvider = DefaultMediaNotificationProvider.Builder(this).build()
             notificationProvider.setSmallIcon(smallIconRes)

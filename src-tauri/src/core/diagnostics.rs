@@ -382,7 +382,7 @@ pub fn redact_report(report: &DiagnosticsReport) -> DiagnosticsReport {
 pub fn build_report_text(report: &DiagnosticsReport) -> String {
     let mut out = String::new();
     out.push_str(&format!(
-        "Vesper diagnostics\nversion {} on {}\ngenerated {}\n",
+        "Cueform diagnostics\nversion {} on {}\ngenerated {}\n",
         report.app_version,
         report.os,
         chrono::DateTime::from_timestamp(report.generated_at, 0)

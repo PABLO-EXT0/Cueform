@@ -113,8 +113,8 @@ fn parse_http_request(raw: &str) -> Option<(String, Option<String>)> {
     Some((target, host))
 }
 
-const PAGE_OK: &str = "<!doctype html><meta charset=utf-8><title>Vesper</title><body style=\"font-family:sans-serif;text-align:center;margin-top:20vh\"><h2>Signed in</h2><p>You can close this tab and return to Vesper.</p></body>";
-const PAGE_ERR: &str = "<!doctype html><meta charset=utf-8><title>Vesper</title><body style=\"font-family:sans-serif;text-align:center;margin-top:20vh\"><h2>Sign-in failed</h2><p>Return to Vesper and try again.</p></body>";
+const PAGE_OK: &str = "<!doctype html><meta charset=utf-8><title>Cueform</title><body style=\"font-family:sans-serif;text-align:center;margin-top:20vh\"><h2>Signed in</h2><p>You can close this tab and return to Cueform.</p></body>";
+const PAGE_ERR: &str = "<!doctype html><meta charset=utf-8><title>Cueform</title><body style=\"font-family:sans-serif;text-align:center;margin-top:20vh\"><h2>Sign-in failed</h2><p>Return to Cueform and try again.</p></body>";
 
 async fn respond(stream: &mut tokio::net::TcpStream, status: &str, body: &str) {
     let msg = format!(
@@ -210,7 +210,7 @@ impl OAuthManager {
             .timeout(Duration::from_secs(15))
             .redirect(reqwest::redirect::Policy::none())
             .dns_resolver(Arc::new(crate::plugins::js::PublicOnlyResolver))
-            .user_agent(concat!("Vesper/", env!("CARGO_PKG_VERSION"), " oauth"))
+            .user_agent(concat!("Cueform/", env!("CARGO_PKG_VERSION"), " oauth"))
             .build()
             .map_err(|e| e.to_string())?;
         Ok(Self::with_client(db, secrets, http, true))

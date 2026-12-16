@@ -3,7 +3,7 @@
   "name": "Spotify",
   "version": "0.1.0",
   "description": "Live Spotify catalog: browse home feeds, search tracks/albums/artists/playlists with ISRC matching, and play via your active audio resolver.",
-  "author": "Vesper Contributors",
+  "author": "Cueform Contributors",
   "capabilities": ["catalog", "playlist_import"],
   "apiVersion": 3,
   "entry": "main.js",

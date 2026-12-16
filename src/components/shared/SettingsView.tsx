@@ -593,7 +593,7 @@ export function SettingsView() {
         const url = URL.createObjectURL(blob);
         const anchor = document.createElement('a');
         anchor.href = url;
-        anchor.download = `vesper-backup-${new Date().toISOString().slice(0, 10)}.json`;
+        anchor.download = `cueform-backup-${new Date().toISOString().slice(0, 10)}.json`;
         document.body.appendChild(anchor);
         anchor.click();
         anchor.remove();
@@ -832,7 +832,7 @@ export function SettingsView() {
                       style={{
                         background: `linear-gradient(to right, var(--accent-gold) ${(crossfadeSecs / 12) * 100}%, rgba(255, 255, 255, 0.14) ${(crossfadeSecs / 12) * 100}%)`,
                       }}
-                      className="vesper-range h-[3px] flex-1 rounded-full"
+                      className="cueform-range h-[3px] flex-1 rounded-full"
                     />
                     <span className="w-10 text-right text-xs font-medium tabular-nums text-[var(--accent-gold)]">
                       {crossfadeSecs === 0 ? 'Off' : `${crossfadeSecs}s`}
@@ -1426,7 +1426,7 @@ export function SettingsView() {
                         type="button"
                         onClick={async () => {
                           const githubTokenUrl =
-                            'https://github.com/settings/tokens/new?scopes=gist&description=Vesper+Cloud+Sync';
+                            'https://github.com/settings/tokens/new?scopes=gist&description=Cueform+Cloud+Sync';
                           if (inTauri) {
                             try {
                               await openExternalUrl(githubTokenUrl);
@@ -1454,7 +1454,7 @@ export function SettingsView() {
                         type="button"
                         onClick={() => {
                           const githubTokenUrl =
-                            'https://github.com/settings/tokens/new?scopes=gist&description=Vesper+Cloud+Sync';
+                            'https://github.com/settings/tokens/new?scopes=gist&description=Cueform+Cloud+Sync';
                           void navigator.clipboard
                             ?.writeText(githubTokenUrl)
                             .then(() => showToast('GitHub token URL copied'))
@@ -1526,7 +1526,7 @@ export function SettingsView() {
                 <div className="divide-y divide-white/[0.08]">
                   <ToggleRow
                     label="Share now playing status on Discord"
-                    description="Display your active track, elapsed timestamp, or 'In Vesper' idle status on Discord"
+                    description="Display your active track, elapsed timestamp, or 'In Cueform' idle status on Discord"
                     checked={discordRpcEnabled}
                     onChange={(next) =>
                       void setDiscordRpc(next, discordAppIdInput.trim())
@@ -1557,7 +1557,7 @@ export function SettingsView() {
                         type="text"
                         value={discordAppIdInput}
                         onChange={(e) => setDiscordAppIdInput(e.target.value)}
-                        placeholder="Default: 1579132044141662360 (leave blank for built-in Vesper)"
+                        placeholder="Default: 1579132044141662360 (leave blank for built-in Cueform)"
                         className={`min-h-[40px] flex-1 rounded-full px-3.5 py-2 font-mono text-xs ${GLASS_INPUT_CLASS}`}
                       />
                       <button
@@ -1766,11 +1766,11 @@ export function SettingsView() {
             </div>
 
             <div className={`${GLASS_SUBCARD_CLASS} space-y-2 p-4`}>
-              <h2 className="text-base font-semibold">Export for Cueform</h2>
-              <p className="text-xs text-[#A09A8E]">Choose a new ZIP file for your playlists, likes, listening history, preferences and readable offline audio. Review the skipped files before installing Cueform.</p>
+              <h2 className="text-base font-semibold">Import from Vesper / AGMusic</h2>
+              <p className="text-xs text-[#A09A8E]">Choose the ZIP saved with Export for Cueform in the old app. This merges playlists, likes, history and available audio, and fills missing preferences. Keep the old app and review any skipped items.</p>
               <button type="button" className={`${GLASS_BTN_SECONDARY_CLASS} rounded-full px-4 py-2`}
-                disabled={!inTauri || backupBusy || importingFolder} onClick={() => void transferLibrary(true)}>
-                Export transfer archive
+                disabled={!inTauri || backupBusy || importingFolder} onClick={() => void transferLibrary(false)}>
+                Choose transfer archive
               </button>
               {transferReport && <p role="status" className="whitespace-pre-wrap text-sm">{transferReport}</p>}
             </div>
@@ -1790,7 +1790,7 @@ export function SettingsView() {
                       Playlists &amp; likes backup
                     </h2>
                     <p className="text-xs text-[#A09A8E]">
-                      Export or restore local playlists and liked songs as JSON across devices
+                      Choose the JSON exported from Storage &amp; Backup in the old app. This imports playlists and likes. Settings, history and audio files are outside this backup. Keep Vesper installed and use Import audio folder for accessible files.
                     </p>
                   </div>
                 </div>
@@ -1833,7 +1833,7 @@ export function SettingsView() {
                     className={`inline-flex min-h-[40px] items-center gap-2 rounded-full px-3.5 py-2 text-xs font-medium disabled:opacity-40 ${GLASS_BTN_SECONDARY_CLASS}`}
                   >
                     <Upload className="h-4 w-4" strokeWidth={1.5} />
-                    <span>Import file</span>
+                    <span>Import JSON file</span>
                   </button>
 
                   <button
@@ -1852,7 +1852,7 @@ export function SettingsView() {
                     value={importJsonInput}
                     onChange={(e) => setImportJsonInput(e.target.value)}
                     rows={5}
-                    placeholder="Paste exported Vesper backup JSON"
+                    placeholder="Paste exported Cueform backup JSON"
                     className={`w-full rounded-[10px] p-2.5 font-mono text-xs ${GLASS_INPUT_CLASS}`}
                   />
                   <div className="flex justify-end">
@@ -1971,7 +1971,7 @@ export function SettingsView() {
                   <div className={`${GLASS_SUBCARD_CLASS} px-3.5`}>
                     <ToggleRow
                       label="Close to system tray"
-                      description="Keep Vesper playing in the background tray when closing the window. Use the tray menu to quit."
+                      description="Keep Cueform playing in the background tray when closing the window. Use the tray menu to quit."
                       checked={closeToTray}
                       onChange={(next) => void setCloseToTray(next)}
                     />

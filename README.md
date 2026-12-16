@@ -1,16 +1,25 @@
-# AGMusic
+# Cueform
 
-Cross-platform music player for **Android**, **Linux**, and **Windows**, built with Tauri v2, Rust, and React.
+A plugin-based music player for **Android**, **Linux**, and **Windows**. Built with Tauri, Rust, and React.
 
-## Download
+## Get Cueform
 
-Grab the latest builds from [GitHub Releases](https://github.com/PABLO-EXT0/agmusic/releases/latest):
+Choose a [Cueform release](https://github.com/PABLO-EXT0/Cueform/releases?q=cueform-v) for your device:
 
-- **Android**: `.apk` (arm64)
-- **Linux**: `.AppImage` / `.deb` (x86_64)
-- **Windows**: `-setup.exe` installer (x86_64)
+- **Android (arm64):** APK
+- **Linux (x86_64):** AppImage or Debian package
+- **Windows (x86_64):** setup installer
 
-All platforms include built-in auto-updates via Settings.
+After installing Cueform, check for updates in **Settings**. Cueform and Vesper use separate update feeds.
+
+## Move your library from Vesper or AGMusic
+
+1. Update Vesper in place to [v0.1.71](https://github.com/PABLO-EXT0/Cueform/releases/tag/v0.1.71). Do not uninstall Vesper.
+2. In Vesper, open **Settings → Storage & Backup → Export for Cueform**. Save the ZIP somewhere with room for your music.
+3. Install Cueform alongside Vesper. In Cueform, open **Settings → Storage & Backup → Import from Vesper / AGMusic** and select the ZIP.
+4. Review the import report, restart Cueform, and check your playlists and offline music before removing Vesper. Keep the ZIP as a backup.
+
+Import merges playlists, likes, history, available audio, and missing preferences. Service credentials, pairing keys, and plugin code do not transfer. Reconnect those services in Cueform. If local tracks were skipped, restore Vesper's access to them or import the folder directly in Cueform.
 
 ## Features
 

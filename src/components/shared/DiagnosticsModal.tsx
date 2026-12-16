@@ -118,10 +118,10 @@ export function DiagnosticsModal({ open, onClose }: DiagnosticsModalProps) {
       onClose();
     };
     window.addEventListener('keydown', handleKeyDown);
-    window.addEventListener('agmusic:back', handleBack);
+    window.addEventListener('cueform:back', handleBack);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
-      window.removeEventListener('agmusic:back', handleBack);
+      window.removeEventListener('cueform:back', handleBack);
     };
   }, [open, onClose]);
 

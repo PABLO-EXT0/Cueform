@@ -9,55 +9,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
-name = "agmusic"
-version = "0.1.0"
-dependencies = [
- "agmusic-plugin-api",
- "agmusic-plugin-lrclib",
- "agmusic-plugin-mock",
- "agmusic-plugin-ytmusic",
- "async-trait",
- "axum",
- "base64 0.22.1",
- "chrono",
- "discord-rich-presence",
- "futures-util",
- "keyring",
- "local-ip-address",
- "lofty",
- "minisign-verify",
- "open",
- "rand 0.8.8",
- "reqwest 0.12.28",
- "rfd",
- "rodio",
- "rquickjs",
- "rusqlite",
- "semver",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "souvlaki",
- "subtle",
- "symphonia",
- "symphonia-opus",
- "tauri",
- "tauri-build",
- "tauri-plugin-android-audio",
- "tauri-plugin-barcode-scanner",
- "tauri-plugin-process",
- "tauri-plugin-updater",
- "thiserror 2.0.21",
- "tokio",
- "tokio-tungstenite",
- "tracing",
- "tracing-subscriber",
- "url",
- "uuid 1.29.3",
- "zip",
-]
-
-[[package]]
 name = "agmusic-plugin-api"
 version = "0.1.0"
 dependencies = [
@@ -1074,6 +1025,55 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ea691ed9f36489d087419b8b2ba3ef27d89621380b4178c73e2445a379e4e0f4"
 dependencies = [
  "link-section",
+]
+
+[[package]]
+name = "cueform"
+version = "0.1.0"
+dependencies = [
+ "agmusic-plugin-api",
+ "agmusic-plugin-lrclib",
+ "agmusic-plugin-mock",
+ "agmusic-plugin-ytmusic",
+ "async-trait",
+ "axum",
+ "base64 0.22.1",
+ "chrono",
+ "discord-rich-presence",
+ "futures-util",
+ "keyring",
+ "local-ip-address",
+ "lofty",
+ "minisign-verify",
+ "open",
+ "rand 0.8.8",
+ "reqwest 0.12.28",
+ "rfd",
+ "rodio",
+ "rquickjs",
+ "rusqlite",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "souvlaki",
+ "subtle",
+ "symphonia",
+ "symphonia-opus",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-android-audio",
+ "tauri-plugin-barcode-scanner",
+ "tauri-plugin-process",
+ "tauri-plugin-updater",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-tungstenite",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+ "uuid 1.29.3",
+ "zip",
 ]
 
 [[package]]

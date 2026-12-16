@@ -60,7 +60,7 @@ export const SwipeRow = forwardRef<HTMLLIElement, SwipeRowProps>(function SwipeR
         style={{
           transform: `translateX(${offset}px)`,
           touchAction: 'pan-y',
-          transition: start.current ? 'none' : 'transform var(--dur-fast) var(--ease-vesper)',
+          transition: start.current ? 'none' : 'transform var(--dur-fast) var(--ease-cueform)',
           minHeight: 'var(--row-h)',
         }}
         className={`relative flex items-center gap-1 rounded-[var(--r-row)] bg-[#0A0A09] ${surfaceClassName}`}

@@ -1,5 +1,5 @@
-// Spotify Live Catalog & Playlist Import plugin for Vesper (API v3, QuickJS sandbox).
-// Metadata-only catalog: playback resolves audio streams through Vesper's active StreamResolver
+// Spotify Live Catalog & Playlist Import plugin for Cueform (API v3, QuickJS sandbox).
+// Metadata-only catalog: playback resolves audio streams through Cueform's active StreamResolver
 // (YouTube Music) using ISRC-first TrackMatcher scoring.
 
 const API = "https://api.spotify.com/v1";

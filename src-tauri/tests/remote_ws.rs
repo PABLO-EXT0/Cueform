@@ -6,11 +6,11 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use agmusic_lib::audio::{PlaybackController, SimulatedAudioBackend};
-use agmusic_lib::core::Database;
-use agmusic_lib::plugins::PluginHost;
-use agmusic_lib::remote::auth::AuthService;
-use agmusic_lib::remote::server::{start_server_with, RunningServer, ServerOptions};
+use cueform_lib::audio::{PlaybackController, SimulatedAudioBackend};
+use cueform_lib::core::Database;
+use cueform_lib::plugins::PluginHost;
+use cueform_lib::remote::auth::AuthService;
+use cueform_lib::remote::server::{start_server_with, RunningServer, ServerOptions};
 use agmusic_plugin_api::{Playlist, Plugin, SearchType, Track};
 use agmusic_plugin_mock::MockPlugin;
 use futures_util::{SinkExt, StreamExt};

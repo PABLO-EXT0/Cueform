@@ -1,6 +1,6 @@
 # Playlist import capability (`playlist_import`)
 
-Lets an installed (JS) plugin import playlists from another service into local Vesper playlists.
+Lets an installed (JS) plugin import playlists from another service into local Cueform playlists.
 Metadata only: the host never takes audio from the source service. Each imported track is matched
 to a playable catalog track (YouTube Music search by default, scored by `TrackMatcher`, minimum
 score 0.7, ISRC match scores 1.0) and unmatched tracks are listed in the import summary.

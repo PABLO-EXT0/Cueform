@@ -1,7 +1,7 @@
 /**
  * Bridge to the Android layer (MainActivity.kt) for the lock-screen / notification controls and the
- * home-screen widget. Android exposes `window.VesperRemoteNative.update(json)`; native buttons call
- * `window.__agmusicRemoteCommand(name)`. Both are no-ops outside the Android WebView.
+ * home-screen widget. Android exposes `window.CueformRemoteNative.update(json)`; native buttons call
+ * `window.__cueformRemoteCommand(name)`. Both are no-ops outside the Android WebView.
  */
 
 export type RemoteNativeCommand = 'toggle' | 'next' | 'prev';
@@ -22,8 +22,8 @@ interface NativeBridge {
 
 declare global {
   interface Window {
-    VesperRemoteNative?: NativeBridge;
-    __agmusicRemoteCommand?: (name: string) => boolean;
+    CueformRemoteNative?: NativeBridge;
+    __cueformRemoteCommand?: (name: string) => boolean;
   }
 }
 
@@ -32,7 +32,7 @@ export function publishRemoteNativeState(state: RemoteNativeState): void {
     return;
   }
   try {
-    window.VesperRemoteNative?.update(JSON.stringify(state));
+    window.CueformRemoteNative?.update(JSON.stringify(state));
   } catch {
     // native bridge unavailable
   }
@@ -52,10 +52,10 @@ export function installRemoteNativeCommands(
     }
     return false;
   };
-  window.__agmusicRemoteCommand = handler;
+  window.__cueformRemoteCommand = handler;
   return () => {
-    if (window.__agmusicRemoteCommand === handler) {
-      delete window.__agmusicRemoteCommand;
+    if (window.__cueformRemoteCommand === handler) {
+      delete window.__cueformRemoteCommand;
     }
   };
 }
@@ -66,7 +66,7 @@ export function setRemoteVolumeKeyCapture(capture: boolean): void {
     return;
   }
   try {
-    window.VesperRemoteNative?.setCaptureVolumeKeys(capture);
+    window.CueformRemoteNative?.setCaptureVolumeKeys(capture);
   } catch {
     // native bridge unavailable
   }

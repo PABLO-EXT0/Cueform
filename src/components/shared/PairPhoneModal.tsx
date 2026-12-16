@@ -170,7 +170,7 @@ export function PairPhoneModal({ open, onClose }: PairPhoneModalProps) {
                 )}
               </div>
               <p className="text-center text-xs text-[#A09A8E]">
-                Scan with the Vesper app on your phone, or enter the code manually
+                Scan with the Cueform app on your phone, or enter the code manually
                 {pairing.addresses.length > 0 && (
                   <>
                     {' '}

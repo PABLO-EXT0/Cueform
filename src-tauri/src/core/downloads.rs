@@ -1751,7 +1751,7 @@ mod tests {
             name: "Test".into(),
             version: "1.0.0".into(),
             description: "Test".into(),
-            author: "AGMusic".into(),
+            author: "Cueform".into(),
             capabilities: vec![PluginCapability::Catalog, PluginCapability::StreamResolver],
             icon: None,
             homepage: None,

@@ -76,12 +76,12 @@ export const useUpdateStore = create<UpdateStoreState>((set, get) => ({
       const outcome = await installUpdateIpc();
       const statusMessage =
         outcome === 'PERMISSION_REQUIRED'
-          ? 'Allow "Install unknown apps" for AGMusic in Android settings, then tap Install Update again.'
+          ? 'Allow "Install unknown apps" for Cueform in Android settings, then tap Install Update again.'
           : outcome === 'INSTALLER_LAUNCHED'
             ? 'Installer opened — confirm the Android system update prompt.'
             : outcome === 'UP_TO_DATE'
-              ? 'AGMusic is already on the latest version.'
-              : 'Update installed — restarting AGMusic...';
+              ? 'Cueform is already on the latest version.'
+              : 'Update installed — restarting Cueform...';
       set({
         installing: false,
         statusMessage,

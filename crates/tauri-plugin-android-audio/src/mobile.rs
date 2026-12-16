@@ -13,12 +13,12 @@ use crate::{
     YtDlpUpdateResponse,
 };
 
-/// Initializes the Android audio plugin bridge against `com.agmusic.audio.AudioPlugin`.
+/// Initializes the Android audio plugin bridge against `com.cueform.audio.AudioPlugin`.
 pub fn init<R: Runtime, C: DeserializeOwned>(
     _app: &AppHandle<R>,
     api: PluginApi<R, C>,
 ) -> Result<AndroidAudio<R>> {
-    let handle = api.register_android_plugin("com.agmusic.audio", "AudioPlugin")?;
+    let handle = api.register_android_plugin("com.cueform.audio", "AudioPlugin")?;
     Ok(AndroidAudio(handle))
 }
 

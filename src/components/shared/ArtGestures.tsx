@@ -63,7 +63,7 @@ export function ArtGestures({ children, onPrev, onNext, onSeekBy, canSeek = true
   const style: CSSProperties = {
     touchAction: 'pan-y',
     transform: `translateX(${dragX}px)`,
-    transition: gesture.current ? 'none' : 'transform var(--dur-base) var(--ease-vesper)',
+    transition: gesture.current ? 'none' : 'transform var(--dur-base) var(--ease-cueform)',
   };
 
   return (

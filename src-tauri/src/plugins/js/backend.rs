@@ -51,7 +51,7 @@ impl AppHostBackend {
             // Redirects would bypass the per-host allowlist.
             .redirect(reqwest::redirect::Policy::none())
             .dns_resolver(Arc::new(PublicOnlyResolver))
-            .user_agent(concat!("Vesper/", env!("CARGO_PKG_VERSION"), " plugin"))
+            .user_agent(concat!("Cueform/", env!("CARGO_PKG_VERSION"), " plugin"))
             .build()
             .map_err(|e| e.to_string())?;
         Ok(Self { db, secrets, http, rt, oauth: None })

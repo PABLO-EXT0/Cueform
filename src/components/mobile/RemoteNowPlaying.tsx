@@ -293,7 +293,7 @@ export function RemoteNowPlaying() {
             style={{
               background: `linear-gradient(to right, #D4AF6A ${volumePct}%, rgba(244, 241, 234, 0.14) ${volumePct}%)`,
             }}
-            className="vesper-range h-[3px] w-full rounded-full"
+            className="cueform-range h-[3px] w-full rounded-full"
           />
           <span className="w-7 text-right text-xs tabular-nums text-[#F4F1EA]">{volumePct}</span>
         </div>

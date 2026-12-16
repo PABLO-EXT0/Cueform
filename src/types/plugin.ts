@@ -1,4 +1,4 @@
-/** Capability declared by an AGMusic plugin (`agmusic_plugin_api::PluginCapability`). */
+/** Capability declared by an Cueform plugin (`agmusic_plugin_api::PluginCapability`). */
 export type PluginCapability = 'catalog' | 'stream_resolver' | 'lyrics' | 'scrobbler' | 'playlist_import';
 
 /** Static plugin metadata from `plugin.json` (`agmusic_plugin_api::PluginManifest`). */

@@ -1,11 +1,11 @@
 [package]
-name = "agmusic"
+name = "cueform"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
 
 [lib]
-name = "agmusic_lib"
+name = "cueform_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

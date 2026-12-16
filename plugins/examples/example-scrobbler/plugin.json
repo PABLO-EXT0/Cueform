@@ -3,7 +3,7 @@
   "name": "Example Scrobbler",
   "version": "0.1.0",
   "description": "Sample API v2 plugin: posts now-playing and scrobble events to an HTTP endpoint.",
-  "author": "Vesper Contributors",
+  "author": "Cueform Contributors",
   "capabilities": ["scrobbler"],
   "apiVersion": 2,
   "entry": "main.js",

@@ -27,7 +27,7 @@
   --semantic-ok: #7FB685;
   --semantic-warn: #D4A359;
   --semantic-error: #D96B6B;
-  --ease-vesper: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-cueform: cubic-bezier(0.22, 1, 0.36, 1);
   --dur-fast: 120ms;
   --dur-base: 220ms;
   --dur-slow: 420ms;
@@ -107,7 +107,7 @@ body,
 
   button:active:not(:disabled),
   [role="tab"]:active {
-    transition: transform var(--dur-fast) var(--ease-vesper), opacity var(--dur-fast);
+    transition: transform var(--dur-fast) var(--ease-cueform), opacity var(--dur-fast);
   }
 }
 
@@ -158,24 +158,24 @@ option {
 }
 
 /* Custom hairline range sliders for scrubber & volume */
-input[type="range"].vesper-range {
+input[type="range"].cueform-range {
   -webkit-appearance: none;
   appearance: none;
   background: transparent;
   cursor: pointer;
 }
 
-input[type="range"].vesper-range:disabled {
+input[type="range"].cueform-range:disabled {
   cursor: not-allowed;
   opacity: 0.4;
 }
 
-input[type="range"].vesper-range::-webkit-slider-runnable-track {
+input[type="range"].cueform-range::-webkit-slider-runnable-track {
   height: 3px;
   border-radius: 9999px;
 }
 
-input[type="range"].vesper-range::-webkit-slider-thumb {
+input[type="range"].cueform-range::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
   height: 12px;
@@ -186,35 +186,35 @@ input[type="range"].vesper-range::-webkit-slider-thumb {
   border: 1px solid rgba(7, 8, 13, 0.55);
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
   transition:
-    transform 150ms var(--ease-vesper),
-    background-color 150ms var(--ease-vesper),
-    box-shadow 150ms var(--ease-vesper);
+    transform 150ms var(--ease-cueform),
+    background-color 150ms var(--ease-cueform),
+    box-shadow 150ms var(--ease-cueform);
 }
 
-input[type="range"].vesper-range:hover:not(:disabled)::-webkit-slider-thumb {
+input[type="range"].cueform-range:hover:not(:disabled)::-webkit-slider-thumb {
   background-color: var(--accent-gold);
   box-shadow: 0 0 0 4px rgba(var(--accent-rgb), 0.2);
   transform: scale(1.12);
 }
 
-input[type="range"].vesper-range::-moz-range-track {
+input[type="range"].cueform-range::-moz-range-track {
   height: 3px;
   border-radius: 9999px;
   background: rgba(255, 255, 255, 0.16);
 }
 
-input[type="range"].vesper-range::-moz-range-thumb {
+input[type="range"].cueform-range::-moz-range-thumb {
   height: 12px;
   width: 12px;
   border-radius: 9999px;
   background-color: #F4F1EA;
   border: 1px solid rgba(7, 8, 13, 0.55);
   transition:
-    transform 150ms var(--ease-vesper),
-    background-color 150ms var(--ease-vesper);
+    transform 150ms var(--ease-cueform),
+    background-color 150ms var(--ease-cueform);
 }
 
-input[type="range"].vesper-range:hover:not(:disabled)::-moz-range-thumb {
+input[type="range"].cueform-range:hover:not(:disabled)::-moz-range-thumb {
   background-color: var(--accent-gold);
   transform: scale(1.12);
 }
@@ -276,7 +276,7 @@ html[data-art-crop="fill"] [data-art-box="1"][data-square] img[data-yt="1"] {
 }
 
 /* GPU-only motion primitives (transform and opacity only) */
-@keyframes vesper-rise {
+@keyframes cueform-rise {
   from {
     opacity: 0;
     transform: translate3d(0, 12px, 0) scale(0.99);
@@ -287,7 +287,7 @@ html[data-art-crop="fill"] [data-art-box="1"][data-square] img[data-yt="1"] {
   }
 }
 
-@keyframes vesper-screen {
+@keyframes cueform-screen {
   from {
     opacity: 0;
     transform: translate3d(0, 10px, 0) scale(0.992);
@@ -298,7 +298,7 @@ html[data-art-crop="fill"] [data-art-box="1"][data-square] img[data-yt="1"] {
   }
 }
 
-@keyframes vesper-eq-bar {
+@keyframes cueform-eq-bar {
   0%, 100% {
     transform: scaleY(0.28);
     opacity: 0.72;
@@ -309,7 +309,7 @@ html[data-art-crop="fill"] [data-art-box="1"][data-square] img[data-yt="1"] {
   }
 }
 
-@keyframes vesper-shimmer {
+@keyframes cueform-shimmer {
   to {
     background-position: -200% 0;
   }
@@ -318,7 +318,7 @@ html[data-art-crop="fill"] [data-art-box="1"][data-square] img[data-yt="1"] {
 .eq-bar {
   transform-origin: bottom;
   will-change: transform, opacity;
-  animation: vesper-eq-bar 0.9s var(--ease-vesper) infinite;
+  animation: cueform-eq-bar 0.9s var(--ease-cueform) infinite;
 }
 
 .eq-bar:nth-child(2) {
@@ -343,7 +343,7 @@ html[data-art-crop="fill"] [data-art-box="1"][data-square] img[data-yt="1"] {
 }
 
 .rise {
-  animation: vesper-rise var(--dur-base) var(--ease-vesper) backwards;
+  animation: cueform-rise var(--dur-base) var(--ease-cueform) backwards;
 }
 
 /* Layout B 60fps Frosted Glass surfaces: blur ONLY on outer shells, capsule player, and overlays. */
@@ -359,8 +359,8 @@ html[data-art-crop="fill"] [data-art-box="1"][data-square] img[data-yt="1"] {
       inset 0 1px 0 rgba(255, 255, 255, 0.14),
       0 18px 42px -18px rgba(0, 0, 0, 0.65);
     transition:
-      border-color var(--dur-base) var(--ease-vesper),
-      box-shadow var(--dur-slow) var(--ease-vesper);
+      border-color var(--dur-base) var(--ease-cueform),
+      box-shadow var(--dur-slow) var(--ease-cueform);
   }
 
   /* Centered Floating Glass Capsule Player */
@@ -375,8 +375,8 @@ html[data-art-crop="fill"] [data-art-box="1"][data-square] img[data-yt="1"] {
       0 22px 44px -12px rgba(0, 0, 0, 0.85),
       0 0 32px -14px rgba(var(--accent-rgb), 0.35);
     transition:
-      border-color var(--dur-base) var(--ease-vesper),
-      box-shadow var(--dur-slow) var(--ease-vesper);
+      border-color var(--dur-base) var(--ease-cueform),
+      box-shadow var(--dur-slow) var(--ease-cueform);
   }
 
   /* Locked 60fps inner Bento/Content Tile (ZERO backdrop-filter) */
@@ -390,10 +390,10 @@ html[data-art-crop="fill"] [data-art-box="1"][data-square] img[data-yt="1"] {
     );
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
     transition:
-      transform var(--dur-base) var(--ease-vesper),
-      border-color var(--dur-base) var(--ease-vesper),
-      background-color var(--dur-base) var(--ease-vesper),
-      box-shadow var(--dur-base) var(--ease-vesper);
+      transform var(--dur-base) var(--ease-cueform),
+      border-color var(--dur-base) var(--ease-cueform),
+      background-color var(--dur-base) var(--ease-cueform),
+      box-shadow var(--dur-base) var(--ease-cueform);
   }
 
   .v-glass-tile:hover {
@@ -409,10 +409,10 @@ html[data-art-crop="fill"] [data-art-box="1"][data-square] img[data-yt="1"] {
   /* Coverflow card hover lift + subtle scale using GPU transform only */
   .cf-card {
     transition:
-      transform var(--dur-base) var(--ease-vesper),
-      border-color var(--dur-base) var(--ease-vesper),
-      background-color var(--dur-base) var(--ease-vesper),
-      box-shadow var(--dur-base) var(--ease-vesper);
+      transform var(--dur-base) var(--ease-cueform),
+      border-color var(--dur-base) var(--ease-cueform),
+      background-color var(--dur-base) var(--ease-cueform),
+      box-shadow var(--dur-base) var(--ease-cueform);
   }
 
   .cf-card:hover {
@@ -437,9 +437,9 @@ html[data-art-crop="fill"] [data-art-box="1"][data-square] img[data-yt="1"] {
       inset 0 1px 0 rgba(255, 255, 255, 0.16),
       0 20px 50px -24px rgba(0, 0, 0, 0.75);
     transition:
-      background var(--dur-slow) var(--ease-vesper),
-      border-color var(--dur-base) var(--ease-vesper),
-      box-shadow var(--dur-slow) var(--ease-vesper);
+      background var(--dur-slow) var(--ease-cueform),
+      border-color var(--dur-base) var(--ease-cueform),
+      box-shadow var(--dur-slow) var(--ease-cueform);
   }
 
   .v-glass-card {
@@ -452,10 +452,10 @@ html[data-art-crop="fill"] [data-art-box="1"][data-square] img[data-yt="1"] {
     );
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09);
     transition:
-      background-color var(--dur-base) var(--ease-vesper),
-      border-color var(--dur-base) var(--ease-vesper),
-      box-shadow var(--dur-base) var(--ease-vesper),
-      transform var(--dur-base) var(--ease-vesper);
+      background-color var(--dur-base) var(--ease-cueform),
+      border-color var(--dur-base) var(--ease-cueform),
+      box-shadow var(--dur-base) var(--ease-cueform),
+      transform var(--dur-base) var(--ease-cueform);
   }
 
   .v-glass-card:hover {
@@ -468,9 +468,9 @@ html[data-art-crop="fill"] [data-art-box="1"][data-square] img[data-yt="1"] {
     background-color: rgba(255, 255, 255, 0.06);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10);
     transition:
-      background-color var(--dur-fast) var(--ease-vesper),
-      border-color var(--dur-fast) var(--ease-vesper),
-      transform var(--dur-fast) var(--ease-vesper);
+      background-color var(--dur-fast) var(--ease-cueform),
+      border-color var(--dur-fast) var(--ease-cueform),
+      transform var(--dur-fast) var(--ease-cueform);
   }
 
   .v-glass-pill:hover:not(:disabled) {
@@ -493,10 +493,10 @@ html[data-art-crop="fill"] [data-art-box="1"][data-square] img[data-yt="1"] {
     0 8px 24px -10px rgba(var(--accent-rgb), 0.65),
     inset 0 1px 0 rgba(255, 255, 255, 0.35);
   transition:
-    transform var(--dur-fast) var(--ease-vesper),
-    filter var(--dur-fast) var(--ease-vesper),
-    background-color var(--dur-base) var(--ease-vesper),
-    box-shadow var(--dur-fast) var(--ease-vesper);
+    transform var(--dur-fast) var(--ease-cueform),
+    filter var(--dur-fast) var(--ease-cueform),
+    background-color var(--dur-base) var(--ease-cueform),
+    box-shadow var(--dur-fast) var(--ease-cueform);
 }
 
 .v-accent-btn:hover:not(:disabled) {
@@ -537,10 +537,10 @@ html[data-art-crop="fill"] [data-art-box="1"][data-square] img[data-yt="1"] {
   font-weight: 500;
   color: var(--text-primary);
   transition:
-    transform var(--dur-fast) var(--ease-vesper),
-    background-color var(--dur-fast) var(--ease-vesper),
-    border-color var(--dur-fast) var(--ease-vesper),
-    box-shadow var(--dur-fast) var(--ease-vesper);
+    transform var(--dur-fast) var(--ease-cueform),
+    background-color var(--dur-fast) var(--ease-cueform),
+    border-color var(--dur-fast) var(--ease-cueform),
+    box-shadow var(--dur-fast) var(--ease-cueform);
 }
 
 .v-btn:hover:not(:disabled) {
@@ -592,9 +592,9 @@ html[data-art-crop="fill"] [data-art-box="1"][data-square] img[data-yt="1"] {
   border-radius: 9999px;
   color: var(--text-secondary);
   transition:
-    transform var(--dur-fast) var(--ease-vesper),
-    background-color var(--dur-fast) var(--ease-vesper),
-    color var(--dur-fast) var(--ease-vesper);
+    transform var(--dur-fast) var(--ease-cueform),
+    background-color var(--dur-fast) var(--ease-cueform),
+    color var(--dur-fast) var(--ease-cueform);
 }
 
 .v-icon-btn:hover:not(:disabled) {
@@ -622,9 +622,9 @@ html[data-art-crop="fill"] [data-art-box="1"][data-square] img[data-yt="1"] {
   color: var(--text-primary);
   outline: none;
   transition:
-    border-color var(--dur-fast) var(--ease-vesper),
-    background-color var(--dur-fast) var(--ease-vesper),
-    box-shadow var(--dur-fast) var(--ease-vesper);
+    border-color var(--dur-fast) var(--ease-cueform),
+    background-color var(--dur-fast) var(--ease-cueform),
+    box-shadow var(--dur-fast) var(--ease-cueform);
 }
 
 .v-input:focus {
@@ -701,18 +701,18 @@ html[data-platform="linux"] .card-lift:hover {
   outline-offset: 2px;
 }
 
-input[type="range"].vesper-range:focus-visible {
+input[type="range"].cueform-range:focus-visible {
   outline-offset: 4px;
 }
 
 /* Entrance plays once per row identity (see TrackRow), so virtualized remounts stay still. */
 .tr-row-enter {
-  animation: vesper-rise var(--dur-base) var(--ease-vesper) backwards;
+  animation: cueform-rise var(--dur-base) var(--ease-cueform) backwards;
   animation-delay: calc(var(--i, 0) * var(--stagger));
 }
 
 .screen-in {
-  animation: vesper-screen var(--dur-base) var(--ease-vesper) backwards;
+  animation: cueform-screen var(--dur-base) var(--ease-cueform) backwards;
 }
 
 .sk {
@@ -723,7 +723,7 @@ input[type="range"].vesper-range:focus-visible {
     rgba(255, 255, 255, 0.04) 70%
   );
   background-size: 200% 100%;
-  animation: vesper-shimmer var(--shimmer-dur) linear infinite;
+  animation: cueform-shimmer var(--shimmer-dur) linear infinite;
 }
 
 html[data-hidden="1"] .eq-bar,
@@ -733,8 +733,8 @@ html[data-hidden="1"] .sk {
 
 .press {
   transition:
-    transform var(--dur-fast) var(--ease-vesper),
-    background-color var(--dur-fast) var(--ease-vesper);
+    transform var(--dur-fast) var(--ease-cueform),
+    background-color var(--dur-fast) var(--ease-cueform);
 }
 
 .press:active {
@@ -745,10 +745,10 @@ html[data-hidden="1"] .sk {
 .tr-row {
   min-height: max(44px, var(--row-h));
   transition:
-    background-color var(--dur-fast) var(--ease-vesper),
-    border-color var(--dur-fast) var(--ease-vesper),
-    transform var(--dur-fast) var(--ease-vesper);
-  animation: vesper-rise var(--dur-base) var(--ease-vesper) backwards;
+    background-color var(--dur-fast) var(--ease-cueform),
+    border-color var(--dur-fast) var(--ease-cueform),
+    transform var(--dur-fast) var(--ease-cueform);
+  animation: cueform-rise var(--dur-base) var(--ease-cueform) backwards;
   animation-delay: calc(var(--i, 0) * var(--stagger));
 }
 
@@ -773,7 +773,7 @@ html[data-hidden="1"] .sk {
 /* Fade-in art wrapper */
 .art-img {
   opacity: 0;
-  transition: opacity var(--dur-base) var(--ease-vesper);
+  transition: opacity var(--dur-base) var(--ease-cueform);
 }
 
 .art-img[data-loaded="1"] {
@@ -783,10 +783,10 @@ html[data-hidden="1"] .sk {
 /* Cards: lift on hover, press on active */
 .card-lift {
   transition:
-    transform var(--dur-base) var(--ease-vesper),
-    background-color var(--dur-base) var(--ease-vesper),
-    border-color var(--dur-base) var(--ease-vesper),
-    box-shadow var(--dur-base) var(--ease-vesper);
+    transform var(--dur-base) var(--ease-cueform),
+    background-color var(--dur-base) var(--ease-cueform),
+    border-color var(--dur-base) var(--ease-cueform),
+    box-shadow var(--dur-base) var(--ease-cueform);
 }
 
 .card-lift:hover {
@@ -807,14 +807,14 @@ html[data-hidden="1"] .sk {
   z-index: -1;
   pointer-events: none;
   background: radial-gradient(70% 80% at 50% 0, rgba(var(--art-ambient-rgb), 0.75), transparent 75%);
-  animation: vesper-glow var(--dur-slow) var(--ease-vesper) backwards;
+  animation: cueform-glow var(--dur-slow) var(--ease-cueform) backwards;
 }
 
 html[data-np-open="1"] .art-glow:not(.np-glow) {
   display: none;
 }
 
-@keyframes vesper-glow {
+@keyframes cueform-glow {
   from {
     opacity: 0;
   }
@@ -833,8 +833,8 @@ html[data-np-open="1"] .art-glow:not(.np-glow) {
 
 .pp-icon > svg {
   transition:
-    transform var(--dur-base) var(--ease-vesper),
-    opacity var(--dur-base) var(--ease-vesper);
+    transform var(--dur-base) var(--ease-cueform),
+    opacity var(--dur-base) var(--ease-cueform);
 }
 
 .pp-icon > svg:nth-child(2) {
@@ -854,7 +854,7 @@ html[data-np-open="1"] .art-glow:not(.np-glow) {
 }
 
 /* Now Playing sheet slide-up */
-@keyframes vesper-sheet-up {
+@keyframes cueform-sheet-up {
   from {
     transform: translate3d(0, 100%, 0);
   }
@@ -864,11 +864,11 @@ html[data-np-open="1"] .art-glow:not(.np-glow) {
 }
 
 .np-sheet {
-  animation: vesper-sheet-up var(--dur-slow) var(--ease-vesper) backwards;
+  animation: cueform-sheet-up var(--dur-slow) var(--ease-cueform) backwards;
 }
 
 /* Desktop: Now Playing docks as a side panel and slides in from the right. */
-@keyframes vesper-panel-in {
+@keyframes cueform-panel-in {
   from {
     opacity: 0;
     transform: translate3d(28px, 0, 0);
@@ -881,7 +881,7 @@ html[data-np-open="1"] .art-glow:not(.np-glow) {
 
 @media (min-width: 768px) {
   .np-sheet.np-dock {
-    animation-name: vesper-panel-in;
+    animation-name: cueform-panel-in;
   }
 }
 

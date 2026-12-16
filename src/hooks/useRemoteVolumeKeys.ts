@@ -8,7 +8,7 @@ export const VOLUME_KEY_STEP = 0.05;
 declare global {
   interface Window {
     /** Called by the Android activity with +1 (volume up) or -1 (volume down). */
-    __agmusicVolumeKey?: (direction: number) => boolean;
+    __cueformVolumeKey?: (direction: number) => boolean;
   }
 }
 
@@ -23,7 +23,7 @@ export function useRemoteVolumeKeys(active: boolean): void {
     if (!active || !connected || typeof window === 'undefined') {
       return;
     }
-    window.__agmusicVolumeKey = (direction: number) => {
+    window.__cueformVolumeKey = (direction: number) => {
       void useRemoteControlStore
         .getState()
         .volumeStep(direction > 0 ? VOLUME_KEY_STEP : -VOLUME_KEY_STEP);
@@ -40,7 +40,7 @@ export function useRemoteVolumeKeys(active: boolean): void {
     return () => {
       document.removeEventListener('visibilitychange', onVisible);
       setRemoteVolumeKeyCapture(false);
-      delete window.__agmusicVolumeKey;
+      delete window.__cueformVolumeKey;
     };
   }, [active, connected]);
 }

@@ -1,6 +1,6 @@
 # Remote Control (LAN)
 
-Remote Control lets a paired phone on the same Wi-Fi network control the Vesper desktop player. From the phone you can play and pause, skip, seek, set the volume, change shuffle and repeat, and edit the queue.
+Remote Control lets a paired phone on the same Wi-Fi network control the Cueform desktop player. From the phone you can play and pause, skip, seek, set the volume, change shuffle and repeat, and edit the queue.
 
 Remote Control is **off by default**. The desktop server only listens while the feature is enabled.
 
@@ -15,7 +15,7 @@ Remote Control is **off by default**. The desktop server only listens while the 
 Pairing creates a per-device token. The phone uses it for every later connection, so you only pair once per phone.
 
 1. On the desktop, click **Pair new phone**. A dialog shows a QR code, a text pairing code and a countdown.
-2. On the phone (Android build of Vesper), open **Settings** and find the **Control a computer** section. Choose one of:
+2. On the phone (Android build of Cueform), open **Settings** and find the **Control a computer** section. Choose one of:
    - **Scan QR code**: scan the code on the desktop. If the camera permission is denied or scanning is unavailable, the scanner falls back to "Enter manually".
    - **Or enter manually**: type the **computer address** (the desktop LAN address, for example `192.168.1.20`), the **port** (default `47821`) and the **pairing code** shown on the desktop.
 3. The phone connects to the desktop and shows a remote banner with the computer's name while it is controlled.
@@ -49,11 +49,11 @@ Only allow the range you need. If the server used an operating system-assigned p
 ### Firewall: Windows Defender Firewall
 
 1. Open **Windows Security > Firewall & network protection > Allow an app through firewall**.
-2. Find Vesper in the list, or click **Allow another app** and select the Vesper executable.
+2. Find Cueform in the list, or click **Allow another app** and select the Cueform executable.
 3. Make sure **Private** is ticked. Remote Control does not work on public networks by design.
 4. Click **OK**.
 
-If Windows asks whether to allow Vesper to communicate on private networks when you enable Remote Control, choose **Allow**.
+If Windows asks whether to allow Cueform to communicate on private networks when you enable Remote Control, choose **Allow**.
 
 ## Security
 

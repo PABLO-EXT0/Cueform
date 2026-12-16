@@ -1,4 +1,4 @@
-// Example Vesper plugin (API v2). Runs in a QuickJS sandbox: no DOM, no Node, no fetch/XHR.
+// Example Cueform plugin (API v2). Runs in a QuickJS sandbox: no DOM, no Node, no fetch/XHR.
 // Only the `host` object is available, and each call is checked against plugin.json permissions.
 const ENDPOINT = "https://api.example-scrobble.invalid/1/listen";
 

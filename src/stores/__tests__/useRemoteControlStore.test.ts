@@ -124,7 +124,7 @@ async function connected() {
 beforeEach(() => {
   vi.clearAllMocks();
   try {
-    localStorage.removeItem('vesper.remote.authed');
+    localStorage.removeItem('cueform.remote.authed');
   } catch {
     // no localStorage
   }
@@ -503,7 +503,7 @@ describe('useRemoteControlStore offline and retry', () => {
       await connected();
       const ref = { plugin_id: 'p', id: 'q' };
       await useRemoteControlStore.getState().setLike(true, ref);
-      expect(useRemoteControlStore.getState().error).toMatch(/Update Vesper/);
+      expect(useRemoteControlStore.getState().error).toMatch(/Update Cueform/);
       expect(fake.calls.some((c) => c[0] === 'setLike')).toBe(false);
       useRemoteControlStore.setState({ error: null });
       withFeatures(['target_track']);
@@ -516,7 +516,7 @@ describe('useRemoteControlStore offline and retry', () => {
     it('saves the queue as a playlist when supported, otherwise explains', async () => {
       await connected();
       await expect(useRemoteControlStore.getState().saveQueueAsPlaylist('Trip')).resolves.toBe(false);
-      expect(useRemoteControlStore.getState().error).toMatch(/Update Vesper/);
+      expect(useRemoteControlStore.getState().error).toMatch(/Update Cueform/);
       useRemoteControlStore.setState({ error: null });
       withFeatures(['save_queue_playlist']);
       await expect(useRemoteControlStore.getState().saveQueueAsPlaylist('Trip')).resolves.toBe(true);

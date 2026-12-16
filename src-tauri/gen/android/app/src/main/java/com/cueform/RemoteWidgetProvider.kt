@@ -1,4 +1,4 @@
-package com.agmusic.app
+package com.cueform
 
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
@@ -25,7 +25,7 @@ class RemoteWidgetProvider : AppWidgetProvider() {
       )
       views.setTextViewText(
         R.id.widget_subtitle,
-        if (!connected) "Open Vesper to reconnect" else s.optString("artist").ifEmpty { s.optString("host") }
+        if (!connected) "Open Cueform to reconnect" else s.optString("artist").ifEmpty { s.optString("host") }
       )
       views.setImageViewResource(
         R.id.widget_toggle,

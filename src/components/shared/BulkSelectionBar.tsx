@@ -123,10 +123,10 @@ export function BulkSelectionBar() {
       }
     };
 
-    window.addEventListener('agmusic:back', handleBack);
+    window.addEventListener('cueform:back', handleBack);
     window.addEventListener('keydown', handleKeyDown);
     return () => {
-      window.removeEventListener('agmusic:back', handleBack);
+      window.removeEventListener('cueform:back', handleBack);
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [selectionMode, pickerOpen, exitSelectionMode]);

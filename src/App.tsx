@@ -31,7 +31,7 @@ import { LyricsDrawer, SearchView } from './components/shared/SearchView';
 import { SettingsView } from './components/shared/SettingsView';
 import { ToastHost } from './components/shared/ToastHost';
 import { TrackContextMenu } from './components/shared/TrackContextMenu';
-import { VesperMark } from './components/shared/VesperMark';
+import { CueformMark } from './components/shared/CueformMark';
 import { usePlatform } from './hooks/usePlatform';
 import { usePlaybackVolumeEvents } from './hooks/usePlaybackVolumeEvents';
 import { useRemoteEvents } from './hooks/useRemoteEvents';
@@ -54,7 +54,7 @@ import {
 
 declare global {
   interface Window {
-    __agmusicHandleBack?: () => boolean;
+    __cueformHandleBack?: () => boolean;
   }
 }
 
@@ -257,8 +257,8 @@ export function App() {
   }, [inTauri, offlineMode, checkForUpdates]);
 
   useEffect(() => {
-    window.__agmusicHandleBack = () => {
-      const evt = new CustomEvent('agmusic:back', { cancelable: true });
+    window.__cueformHandleBack = () => {
+      const evt = new CustomEvent('cueform:back', { cancelable: true });
       window.dispatchEvent(evt);
       if (evt.defaultPrevented) {
         return true;
@@ -307,7 +307,7 @@ export function App() {
     };
 
     return () => {
-      delete window.__agmusicHandleBack;
+      delete window.__cueformHandleBack;
     };
   }, []);
 
@@ -507,7 +507,7 @@ export function App() {
           {isMobileLayout && !showRemotePanel && (
             <header className="shrink-0 px-3 pt-2 pb-1">
               <div className="v-glass-shell flex items-center justify-between gap-2 rounded-[18px] px-3.5 py-2">
-                <VesperMark size={20} />
+                <CueformMark size={20} />
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
@@ -593,7 +593,7 @@ export function App() {
                     strokeWidth={1.5}
                   />
                   <span className="truncate tabular-nums">
-                    Vesper v{updateInfo.latestVersion ?? 'latest'} available
+                    Cueform v{updateInfo.latestVersion ?? 'latest'} available
                     (current v{updateInfo.currentVersion})
                   </span>
                 </span>

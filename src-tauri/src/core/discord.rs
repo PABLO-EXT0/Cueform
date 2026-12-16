@@ -15,11 +15,11 @@ mod platform {
     use super::DEFAULT_DISCORD_APP_ID;
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    const VESPER_APP_NAME: &str = "Vesper";
-    const VESPER_LOGO_URL: &str =
+    const CUEFORM_APP_NAME: &str = "Cueform";
+    const CUEFORM_LOGO_URL: &str =
         "https://raw.githubusercontent.com/PABLO-EXT0/agmusic/main/src-tauri/icons/icon.png";
     const WEBSITE_BUTTON_LABEL: &str = "vortexmc.space";
-    const WEBSITE_BUTTON_URL: &str = "https://vortexmc.space";
+    const WEBSITE_BUTTON_URL: &str = "https://vortexmc.space/cueform/";
 
     const RECONNECT_BACKOFF: Duration = Duration::from_secs(15);
 
@@ -87,7 +87,7 @@ mod platform {
             }
         }
 
-        /// Publishes the currently playing track to Discord, or switches to idle `"In Vesper"` when paused/stopped.
+        /// Publishes the currently playing track to Discord, or switches to idle `"In Cueform"` when paused/stopped.
         pub fn update_track(
             &self,
             track: Option<&Track>,
@@ -117,7 +117,7 @@ mod platform {
             });
         }
 
-        /// Publishes the idle `"In Vesper"` status with the Vesper logo when RPC is enabled.
+        /// Publishes the idle `"In Cueform"` status with the Cueform logo when RPC is enabled.
         pub fn set_idle(&self) {
             if !self.enabled.load(Ordering::Relaxed) {
                 return;
@@ -167,12 +167,12 @@ mod platform {
     fn publish_idle_activity(c: &mut DiscordIpcClient, connected: &mut bool) {
         let act = activity::Activity::new()
             .activity_type(activity::ActivityType::Playing)
-            .name(VESPER_APP_NAME)
-            .details("In Vesper")
+            .name(CUEFORM_APP_NAME)
+            .details("In Cueform")
             .assets(
                 activity::Assets::new()
-                    .large_image(VESPER_LOGO_URL)
-                    .large_text(VESPER_APP_NAME),
+                    .large_image(CUEFORM_LOGO_URL)
+                    .large_text(CUEFORM_APP_NAME),
             )
             .buttons(vec![activity::Button::new(
                 WEBSITE_BUTTON_LABEL,
@@ -286,7 +286,7 @@ mod platform {
 
                         let mut act = activity::Activity::new()
                             .activity_type(activity::ActivityType::Listening)
-                            .name(VESPER_APP_NAME)
+                            .name(CUEFORM_APP_NAME)
                             .details(title.as_str())
                             .state(artist.as_str());
 
@@ -304,18 +304,18 @@ mod platform {
                             .as_deref()
                             .map(str::trim)
                             .filter(|u| u.starts_with("http://") || u.starts_with("https://"))
-                            .unwrap_or(VESPER_LOGO_URL);
+                            .unwrap_or(CUEFORM_LOGO_URL);
                         let large_caption = album
                             .as_deref()
                             .map(str::trim)
                             .filter(|a| !a.is_empty())
-                            .unwrap_or(VESPER_APP_NAME);
+                            .unwrap_or(CUEFORM_APP_NAME);
 
                         let assets = activity::Assets::new()
                             .large_image(large_art)
                             .large_text(large_caption)
-                            .small_image(VESPER_LOGO_URL)
-                            .small_text(VESPER_APP_NAME);
+                            .small_image(CUEFORM_LOGO_URL)
+                            .small_text(CUEFORM_APP_NAME);
                         act = act
                             .assets(assets)
                             .buttons(vec![activity::Button::new(

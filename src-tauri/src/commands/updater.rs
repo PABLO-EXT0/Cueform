@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::{AppError, AppResult};
 
 pub const UPDATER_FEED_URL: &str =
-    "https://github.com/PABLO-EXT0/agmusic/releases/latest/download/latest.json";
+    "https://github.com/PABLO-EXT0/cueform/releases/download/cueform-channel/latest.json";
 
 /// Cross-platform update availability status returned to the frontend.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -66,7 +66,7 @@ async fn fetch_latest_feed() -> AppResult<LatestFeed> {
     let client = reqwest::Client::builder()
         .connect_timeout(std::time::Duration::from_secs(10))
         .timeout(std::time::Duration::from_secs(20))
-        .user_agent("AGMusic-Updater/1.0")
+        .user_agent("Cueform-Updater/1.0")
         .build()
         .map_err(|err| AppError::InvalidInput(format!("failed to build updater client: {err}")))?;
 
@@ -194,12 +194,12 @@ pub async fn install_update(app: tauri::AppHandle) -> AppResult<String> {
         std::fs::create_dir_all(&cache_dir).map_err(|err| {
             AppError::Download(format!("failed to create update cache directory: {err}"))
         })?;
-        let apk_path = cache_dir.join("agmusic-update.apk");
+        let apk_path = cache_dir.join("cueform-update.apk");
 
         let client = reqwest::Client::builder()
             .connect_timeout(std::time::Duration::from_secs(15))
             .read_timeout(std::time::Duration::from_secs(45))
-            .user_agent("AGMusic-Updater/1.0")
+            .user_agent("Cueform-Updater/1.0")
             .build()
             .map_err(|err| AppError::Download(format!("failed to build APK download client: {err}")))?;
 

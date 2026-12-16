@@ -83,10 +83,10 @@ export function TrackContextMenu() {
       }
     };
 
-    window.addEventListener('agmusic:back', handleBack);
+    window.addEventListener('cueform:back', handleBack);
     window.addEventListener('keydown', handleKeyDown);
     return () => {
-      window.removeEventListener('agmusic:back', handleBack);
+      window.removeEventListener('cueform:back', handleBack);
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [contextTrack, playlistMenuOpen, closeContextMenu]);
@@ -121,7 +121,7 @@ export function TrackContextMenu() {
     }
     try {
       sessionStorage.setItem(
-        'agmusic:pendingSearch',
+        'cueform:pendingSearch',
         JSON.stringify({ query: artistName, searchType: 'all' }),
       );
     } catch {
@@ -129,7 +129,7 @@ export function TrackContextMenu() {
     }
     setActiveTab('search');
     window.dispatchEvent(
-      new CustomEvent('agmusic:search', {
+      new CustomEvent('cueform:search', {
         detail: { query: artistName, searchType: 'all' },
       }),
     );

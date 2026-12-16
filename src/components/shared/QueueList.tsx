@@ -348,7 +348,7 @@ function QueueRow({ track, index, played, draggable, dragMin, dragMax, shiftPx, 
       className={`${dragging ? 'z-10' : ''} ${dropLine === 'top' ? 'shadow-[inset_0_2px_0_#D4AF6A]' : dropLine === 'bottom' ? 'shadow-[inset_0_-2px_0_#D4AF6A]' : ''}`}
       style={{
         transform: dragging ? `translateY(${dragDy}px)` : shiftPx ? `translateY(${shiftPx}px)` : undefined,
-        transition: dragging ? 'none' : 'transform var(--dur-fast) var(--ease-vesper)',
+        transition: dragging ? 'none' : 'transform var(--dur-fast) var(--ease-cueform)',
       }}
       surfaceClassName={`${dragging ? '!bg-[#1C1B18] shadow-[var(--shadow-pop)]' : 'hover:bg-[#131210]'} `}
     >

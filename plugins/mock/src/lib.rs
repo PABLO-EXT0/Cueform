@@ -533,7 +533,7 @@ fn seed_playlists() -> (Vec<Playlist>, HashMap<String, Vec<String>>) {
             plugin_id: PLUGIN_ID.to_string(),
             title: "Late Night Signals".to_string(),
             description: Some("Atmospheric synth and nocturnal electronic cuts.".to_string()),
-            owner: Some("AGMusic Editorial".to_string()),
+            owner: Some("Cueform Editorial".to_string()),
             artwork_url: Some("https://mock.agmusic.invalid/art/playlist-1.jpg".to_string()),
             track_count: p1_tracks.len() as u32,
         },

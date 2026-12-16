@@ -12,10 +12,10 @@
     <methods>;
 }
 
-# AGMusic Android app & audio plugin classes (Media3, SAF, yt-dlp, WebView login)
--keep class com.agmusic.app.** { *; }
--keep class com.agmusic.audio.** { *; }
--keepclassmembers class com.agmusic.audio.** { *; }
+# Cueform Android app & audio plugin classes (Media3, SAF, yt-dlp, WebView login)
+-keep class com.cueform.** { *; }
+-keep class com.cueform.audio.** { *; }
+-keepclassmembers class com.cueform.audio.** { *; }
 
 # Embedded youtubedl-android / common / library classes
 -keep class com.yausername.youtubedl_android.** { *; }

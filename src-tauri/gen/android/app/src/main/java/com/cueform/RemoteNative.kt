@@ -1,4 +1,4 @@
-package com.agmusic.app
+package com.cueform
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -16,7 +16,7 @@ import org.json.JSONObject
 
 /** Persisted summary of the desktop's now-playing state, shared by the notification and the widget. */
 object RemoteState {
-  private const val PREFS = "vesper_remote_native"
+  private const val PREFS = "cueform_remote_native"
 
   fun save(ctx: Context, json: String) {
     ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("state", json).apply()
@@ -28,9 +28,9 @@ object RemoteState {
   }
 }
 
-const val ACTION_TOGGLE = "com.agmusic.app.REMOTE_TOGGLE"
-const val ACTION_NEXT = "com.agmusic.app.REMOTE_NEXT"
-const val ACTION_PREV = "com.agmusic.app.REMOTE_PREV"
+const val ACTION_TOGGLE = "com.cueform.REMOTE_TOGGLE"
+const val ACTION_NEXT = "com.cueform.REMOTE_NEXT"
+const val ACTION_PREV = "com.cueform.REMOTE_PREV"
 
 fun remoteActionIntent(ctx: Context, action: String, requestCode: Int): PendingIntent {
   val intent = Intent(ctx, RemoteControlReceiver::class.java).setAction(action)
@@ -41,7 +41,7 @@ fun remoteActionIntent(ctx: Context, action: String, requestCode: Int): PendingI
 
 /** Media-style notification (lock screen and shade) that controls the paired desktop. */
 object RemoteNotification {
-  private const val CHANNEL = "vesper_remote"
+  private const val CHANNEL = "cueform_remote"
   private const val ID = 4782
 
   fun refresh(ctx: Context) {
@@ -67,7 +67,7 @@ object RemoteNotification {
     )
     val title = s.optString("title").ifEmpty { "Nothing playing" }
     val host = s.optString("host").ifEmpty { "your computer" }
-    b.setSmallIcon(R.drawable.ic_stat_vesper)
+    b.setSmallIcon(R.drawable.ic_stat_cueform)
       .setContentTitle(title)
       .setContentText(s.optString("artist").ifEmpty { "Playing on $host" })
       .setSubText(host)
@@ -102,7 +102,7 @@ class RemoteControlReceiver : BroadcastReceiver() {
   }
 }
 
-/** Exposed to JS as `window.VesperRemoteNative`. */
+/** Exposed to JS as `window.CueformRemoteNative`. */
 class RemoteBridge(private val ctx: Context) {
   @JavascriptInterface
   fun update(json: String) {

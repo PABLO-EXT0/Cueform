@@ -1,3 +1,4 @@
+import icon from '../../assets/cueform.svg';
 import {
   Home,
   Library,
@@ -69,31 +70,16 @@ export function Sidebar({
       aria-label="Primary sidebar"
       className="v-glass-shell flex w-[64px] shrink-0 flex-col items-center justify-between rounded-full py-3"
     >
-      {/* Top: compact V chameleon badge + divider + 5 circular icon buttons */}
+      {/* Top: Cueform home button + divider + 5 circular icon buttons */}
       <div className="flex flex-col items-center">
         <button
           type="button"
-          title="Vesper Home"
-          aria-label="Vesper Home"
+          title="Cueform Home"
+          aria-label="Cueform Home"
           onClick={() => onSelectTab('home')}
           className="press flex h-10 w-10 items-center justify-center rounded-full border border-[rgba(var(--accent-rgb,228,190,120),0.4)] bg-[rgba(var(--accent-rgb,228,190,120),0.16)] text-[var(--accent-gold,#E4BE78)] shadow-[0_8px_20px_-8px_rgba(var(--accent-rgb,228,190,120),0.65)] transition-colors hover:bg-[rgba(var(--accent-rgb,228,190,120),0.24)]"
         >
-          <svg
-            width="18"
-            height="18"
-            viewBox="0 0 24 24"
-            fill="none"
-            aria-hidden="true"
-          >
-            <path
-              d="M6.5 7L12 17L17.5 7"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-            <circle cx="12" cy="6.75" r="1.4" fill="#F4F1EA" />
-          </svg>
+          <img src={icon} width={32} height={32} alt="" />
         </button>
 
         <div className="my-3 h-px w-7 bg-white/[0.12]" aria-hidden="true" />

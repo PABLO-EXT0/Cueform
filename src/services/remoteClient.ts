@@ -146,7 +146,7 @@ export function parsePairingPayload(text: string): PairingTarget {
   try {
     raw = JSON.parse(text);
   } catch {
-    throw new RemoteError('bad_payload', 'Not a Vesper pairing code.');
+    throw new RemoteError('bad_payload', 'Not a Cueform pairing code.');
   }
   const o = raw as Record<string, unknown> | null;
   if (

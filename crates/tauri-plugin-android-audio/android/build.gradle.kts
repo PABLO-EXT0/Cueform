@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "com.agmusic.audio"
+    namespace = "com.cueform.audio"
     compileSdk = 37
 
     defaultConfig {

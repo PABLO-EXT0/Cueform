@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-/// Standard error type returned by all AGMusic plugins and plugin-host operations.
+/// Standard error type returned by all Cueform plugins and plugin-host operations.
 #[derive(Debug, Error, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "message", rename_all = "snake_case")]
 pub enum PluginError {

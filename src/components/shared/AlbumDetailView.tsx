@@ -50,8 +50,8 @@ export function AlbumDetailView({
       event.preventDefault();
       onBack();
     };
-    window.addEventListener('agmusic:back', handleBack);
-    return () => window.removeEventListener('agmusic:back', handleBack);
+    window.addEventListener('cueform:back', handleBack);
+    return () => window.removeEventListener('cueform:back', handleBack);
   }, [onBack]);
 
   const albumQuery = useQuery({

@@ -1,4 +1,4 @@
-const KEY = 'vesper.remote.recentSearches';
+const KEY = 'cueform.remote.recentSearches';
 export const MAX_RECENT_SEARCHES = 8;
 
 function read(): string[] {

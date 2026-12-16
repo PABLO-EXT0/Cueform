@@ -76,10 +76,10 @@ export function RemoteControlPanel() {
             )}
             <span className="min-w-0 truncate">
               {offline
-                ? `Desktop offline. Open Vesper on ${name} and make sure Remote Control is on.`
+                ? `Desktop offline. Open Cueform on ${name} and make sure Remote Control is on.`
                 : trying
                   ? `Reconnecting to ${name}. Controls resume when it is back.`
-                  : 'Not connected. Check that the computer is on, Vesper is running and both are on the same Wi-Fi.'}
+                  : 'Not connected. Check that the computer is on, Cueform is running and both are on the same Wi-Fi.'}
             </span>
           </span>
           <div className="flex shrink-0 items-center gap-1.5">
@@ -124,9 +124,9 @@ export function RemoteControlPanel() {
               </h2>
               <p className="text-xs leading-relaxed text-[#A09A8E]">
                 {trying
-                  ? 'Waiting for desktop Vesper to respond on your local network.'
+                  ? 'Waiting for desktop Cueform to respond on your local network.'
                   : offline
-                    ? `Open Vesper on ${name} and turn on Remote Control.`
+                    ? `Open Cueform on ${name} and turn on Remote Control.`
                     : 'Check that both devices are on the same Wi-Fi and try again.'}
               </p>
             </div>

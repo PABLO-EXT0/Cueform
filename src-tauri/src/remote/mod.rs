@@ -91,7 +91,7 @@ fn detect_server_name() -> String {
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "Vesper".to_string())
+        .unwrap_or_else(|| "Cueform".to_string())
 }
 
 /// Private IPv4 addresses of this machine, for the pairing QR.

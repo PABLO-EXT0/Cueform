@@ -797,7 +797,7 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => {
             : null,
         }));
         if (typeof window !== 'undefined') {
-          window.dispatchEvent(new CustomEvent('agmusic:image-cache-cleared'));
+          window.dispatchEvent(new CustomEvent('cueform:image-cache-cleared'));
         }
       } catch (err) {
         set({ error: toErrorMessage(err) });

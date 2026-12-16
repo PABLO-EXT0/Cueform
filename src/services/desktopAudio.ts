@@ -1,6 +1,6 @@
 import { isTauriRuntime, setDesktopEq } from './tauri';
 
-const EQ_STORAGE_KEY = 'agmusic_desktop_eq_bands_v1';
+const EQ_STORAGE_KEY = 'cueform_desktop_eq_bands_v1';
 
 export const EQ_BAND_FREQUENCIES = [60, 230, 910, 3600, 14000] as const;
 export const EQ_BAND_LABELS = ['60 Hz', '230 Hz', '910 Hz', '3.6 kHz', '14 kHz'] as const;

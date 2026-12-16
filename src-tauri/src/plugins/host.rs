@@ -81,7 +81,7 @@ struct RegisteredPlugin {
     enabled: bool,
 }
 
-/// Central registry and async coordinator for all AGMusic plugins.
+/// Central registry and async coordinator for all Cueform plugins.
 pub struct PluginHost {
     db: Arc<Database>,
     plugins: RwLock<HashMap<String, RegisteredPlugin>>,
@@ -1158,7 +1158,7 @@ mod tests {
             name: id.to_uppercase(),
             version: "1.0.0".into(),
             description: "Test".into(),
-            author: "AGMusic".into(),
+            author: "Cueform".into(),
             capabilities: caps,
             icon: None,
             homepage: None,

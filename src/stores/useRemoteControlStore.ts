@@ -31,12 +31,12 @@ import { toErrorMessage } from './utils';
 // Phone side of LAN remote control. (The desktop Settings section lives in `useRemoteStore`.)
 // Non-secret host metadata is kept in localStorage; device tokens go through the secret store.
 
-const HOSTS_KEY = 'vesper.remote.hosts';
-const ACTIVE_KEY = 'vesper.remote.active';
-const AUTHED_KEY = 'vesper.remote.authed';
-const MODE_KEY = 'vesper.remote.mode';
-const KEEP_AWAKE_KEY = 'vesper.remote.keepAwake';
-const DEVICE_NAME = 'Vesper phone';
+const HOSTS_KEY = 'cueform.remote.hosts';
+const ACTIVE_KEY = 'cueform.remote.active';
+const AUTHED_KEY = 'cueform.remote.authed';
+const MODE_KEY = 'cueform.remote.mode';
+const KEEP_AWAKE_KEY = 'cueform.remote.keepAwake';
+const DEVICE_NAME = 'Cueform phone';
 
 export interface RemoteHost {
   /** Device id issued by the desktop at pairing; also the secret-store key suffix. */
@@ -739,7 +739,7 @@ export const useRemoteControlStore = create<RemoteControlState>((set, get) => {
     },
     saveQueueAsPlaylist: async (name) => {
       if (!get().features.includes(FEATURE_SAVE_QUEUE)) {
-        set({ error: 'Update Vesper on your computer to save the queue as a playlist.' });
+        set({ error: 'Update Cueform on your computer to save the queue as a playlist.' });
         return false;
       }
       const errBefore = get().error;
@@ -760,7 +760,7 @@ export const useRemoteControlStore = create<RemoteControlState>((set, get) => {
     setLike: (liked, track) => {
       if (track) {
         if (!get().features.includes(FEATURE_TARGET_TRACK)) {
-          set({ error: 'Update Vesper on your computer to like songs from the library.' });
+          set({ error: 'Update Cueform on your computer to like songs from the library.' });
           return Promise.resolve();
         }
         return run((c) => c.setLike(liked, track));
@@ -772,7 +772,7 @@ export const useRemoteControlStore = create<RemoteControlState>((set, get) => {
     },
     addToPlaylist: (playlistId, track) => {
       if (track && !get().features.includes(FEATURE_TARGET_TRACK)) {
-        set({ error: 'Update Vesper on your computer to add songs from the library to playlists.' });
+        set({ error: 'Update Cueform on your computer to add songs from the library to playlists.' });
         return Promise.resolve();
       }
       return run((c) => (track ? c.addToPlaylist(playlistId, track) : c.addToPlaylist(playlistId)));

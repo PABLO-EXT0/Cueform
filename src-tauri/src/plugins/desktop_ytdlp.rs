@@ -61,7 +61,7 @@ async fn download_managed_ytdlp(dest: &Path) -> AppResult<()> {
     let client = reqwest::Client::builder()
         .connect_timeout(YTDLP_CONNECT_TIMEOUT)
         .timeout(Duration::from_secs(120))
-        .user_agent("AGMusic/1.0")
+        .user_agent("Cueform/1.0")
         .build()
         .map_err(|err| AppError::Audio(format!("failed to build HTTP client: {err}")))?;
 

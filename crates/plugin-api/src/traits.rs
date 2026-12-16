@@ -7,7 +7,7 @@ use crate::models::{
     SearchType, StreamQuality, Track,
 };
 
-/// Base trait implemented by every AGMusic plugin.
+/// Base trait implemented by every Cueform plugin.
 #[async_trait]
 pub trait Plugin: Send + Sync {
     fn manifest(&self) -> &PluginManifest;

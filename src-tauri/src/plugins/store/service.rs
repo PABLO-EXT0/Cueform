@@ -64,7 +64,7 @@ impl StoreService {
         let client = Client::builder()
             .timeout(Duration::from_secs(60))
             .redirect(registry::https_redirect_policy())
-            .user_agent(concat!("vesper-plugin-store/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("cueform-plugin-store/", env!("CARGO_PKG_VERSION")))
             .build()
             .map_err(|e| AppError::Download(e.to_string()))?;
         Ok(Self {

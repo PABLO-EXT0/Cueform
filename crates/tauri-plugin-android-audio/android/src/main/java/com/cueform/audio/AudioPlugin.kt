@@ -1,4 +1,4 @@
-package com.agmusic.audio
+package com.cueform.audio
 
 import android.Manifest
 import android.app.Activity
@@ -996,7 +996,7 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     companion object {
-        private const val DOWNLOAD_CHANNEL_ID = "agmusic_downloads"
+        private const val DOWNLOAD_CHANNEL_ID = "cueform_downloads"
         private const val DOWNLOAD_NOTIFICATION_ID = 2001
     }
 
@@ -1062,7 +1062,7 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
                 builder.setContentIntent(contentIntent)
             }
 
-            val customIcon = activity.resources.getIdentifier("ic_stat_vesper", "drawable", activity.packageName)
+            val customIcon = activity.resources.getIdentifier("ic_stat_cueform", "drawable", activity.packageName)
             val activeIcon = if (customIcon != 0) customIcon else android.R.drawable.stat_sys_download
             val pausedIcon = if (customIcon != 0) customIcon else android.R.drawable.ic_media_pause
             val doneIcon = if (customIcon != 0) customIcon else android.R.drawable.stat_sys_download_done
@@ -1081,7 +1081,7 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
                 builder
                     .setSmallIcon(pausedIcon)
                     .setContentTitle("Downloads paused (${args.pausedCount} track$plural remaining)")
-                    .setContentText("Tap to open AGMusic and resume")
+                    .setContentText("Tap to open Cueform and resume")
                     .setOngoing(false)
                     .setAutoCancel(true)
                     .setProgress(100, pct, false)

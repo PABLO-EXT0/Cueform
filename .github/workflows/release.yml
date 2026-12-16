@@ -1,17 +1,22 @@
-name: Release Build & Auto-Update Feed
+name: Cueform Build & Separate Update Feed
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
+    paths-ignore: ["**.md"]
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish to the Cueform channel (never updates Vesper)
+        type: boolean
+        default: false
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: true
+  group: cueform-channel
+  cancel-in-progress: false
 
 jobs:
   prepare:
@@ -28,7 +33,7 @@ jobs:
         id: meta
         run: |
           VERSION="0.1.${GITHUB_RUN_NUMBER}"
-          TAG="v${VERSION}"
+          TAG="cueform-v${VERSION}"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
 
@@ -112,12 +117,12 @@ jobs:
           APPIMAGE_PATH=$(ls target/release/bundle/appimage/*.AppImage | head -n 1)
           ABS_APPIMAGE_PATH=$(readlink -f "$APPIMAGE_PATH")
 
-          rm -rf /tmp/vesper-appimage-repack
-          mkdir -p /tmp/vesper-appimage-repack
-          (cd /tmp/vesper-appimage-repack && APPIMAGE_EXTRACT_AND_RUN=1 "$ABS_APPIMAGE_PATH" --appimage-extract >/dev/null)
-          patchelf --remove-rpath /tmp/vesper-appimage-repack/squashfs-root/usr/bin/agmusic
+          rm -rf /tmp/cueform-appimage-repack
+          mkdir -p /tmp/cueform-appimage-repack
+          (cd /tmp/cueform-appimage-repack && APPIMAGE_EXTRACT_AND_RUN=1 "$ABS_APPIMAGE_PATH" --appimage-extract >/dev/null)
+          patchelf --remove-rpath /tmp/cueform-appimage-repack/squashfs-root/usr/bin/cueform
 
-          cat <<'EOF' > /tmp/vesper-appimage-repack/squashfs-root/AppRun
+          cat <<'EOF' > /tmp/cueform-appimage-repack/squashfs-root/AppRun
           #! /usr/bin/env bash
           set -e
           this_dir="$(readlink -f "$(dirname "$0")")"
@@ -127,8 +132,8 @@ jobs:
           # bundled WebKitGTK stalling on newer Wayland/NVIDIA drivers (e.g. Arch Linux),
           # while seamlessly falling back to the bundled libraries on older/minimal distros.
           if [ -z "${VESPER_USE_BUNDLED_LIBS:-}" ] && command -v ldd >/dev/null 2>&1; then
-            if ! ldd "$this_dir/usr/bin/agmusic" 2>/dev/null | grep -q "not found"; then
-              exec "$this_dir/usr/bin/agmusic" "$@"
+            if ! ldd "$this_dir/usr/bin/cueform" 2>/dev/null | grep -q "not found"; then
+              exec "$this_dir/usr/bin/cueform" "$@"
             fi
           fi
 
@@ -136,8 +141,8 @@ jobs:
           source "$this_dir"/apprun-hooks/"linuxdeploy-plugin-gtk.sh"
           exec "$this_dir"/AppRun.wrapped "$@"
           EOF
-          chmod 0755 /tmp/vesper-appimage-repack/squashfs-root/AppRun
-          chmod -R a+rX /tmp/vesper-appimage-repack/squashfs-root
+          chmod 0755 /tmp/cueform-appimage-repack/squashfs-root/AppRun
+          chmod -R a+rX /tmp/cueform-appimage-repack/squashfs-root
 
           APPIMAGETOOL=$(find "$HOME/.cache/tauri" -maxdepth 4 -type f \( -name "appimagetool*" -o -name "*appimagetool*" \) 2>/dev/null | head -n 1 || true)
           if [ -z "$APPIMAGETOOL" ]; then
@@ -146,12 +151,12 @@ jobs:
           fi
           chmod +x "$APPIMAGETOOL"
 
-          ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$APPIMAGETOOL" --no-appstream /tmp/vesper-appimage-repack/squashfs-root "$ABS_APPIMAGE_PATH"
+          ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$APPIMAGETOOL" --no-appstream /tmp/cueform-appimage-repack/squashfs-root "$ABS_APPIMAGE_PATH"
 
           rm -f "${ABS_APPIMAGE_PATH}.sig"
           npx tauri signer sign "$ABS_APPIMAGE_PATH"
           test -s "${ABS_APPIMAGE_PATH}.sig"
-          rm -rf /tmp/vesper-appimage-repack
+          rm -rf /tmp/cueform-appimage-repack
 
           mkdir -p dist-artifacts
           cp target/release/bundle/appimage/*.AppImage dist-artifacts/
@@ -302,9 +307,14 @@ jobs:
           export BINDGEN_EXTRA_CLANG_ARGS="--sysroot=${NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
           npx tauri android build --apk --target aarch64
           mkdir -p dist-artifacts
-          APK_OUT="dist-artifacts/Vesper-${RELEASE_VERSION}-android-arm64.apk"
+          APK_OUT="dist-artifacts/Cueform-${RELEASE_VERSION}-android-arm64.apk"
           cp src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk "$APK_OUT"
-          (cd dist-artifacts && sha256sum "Vesper-${RELEASE_VERSION}-android-arm64.apk" > "Vesper-${RELEASE_VERSION}-android-arm64.apk.sha256")
+          TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          "$TOOLS/apksigner" verify "$APK_OUT"
+          "$TOOLS/aapt2" dump badging "$APK_OUT" > "$RUNNER_TEMP/cueform-badging.txt"
+          grep -F "package: name='com.cueform' " "$RUNNER_TEMP/cueform-badging.txt"
+          grep -F "versionName='$RELEASE_VERSION'" "$RUNNER_TEMP/cueform-badging.txt"
+          (cd dist-artifacts && sha256sum "Cueform-${RELEASE_VERSION}-android-arm64.apk" > "Cueform-${RELEASE_VERSION}-android-arm64.apk.sha256")
           ls -lh dist-artifacts/
 
       - uses: actions/upload-artifact@v4
@@ -315,7 +325,10 @@ jobs:
   publish:
     needs: [prepare, build-linux, build-windows, build-android]
     runs-on: ubuntu-latest
+    if: ${{ github.repository == 'PABLO-EXT0/Cueform' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.publish) }}
     environment: release
+    permissions:
+      contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -331,7 +344,7 @@ jobs:
           mkdir -p final-release
           find release-assets -type f -exec cp {} final-release/ \;
 
-          NOTES_TEXT=$(cat final-release/release-notes.txt || echo "Vesper ${RELEASE_TAG}")
+          NOTES_TEXT=$(cat final-release/release-notes.txt || echo "Cueform ${RELEASE_TAG}")
           rm -f final-release/release-notes.txt
 
           APPIMAGE_PATH=$(find final-release -maxdepth 1 -name '*.AppImage' | head -n1)
@@ -390,6 +403,19 @@ jobs:
           gh release create "$RELEASE_TAG" final-release/* \
             --repo "$REPO" \
             --target "$GITHUB_SHA" \
-            --title "Vesper ${RELEASE_TAG}" \
+            --title "Cueform ${RELEASE_TAG}" \
             --notes-file "$RUNNER_TEMP/notes.md" \
-            --latest
+            --prerelease --latest=false
+
+          CHANNEL_TAG=cueform-channel
+          if gh release view "$CHANNEL_TAG" --repo "$REPO" >/dev/null 2>&1; then
+            test "$(gh release view "$CHANNEL_TAG" --repo "$REPO" --json isDraft,isPrerelease --jq '.isPrerelease and (.isDraft | not)')" = true
+            gh release upload "$CHANNEL_TAG" final-release/latest.json --repo "$REPO" --clobber
+          else
+            gh release create "$CHANNEL_TAG" final-release/latest.json \
+              --repo "$REPO" \
+              --target "$GITHUB_SHA" \
+              --title "Cueform update channel" \
+              --notes "Updater metadata only. Download installers from a versioned Cueform release." \
+              --prerelease --latest=false
+          fi

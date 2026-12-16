@@ -26,7 +26,7 @@ mod tests {
             "name": "Demo Provider",
             "version": "1.0.0",
             "description": "Test plugin",
-            "author": "AGMusic",
+            "author": "Cueform",
             "capabilities": ["catalog", "stream_resolver"]
         }"#;
         let manifest = PluginManifest::from_json_str(json).expect("valid manifest");
@@ -43,7 +43,7 @@ mod tests {
             "name": "Demo",
             "version": "1.0.0",
             "description": "Test",
-            "author": "AGMusic",
+            "author": "Cueform",
             "capabilities": ["catalog"]
         }"#;
         assert!(matches!(
@@ -56,7 +56,7 @@ mod tests {
             "name": "Demo",
             "version": "1.0.0",
             "description": "Test",
-            "author": "AGMusic",
+            "author": "Cueform",
             "capabilities": []
         }"#;
         assert!(matches!(

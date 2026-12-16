@@ -188,8 +188,8 @@ export function HomeView() {
       event.preventDefault();
       setSelectedPlaylist(null);
     };
-    window.addEventListener('agmusic:back', handleBack);
-    return () => window.removeEventListener('agmusic:back', handleBack);
+    window.addEventListener('cueform:back', handleBack);
+    return () => window.removeEventListener('cueform:back', handleBack);
   }, [selectedPlaylist]);
 
   const canQueryCatalog = isTauriRuntime() && Boolean(activeCatalogPluginId);
@@ -533,7 +533,7 @@ export function HomeView() {
                 </div>
                 <div className="min-w-0 flex-1 space-y-2">
                   <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--accent-gold,#E0BD7C)]">
-                    Vesper Audio
+                    Cueform Audio
                   </span>
                   <h1 className="truncate text-xl font-bold tracking-tight text-[#F4F1EA] sm:text-2xl">
                     Ready for lossless listening

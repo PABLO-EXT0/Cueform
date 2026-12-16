@@ -47,7 +47,7 @@ const SEARCH_TYPES: { id: SearchType; label: string }[] = [
   { id: 'playlist', label: 'Playlists' },
 ];
 
-const PENDING_SEARCH_KEY = 'agmusic:pendingSearch';
+const PENDING_SEARCH_KEY = 'cueform:pendingSearch';
 
 function AlbumGrid({
   albums,
@@ -288,8 +288,8 @@ function LyricsDrawerContent() {
       event.preventDefault();
       closeLyrics();
     };
-    window.addEventListener('agmusic:back', handleBack);
-    return () => window.removeEventListener('agmusic:back', handleBack);
+    window.addEventListener('cueform:back', handleBack);
+    return () => window.removeEventListener('cueform:back', handleBack);
   }, [closeLyrics]);
 
   useEffect(() => {
@@ -458,8 +458,8 @@ export function SearchView() {
       }
     };
 
-    window.addEventListener('agmusic:search', handleSearchEvent);
-    return () => window.removeEventListener('agmusic:search', handleSearchEvent);
+    window.addEventListener('cueform:search', handleSearchEvent);
+    return () => window.removeEventListener('cueform:search', handleSearchEvent);
   }, []);
 
   useEffect(() => {
@@ -495,8 +495,8 @@ export function SearchView() {
         setSuggestionQuery('');
       }
     };
-    window.addEventListener('agmusic:back', handleBack);
-    return () => window.removeEventListener('agmusic:back', handleBack);
+    window.addEventListener('cueform:back', handleBack);
+    return () => window.removeEventListener('cueform:back', handleBack);
   }, [selectedPlaylist, rawQuery]);
 
   const canQueryCatalog = isTauriRuntime() && Boolean(activeCatalogPluginId);
@@ -937,7 +937,7 @@ export function SearchView() {
               <div className="v-glass-tile rounded-[var(--r-card)] border-dashed px-4 py-12 text-center">
                 <Search className="mx-auto mb-2 h-6 w-6 text-[#6D685E]" strokeWidth={1.5} />
                 <p className="text-sm font-medium text-[#F4F1EA]">
-                  Search Vesper
+                  Search Cueform
                 </p>
                 <p className="mt-1 text-xs text-[#A09A8E]">
                   Find songs, music videos, albums, artists, and playlists

@@ -272,7 +272,7 @@ export function PlayerBar({ stageOpen, onToggleStage }: PlayerBarProps = {}) {
         style={{
           transform: swipeOffsetX !== 0 ? `translateX(${swipeOffsetX}px)` : undefined,
           transition:
-            swipeOffsetX !== 0 ? 'none' : 'transform var(--dur-base) var(--ease-vesper)',
+            swipeOffsetX !== 0 ? 'none' : 'transform var(--dur-base) var(--ease-cueform)',
         }}
       >
         <MiniPlayer
@@ -730,7 +730,7 @@ export function PlayerBar({ stageOpen, onToggleStage }: PlayerBarProps = {}) {
               style={{
                 background: `linear-gradient(to right, var(--accent-gold, #E4BE78) ${volumePct}%, rgba(255, 255, 255, 0.16) ${volumePct}%)`,
               }}
-              className="vesper-range h-[3px] w-14 shrink-0 rounded-full"
+              className="cueform-range h-[3px] w-14 shrink-0 rounded-full"
             />
 
             {onToggleStage && (

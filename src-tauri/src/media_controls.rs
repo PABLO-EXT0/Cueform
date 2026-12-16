@@ -1,5 +1,5 @@
 //! OS media controls integration (MPRIS on Linux, SMTC on Windows, Now Playing on macOS) via
-//! `souvlaki`. Exposes Vesper to media keys / desktop widgets and mirrors playback state to them.
+//! `souvlaki`. Exposes Cueform to media keys / desktop widgets and mirrors playback state to them.
 //!
 //! Failures are never fatal: if the platform backend (e.g. the D-Bus session bus) is unavailable,
 //! a warning is logged and the app continues without OS media controls.
@@ -34,7 +34,7 @@ pub enum MediaAction {
     SeekAbsoluteMs(u64),
 }
 
-/// Maps a souvlaki event to a [`MediaAction`]; `None` for events Vesper does not handle.
+/// Maps a souvlaki event to a [`MediaAction`]; `None` for events Cueform does not handle.
 pub fn action_for_event(event: &MediaControlEvent) -> Option<MediaAction> {
     let signed = |dir: &SeekDirection, ms: u64| match dir {
         SeekDirection::Forward => ms as i64,
@@ -103,7 +103,7 @@ fn track_key(track: &Option<Track>) -> Option<(String, String)> {
 /// (Windows only; pass `None` elsewhere). Never panics or returns an error.
 pub fn init(controller: Arc<PlaybackController>, hwnd: Option<usize>) {
     let spawned = std::thread::Builder::new()
-        .name("vesper-media-controls".into())
+        .name("cueform-media-controls".into())
         .spawn(move || run(controller, hwnd));
     if let Err(err) = spawned {
         warn!(error = %err, "failed to spawn media controls thread");
@@ -112,8 +112,8 @@ pub fn init(controller: Arc<PlaybackController>, hwnd: Option<usize>) {
 
 fn run(controller: Arc<PlaybackController>, hwnd: Option<usize>) {
     let config = PlatformConfig {
-        dbus_name: "vesper",
-        display_name: "Vesper",
+        dbus_name: "cueform",
+        display_name: "Cueform",
         hwnd: hwnd.map(|h| h as *mut std::ffi::c_void),
     };
     let mut controls = match MediaControls::new(config) {

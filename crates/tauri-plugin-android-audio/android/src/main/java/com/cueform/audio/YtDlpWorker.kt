@@ -1,4 +1,4 @@
-package com.agmusic.audio
+package com.cueform.audio
 
 import android.content.Context
 import android.util.Log
@@ -15,7 +15,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 
-private const val WORKER_TAG = "AGMusicYtDlpWorker"
+private const val WORKER_TAG = "CueformYtDlpWorker"
 private const val PROTO_PREFIX = "__AGYTDLP__:"
 private const val WORKER_READY_TIMEOUT_MS = 20_000L
 private const val DEFAULT_RESOLVE_TIMEOUT_MS = 35_000L

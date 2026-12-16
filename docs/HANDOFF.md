@@ -1,7 +1,7 @@
-# Vesper (AGMUSIC) — Engineering Handoff
+# Cueform (AGMUSIC) — Engineering Handoff
 
-> **Product Name:** Vesper (rebranded from AGMusic in Wave 1)  
-> **Internal Package / Bundle ID:** `com.agmusic.app` (preserved intentionally so Android, Linux, Windows, and updater feeds upgrade cleanly in-place without losing local SQLite libraries, downloads, or credentials)  
+> **Product Name:** Cueform (formerly Vesper / AGMusic)
+> **Internal Package / Bundle ID:** `com.cueform` (legacy application ID: `com.agmusic.app`; Android installs Cueform separately)
 > **Repository:** `https://github.com/PABLO-EXT0/agmusic` (branch: `main`)  
 > **Targets:** Linux (`AppImage`, `.deb`), Windows (`NSIS -setup.exe`), Android (`aarch64 APK`) — every push to `main` builds all 3 via [`.github/workflows/release.yml`](../.github/workflows/release.yml).
 
@@ -21,16 +21,16 @@
     - `/mjpeg/{id}?start_ms=...`: AppImage-sanitized `ffmpeg` MJPEG frame stream rendered via `fetch()` `ReadableStream` + `<canvas>` (`createImageBitmap`) on Linux desktop (completely sidesteps WebKitGTK's broken GStreamer video pipeline).
   - `audio/android.rs`: Tauri mobile bridge forwarding playback commands, headers, `skip_silence`, `pause_on_mute`, `resume_on_bluetooth`, and audio output device routing to Android Media3.
   - `core/cache.rs`: `CacheManager` tracking temporary stream caches (`agmusic-stream-*` / `vesper-stream-*`), enforcing oldest-first `song_cache_limit_mb`, and clearing song caches.
-  - `core/discord.rs`: Pure-Rust non-blocking Discord Rich Presence IPC worker thread (`discord-rich-presence = "1.1"`, hardcoded default App ID `1579132044141662360`) showing active track metadata or `"In Vesper"` idle state with the Vesper logo and `vortexmc.space` button on desktop; zero-cost no-op stub on Android/iOS.
+  - `core/discord.rs`: Pure-Rust non-blocking Discord Rich Presence IPC worker thread (`discord-rich-presence = "1.1"`, hardcoded default App ID `1579132044141662360`) showing active track metadata or `"In Cueform"` idle state with the Cueform logo and `vortexmc.space` button on desktop; zero-cost no-op stub on Android/iOS.
   - `plugins/`:
     - `plugins/ytmusic`: Pure-Rust InnerTube client (`ANDROID_VR`, `VISIONOS`, `TVHTML5_SIMPLY`, `IOS`) with optional cookie auth (`SAPISIDHASH` -> 256 kbps YouTube Music Premium streams with anonymous fallback), verified HTTP range probing for video streams, and AppImage-sanitized desktop `yt-dlp` fallback (`plugins/desktop_ytdlp.rs`).
-    - `src-tauri/src/plugins/extension320.rs`: Opt-in 320 kbps & Lossless (FLAC / ALAC via `?quality=lossless` with automatic fallback) extension source implementing the Vesper high-bitrate stream worker contract (`GET /search?q=`, `GET /stream/{id}`). Automatic fallback to YouTube Music on no-match/timeout/error.
+    - `src-tauri/src/plugins/extension320.rs`: Opt-in 320 kbps & Lossless (FLAC / ALAC via `?quality=lossless` with automatic fallback) extension source implementing the Cueform high-bitrate stream worker contract (`GET /search?q=`, `GET /stream/{id}`). Automatic fallback to YouTube Music on no-match/timeout/error.
   - `core/downloads.rs`: High-concurrency (`8` concurrent tracks, `6`-chunk `2 MiB` pipelined `googlevideo` transfers, `pool_max_idle_per_host(32)`).
   - `core/sync.rs`: Private GitHub Gist bidirectional sync (`agmusic-sync.json`) syncing **playlists (LWW + tombstones), liked tracks (LWW timestamps + unlike tombstones), cross-device downloads (LWW + tombstones, Wi-Fi-only gating on Android), and ALL syncable settings** listed below. Uses `30s` foreground polling, focus/visibility sync triggers, content-aware Gist diffs, and race-free queued resyncs.
   - `core/secrets.rs`: `HybridSecretStore` on desktop (OS Keyring primary + `FileSecretStore` fallback so large YouTube Music cookies >2560 UTF-16 bytes work on Windows) and `FileSecretStore` on Android.
 - **Android Native Bridge (`crates/tauri-plugin-android-audio/`)**:
-  - `PlaybackService.kt`: Media3 `MediaSessionService` + `ExoPlayer` using `YouTubeRangeDataSource` (`2 MiB` chunks, `15s` connect / `20s` read timeouts, 3-attempt chunk retry + read-error chunk reopen, safe cleanup), 3x backoff error retries + `PARTIAL_WAKE_LOCK` (`Vesper:TransitionWakeLock`) during background track transitions/reloads, `ForwardingPlayer` `COMMAND_PLAY_PAUSE` recovery (re-prepares `STATE_IDLE`/ended tracks or triggers Rust `"reload"` at current position when notification Play is clicked), `skipSilenceEnabled`, `AudioManager` volume-zero pause-on-mute observer, `AudioDeviceCallback` Bluetooth resume, `setPreferredAudioDevice` routing, and custom `ic_stat_vesper` monochrome notification icon.
-  - `AudioPlugin.kt`: Bridges Tauri commands, safely normalizes `file://` URIs, resets `STATE_IDLE` safely on `loadAndPlay` / `resume`, reports accurate `isPlaying` (`STATE_READY`), opens external `https://` links in system browser (`openExternalUrl` for Google Sign-In/Passkeys), embeds `youtubedl-android`, SAF folder importer, APK updater, and uses `ic_stat_vesper` on download notifications.
+  - `PlaybackService.kt`: Media3 `MediaSessionService` + `ExoPlayer` using `YouTubeRangeDataSource` (`2 MiB` chunks, `15s` connect / `20s` read timeouts, 3-attempt chunk retry + read-error chunk reopen, safe cleanup), 3x backoff error retries + `PARTIAL_WAKE_LOCK` (`Cueform:TransitionWakeLock`) during background track transitions/reloads, `ForwardingPlayer` `COMMAND_PLAY_PAUSE` recovery (re-prepares `STATE_IDLE`/ended tracks or triggers Rust `"reload"` at current position when notification Play is clicked), `skipSilenceEnabled`, `AudioManager` volume-zero pause-on-mute observer, `AudioDeviceCallback` Bluetooth resume, `setPreferredAudioDevice` routing, and custom `ic_stat_cueform` monochrome notification icon.
+  - `AudioPlugin.kt`: Bridges Tauri commands, safely normalizes `file://` URIs, resets `STATE_IDLE` safely on `loadAndPlay` / `resume`, reports accurate `isPlaying` (`STATE_READY`), opens external `https://` links in system browser (`openExternalUrl` for Google Sign-In/Passkeys), embeds `youtubedl-android`, SAF folder importer, APK updater, and uses `ic_stat_cueform` on download notifications.
   - `MainActivity.kt`: Enables `MIXED_CONTENT_ALWAYS_ALLOW` and `mediaPlaybackRequiresUserGesture = false` on WebView so `127.0.0.1` `<video>` proxy works seamlessly.
   - `src-tauri/gen/android/app/src/main/res/xml/network_security_config.xml`: Permits HTTP cleartext strictly for `127.0.0.1` and `localhost` so local video proxy works in release APKs.
 
@@ -49,7 +49,7 @@ cargo test --workspace
 CC_aarch64_linux_android=/opt/android-ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang \
 AR_aarch64_linux_android=/opt/android-ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar \
 CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=/opt/android-ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang \
-cargo check -p agmusic --target aarch64-linux-android
+cargo check -p cueform --target aarch64-linux-android
 
 # 3. Android Kotlin compilation check (explicit universal flavor task)
 cd src-tauri/gen/android && ./gradlew :tauri-plugin-android-audio:compileDebugKotlin :app:compileUniversalDebugKotlin :app:processUniversalDebugResources
@@ -98,10 +98,10 @@ Keys stored in SQLite `settings` and synchronized via `CloudSyncPayload.settings
 
 ---
 
-## 4. Vesper Feature Backlog
+## 4. Cueform Feature Backlog
 
 - **Wave 1 (Shipped in v0.1.21)**:
-  - Rebrand AGMusic -> **Vesper** + warm charcoal/gold icon & monochrome `ic_stat_vesper` notification icons
+  - Rebrand from AGMusic to Vesper + warm charcoal/gold icon & monochrome `ic_stat_cueform` notification icons
   - Global **Obsidian — Warm Charcoal & Gold** UI redesign + dynamic album-art backdrop + responsive verification (`375px` / `768px` / `1280px`)
   - Fix Android ~1:01 stream cutoff, silent timer, and offline switch crash
   - Live **Song | Video** segmented switch UI & initial video proxy architecture
@@ -114,11 +114,11 @@ Keys stored in SQLite `settings` and synchronized via `CloudSyncPayload.settings
   - Integrations: Desktop Discord Rich Presence (`discord-rich-presence`)
 - **Wave 2.1 (Shipped in v0.1.23 — Video, Android Reliability, Discord & Multi-Select)**:
   - Dedicated Cross-Platform Video Playback Fix (Linux AppImage `ffmpeg`/`yt-dlp` env sanitization + MJPEG `<canvas>` reader, InnerTube `IOS` client + 403 range probe, Android WebView mixed content + autoplay, Windows/Android `<video>` clock extrapolation)
-  - Android locked/minimized background transition WakeLock (`Vesper:TransitionWakeLock`), chunk read-retry recovery, 3x backoff retries, and notification Play button recovery (`"reload"` at saved position)
-  - Discord Rich Presence: hardcoded App ID `1579132044141662360`, `"In Vesper"` idle state with app logo, and clickable `vortexmc.space` button
+  - Android locked/minimized background transition WakeLock (`Cueform:TransitionWakeLock`), chunk read-retry recovery, 3x backoff retries, and notification Play button recovery (`"reload"` at saved position)
+  - Discord Rich Presence: hardcoded App ID `1579132044141662360`, `"In Cueform"` idle state with app logo, and clickable `vortexmc.space` button
   - UI fixes: PlayerBar desktop responsive flex layout eliminating bottom-right control overlap + Multi-Select (`Select` / `Select all` + floating `BulkSelectionBar`) to add multiple tracks to playlists at once
 - **Wave 2.2 (Shipped in v0.1.24 — Desktop System Tray)**:
-  - Desktop system tray (`tray-icon` in `src-tauri/src/lib.rs`) with `Show Vesper`, `Play / Pause`, `Next Track`, and `Quit Vesper` menu items; left-clicking/double-clicking tray restores window; closing the main desktop window hides Vesper to tray by default (`close_to_tray` setting synced via GitHub Gist) so Vesper is only exited via tray `Quit Vesper` (or disabling `Close to system tray` in Settings).
+  - Desktop system tray (`tray-icon` in `src-tauri/src/lib.rs`) with `Show Cueform`, `Play / Pause`, `Next Track`, and `Quit Cueform` menu items; left-clicking/double-clicking tray restores window; closing the main desktop window hides Cueform to tray by default (`close_to_tray` setting synced via GitHub Gist) so Cueform is only exited via tray `Quit Cueform` (or disabling `Close to system tray` in Settings).
 - **Wave 2.3 (Current Release — Bidirectional Like/Unlike & Fast Cross-Device Sync)**:
   - Replaced pure-union liked-track sync with timestamped LWW + unlike tombstones (`SyncedLikedTrack`, `DeletedLikeEntry`, `cloud_sync_unliked_tracks`) so unliking a track on desktop or phone removes it from both devices without resurrecting, while a newer re-like clears the tombstone.
   - Added race-free `pendingResync` queueing in `useSyncStore.syncNow`, `likesRemoved` library refresh triggers, `1.5s` mutation debounce, `30s` foreground polling + focus/visibility sync, and content-only Gist diff checks (`payload_content_equals`) to avoid redundant GitHub PATCH calls.
