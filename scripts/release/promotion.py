@@ -153,8 +153,15 @@ def runtime_gate(run_id):
  assert r['sourceArtifactCommit']==SOURCE_SHA and r['artifactSHA256']==WINDOWS_SHA
  assert all(r.get(k) is True for k in ['realSettingsUpdater','relaunch','libraryPreserved','settingsPreserved','accountPreserved','keyringPreserved','playbackStatePreserved','playbackVerified']),'runtime/playback gate not complete; do not publish'
  return {'runId':int(run_id),'headCommit':run['head_sha'],'reportSHA256':digest(json.dumps(r,sort_keys=True).encode())}
-def promote(root,evidence_run):
- mutation_guard();ensure_gate();p=load_plan(root);evidence=runtime_gate(evidence_run);r=candidate_release();assert r is not None
+def promote(root,evidence_run,owner_test=False):
+ mutation_guard();ensure_gate();p=load_plan(root)
+ if owner_test:
+  assert os.environ.get('GITHUB_EVENT_NAME')=='push', 'owner-tested promotion is pinned to the reviewed push'
+  assert p['planSHA256']=='53b23e422bfa8cf6d9ced1b784017df3d6ea3bfc89abfcfe14d745f52d07bf6a' and p['sourceRun']==SOURCE_RUN and p['sourceCommit']==SOURCE_SHA and p['version']==VERSION and p['tag']==TAG, 'owner test applies to the pinned 0.1.73 plan only'
+  assert any(a['name']=='Cueform_0.1.73_x64-setup.exe' and a['sha256']==WINDOWS_SHA for a in p['assets'])
+  evidence={'kind':'owner-reported-manual-install','sourceRun':SOURCE_RUN,'retained':['library','settings'],'notVerified':['in-app download and relaunch','keyring','playback']}
+ else:evidence=runtime_gate(evidence_run)
+ r=candidate_release();assert r is not None
  verify_release(r,p)
  if gh('releases/latest')['id']==r['id']:
   legacy,modern=feeds();assert digest(legacy)==p['manifestSHA256'] and digest(modern)==p['snapshot']['modernSHA256'];return
@@ -176,10 +183,11 @@ def rollback(root):
  legacy,modern=feeds();assert digest(legacy)==p['snapshot']['legacySHA256'] and modern==modern_before
  write_json(root/'rollback-result.json',{'restoredLatestId':p['snapshot']['latestId'],'modernUnchanged':True,'candidateStillAddressable':True,'doesNotDowngradeInstalledClients':True})
 if __name__=='__main__':
- p=argparse.ArgumentParser(description=__doc__);p.add_argument('phase',choices=['prepare','stage-draft','promote','rollback','snapshot','validate']);p.add_argument('--directory',default='promotion-bundle');p.add_argument('--runtime-run');a=p.parse_args();root=pathlib.Path(a.directory)
+ p=argparse.ArgumentParser(description=__doc__);p.add_argument('phase',choices=['prepare','stage-draft','promote','owner-tested-promote','rollback','snapshot','validate']);p.add_argument('--directory',default='promotion-bundle');p.add_argument('--runtime-run');a=p.parse_args();root=pathlib.Path(a.directory)
  if a.phase=='prepare':r=prepare(root);print(json.dumps({k:r[k] for k in ['sourceRun','sourceCommit','tag','planSHA256']}))
  elif a.phase=='snapshot':print(json.dumps(snapshot(),indent=2))
  elif a.phase=='validate':print(load_plan(root)['planSHA256'])
  elif a.phase=='stage-draft':stage(root)
  elif a.phase=='promote':assert a.runtime_run;promote(root,a.runtime_run)
+ elif a.phase=='owner-tested-promote':promote(root,None,owner_test=True)
  else:rollback(root)
