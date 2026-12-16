@@ -10,6 +10,8 @@ from pathlib import Path
 p = argparse.ArgumentParser(description=__doc__)
 p.add_argument('--platform', required=True, choices=['android', 'desktop'])
 p.add_argument('--version', required=True)
+p.add_argument('--desktop-product', choices=['AGMusic', 'Vesper'], default='Vesper',
+               help='Internal historical installer identity; choose from registry evidence')
 a = p.parse_args()
 parts = a.version.split('.')
 if len(parts) != 3 or any(not x.isdigit() for x in parts) or tuple(map(int, parts)) <= (0, 1, 72):
@@ -31,7 +33,7 @@ j['plugins']['updater']['endpoints'] = ['https://github.com/PABLO-EXT0/Cueform/r
 if a.platform == 'desktop':
     # Tauri NSIS derives its install/uninstall paths from productName; preserve it.
     # Window title, tray, UI, icon and artwork continue to say Cueform.
-    j['productName'] = 'Vesper'
+    j['productName'] = a.desktop_product
     replace('src-tauri/Cargo.toml', 'name = "cueform"', 'name = "agmusic"')
 conf.write_text(json.dumps(j, indent=2) + '\n')
 f = root / 'package.json'
@@ -54,4 +56,15 @@ if a.platform == 'android':
                 s = s.replace('"cueform_remote"', '"vesper_remote"')
                 s = s.replace('"cueform_downloads"', '"agmusic_downloads"')
                 f.write_text(s)
+    # Tauri validates the Java directory against the bundle identifier before
+    # building. Changing only package declarations is insufficient.
+    for before, after in [
+        ('src-tauri/gen/android/app/src/main/java/com/cueform',
+         'src-tauri/gen/android/app/src/main/java/com/agmusic/app'),
+        ('crates/tauri-plugin-android-audio/android/src/main/java/com/cueform/audio',
+         'crates/tauri-plugin-android-audio/android/src/main/java/com/agmusic/audio'),
+    ]:
+        source, destination = root / before, root / after
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        source.rename(destination)
 print(f'Prepared {a.platform} legacy identity for Cueform {a.version}. Build with --features legacy-install.')

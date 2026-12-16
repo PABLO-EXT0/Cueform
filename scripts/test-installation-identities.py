@@ -10,28 +10,32 @@ root = Path(__file__).resolve().parents[1]
 artwork = [p for base in (root / 'src-tauri/icons', root / 'src-tauri/gen/android/app/src/main/res')
            for p in base.rglob('*') if p.is_file() and
            (base.name == 'icons' or p.parent.name.startswith(('mipmap', 'drawable')))]
-for platform in ('android', 'desktop'):
+for platform, product in [('android', 'Vesper'), ('desktop', 'Vesper'), ('desktop', 'AGMusic')]:
     with tempfile.TemporaryDirectory() as d:
         dest = Path(d) / 'app'
         shutil.copytree(root, dest, ignore=shutil.ignore_patterns('.git', 'node_modules', 'target', 'dist'))
-        subprocess.run(['python3', str(dest / 'scripts/prepare-legacy-install.py'), '--platform', platform, '--version', '0.1.73'], check=True)
+        subprocess.run(['python3', str(dest / 'scripts/prepare-legacy-install.py'), '--platform', platform, '--version', '0.1.73', '--desktop-product', product], check=True)
         for asset in artwork:
             assert asset.read_bytes() == (dest / asset.relative_to(root)).read_bytes(), f'Artwork changed: {asset}'
         conf = json.loads((dest / 'src-tauri/tauri.conf.json').read_text())
         assert conf['identifier'] == 'com.agmusic.app'
+        assert conf['bundle']['windows']['nsis']['installerIcon'] == 'icons/icon.ico'
+        assert conf['bundle']['windows']['nsis']['uninstallerIcon'] == 'icons/icon.ico'
         assert conf['app']['windows'][0]['title'] == 'Cueform'
         assert conf['plugins']['updater']['endpoints'][0].endswith('/releases/latest/download/latest.json')
         if platform == 'android':
             gradle = (dest / 'src-tauri/gen/android/app/build.gradle.kts').read_text()
             assert 'applicationId = "com.agmusic.app"' in gradle
-            remote = (dest / 'src-tauri/gen/android/app/src/main/java/com/cueform/RemoteNative.kt').read_text()
+            remote = (dest / 'src-tauri/gen/android/app/src/main/java/com/agmusic/app/RemoteNative.kt').read_text()
             assert '"vesper_remote_native"' in remote
             assert 'package com.agmusic.app' in remote
+            assert (dest / 'src-tauri/gen/android/app/src/main/java/com/agmusic/app/MainActivity.kt').is_file()
+            assert (dest / 'crates/tauri-plugin-android-audio/android/src/main/java/com/agmusic/audio/AudioPlugin.kt').is_file()
             assert conf['productName'] == 'Cueform'
         else:
-            assert conf['productName'] == 'Vesper'
+            assert conf['productName'] == product
             assert 'name = "agmusic"' in (dest / 'src-tauri/Cargo.toml').read_text()
         result = subprocess.run(['python3', str(dest / 'scripts/prepare-legacy-install.py'), '--platform', platform, '--version', '0.1.73'], capture_output=True)
         assert result.returncode != 0, 'must reject a second mutation'
 assert json.loads((root / 'src-tauri/tauri.conf.json').read_text())['identifier'] == 'com.cueform'
-print('Cueform artwork preserved in both variants. Both variants and repeat-mutation guard passed; default Cueform identity preserved.')
+print('Cueform artwork preserved for Android and both desktop identities. Preparation and repeat-mutation guards passed; default Cueform identity preserved.')
