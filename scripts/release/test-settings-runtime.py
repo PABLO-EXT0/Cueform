@@ -28,7 +28,16 @@ leaf=(x509.CertificateBuilder().subject_name(x509.Name([x509.NameAttribute(NameO
 (base/'leaf.pem').write_bytes(leaf.public_bytes(serialization.Encoding.PEM)+ca.public_bytes(serialization.Encoding.PEM))
 (base/'leaf-key.pem').write_bytes(leaf_key.private_bytes(serialization.Encoding.PEM,serialization.PrivateFormat.PKCS8,serialization.NoEncryption()))
 thumb=ca.fingerprint(hashes.SHA1()).hex().upper()
-subprocess.run(['pwsh','-NoProfile','-NonInteractive','-Command',f"$ErrorActionPreference='Stop';$s=[Security.Cryptography.X509Certificates.X509Store]::new('Root','CurrentUser');$s.Open('ReadWrite');try{{$s.Add([Security.Cryptography.X509Certificates.X509Certificate2]::new('{base / 'ca.cer'}'))}}finally{{$s.Close()}}"],check=True,timeout=30)
+def remove_test_ca():
+    subprocess.run(['certutil','-user','-delstore','Root',thumb],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=30)
+try:
+    subprocess.run(['certutil','-user','-f','-addstore','Root',str(base/'ca.cer')],check=True,capture_output=True,text=True,timeout=30)
+    stored=subprocess.run(['certutil','-user','-store','Root',thumb],check=True,capture_output=True,text=True,timeout=30)
+    normalized=re.sub(r'[^0-9A-F]','',stored.stdout.upper())
+    assert thumb in normalized,'CurrentUser Root did not return the generated test CA fingerprint'
+except BaseException:
+    remove_test_ca()
+    raise
 context=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);context.load_cert_chain(base/'leaf.pem',base/'leaf-key.pem')
 class TLSRequest(http.server.BaseHTTPRequestHandler):
     def log_message(self,*args):pass
@@ -141,6 +150,6 @@ try:
 finally:
     (base/'runtime-result.json').write_text(json.dumps(result,indent=2)+'\n')
     server.shutdown()
-    subprocess.run(['pwsh','-NoProfile','-NonInteractive','-Command',f"$s=[Security.Cryptography.X509Certificates.X509Store]::new('Root','CurrentUser');$s.Open('ReadWrite');try{{$found=$s.Certificates.Find('FindByThumbprint','{thumb}',$false);foreach($c in $found){{$s.Remove($c)}}}}finally{{$s.Close()}}"],stdout=subprocess.DEVNULL,timeout=30)
+    remove_test_ca()
     # No synthetic credential values, proxy headers or TLS private key are emitted.
 print(json.dumps(result))
