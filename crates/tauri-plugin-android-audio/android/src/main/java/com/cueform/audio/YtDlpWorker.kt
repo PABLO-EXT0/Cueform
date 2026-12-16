@@ -325,7 +325,23 @@ CACHE_PARENT = os.environ.get("AGMUSIC_CACHE_PARENT") or CACHE_DIR
 WORKER_NAME = os.environ.get("AGMUSIC_WORKER_NAME", "worker")
 QJS_DAEMON_PATH = os.environ["AGMUSIC_QJS_DAEMON_JS"]
 
-QJS_DAEMON_JS = _ejs_solver.lib() + "\nObject.assign(globalThis, lib);\n" + _ejs_solver.core() + r'''
+QJS_DAEMON_JS = _ejs_solver.lib() + r'''
+Object.assign(globalThis, (lib && lib.lib) || lib || {});
+function require(name) {
+    const result = ((lib && lib.lib) || lib)[name];
+    if (!result) {
+        throw "Missing library: " + name;
+    }
+    return result;
+}
+if (typeof structuredClone !== "function") {
+    function structuredClone(x) { return JSON.parse(JSON.stringify(x)); }
+}
+''' + _ejs_solver.core() + r'''
+const __runJsc = typeof jsc === "function" ? jsc : (jsc && typeof jsc.default === "function" ? jsc.default : null);
+if (!__runJsc) {
+    throw new Error("yt_dlp_ejs core did not expose jsc solver function");
+}
 const __PP = Object.create(null);
 std.out.puts("READY\n");
 std.out.flush();
@@ -337,7 +353,7 @@ while ((line = std.in.getline()) !== null) {
         const key = msg.player_url;
         let pp = __PP[key] || msg.preprocessed_player;
         if (!pp) {
-            const out = jsc({
+            const out = __runJsc({
                 type: "player",
                 player: msg.player,
                 requests: msg.requests,
@@ -351,8 +367,8 @@ while ((line = std.in.getline()) !== null) {
             continue;
         }
         __PP[key] = pp;
-        // Run jsc({type: "preprocessed"}) cleanly per track because YouTube solver closures mutate state.
-        const out = jsc({
+        // Run __runJsc({type: "preprocessed"}) cleanly per track because YouTube solver closures mutate state.
+        const out = __runJsc({
             type: "preprocessed",
             preprocessed_player: pp,
             requests: msg.requests,
