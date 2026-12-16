@@ -1,12 +1,13 @@
 """Fresh hosted-Windows VM only: real shipped Settings updater against a local TLS fixture.
 No IPC mocking, no live-feed writes, no personal data, no credential/header logging.
 """
-import ctypes,datetime,hashlib,http.server,json,os,pathlib,re,socketserver,sqlite3,ssl,struct,subprocess,threading,time,wave
+import ctypes,datetime,faulthandler,hashlib,http.server,json,os,pathlib,re,socketserver,sqlite3,ssl,struct,subprocess,threading,time,wave
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes,serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
 from playwright.sync_api import sync_playwright
+faulthandler.dump_traceback_later(45,repeat=True)
 
 assert os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('RUNNER_OS')=='Windows' and os.environ.get('RUNNER_ENVIRONMENT')=='github-hosted','disposable hosted Windows only'
 base=pathlib.Path(os.environ['CUEFORM_RUNTIME_ROOT']);base.mkdir(exist_ok=True)
@@ -42,16 +43,20 @@ def remove_test_ca():
         if not crypt32.CertDeleteCertificateFromStore(ca_context):raise ctypes.WinError(ctypes.get_last_error())
         ca_context=ctypes.c_void_p()
 try:
+    print('runtime: opening CurrentUser Root store',flush=True)
     # CERT_STORE_PROV_SYSTEM_W=10 and CERT_SYSTEM_STORE_CURRENT_USER=0x00010000.
     store=crypt32.CertOpenStore(ctypes.c_void_p(10),0,None,0x00010000,'ROOT')
     if not store:raise ctypes.WinError(ctypes.get_last_error())
+    print('runtime: CurrentUser Root opened; adding generated CA',flush=True)
     try:
         der=(base/'ca.cer').read_bytes();encoded=ctypes.create_string_buffer(der)
         ok=crypt32.CertAddEncodedCertificateToStore(store,1,ctypes.cast(encoded,ctypes.POINTER(ctypes.c_ubyte)),len(der),3,ctypes.byref(ca_context))
         if not ok:raise ctypes.WinError(ctypes.get_last_error())
+        print('runtime: generated CA added; verifying fingerprint',flush=True)
         actual=(ctypes.c_ubyte*20)();size=ctypes.c_uint32(len(actual))
         if not crypt32.CertGetCertificateContextProperty(ca_context,3,actual,ctypes.byref(size)):raise ctypes.WinError(ctypes.get_last_error())
         assert bytes(actual[:size.value]).hex().upper()==thumb,'CurrentUser Root returned a different test CA fingerprint'
+        print('runtime: generated CA fingerprint verified',flush=True)
     finally:crypt32.CertCloseStore(store,0)
 except BaseException:
     remove_test_ca()
@@ -109,6 +114,7 @@ def settings(page):
     page.get_by_role('button',name='Check for updates',exact=True).wait_for()
 result={'sourceArtifactCommit':record['sourceCommit'],'artifactSHA256':record['sha256'],'realSettingsUpdater':False,'relaunch':False,'libraryPreserved':False,'settingsPreserved':False,'accountPreserved':False,'keyringPreserved':False,'playbackVerified':False}
 try:
+    print('runtime: starting genuine Vesper and connecting to its WebView',flush=True)
     with sync_playwright() as pw:
         browser,page=connect(pw)
         assert invoke(page,'check_for_update')['currentVersion']=='0.1.71'
