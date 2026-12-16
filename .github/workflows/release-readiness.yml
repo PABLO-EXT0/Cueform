@@ -1,0 +1,45 @@
+name: Cueform release readiness (no publication)
+on:
+  push:
+    branches: [staging/cueform-release-readiness]
+    paths: ["scripts/release/test-settings*", ".github/workflows/release-readiness.yml", "scripts/windows/verify-artifact.ps1"]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: cueform-release-readiness
+  cancel-in-progress: true
+jobs:
+  real-settings-updater:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@stable
+      - run: python -m pip install Pillow cryptography playwright
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-artifacts
+          path: candidate
+          run-id: 49757818255
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - shell: pwsh
+        run: ./scripts/windows/verify-artifact.ps1 -Directory candidate -Version 0.1.73 -ExpectedSourceCommit de026193c14eeeb83baabcd0d7041331eafd2bff
+      - shell: pwsh
+        run: ./scripts/windows/ensure-webview2.ps1
+      - name: Real shipped Settings updater, relaunch and synthetic state
+        timeout-minutes: 6
+        shell: pwsh
+        run: ./scripts/release/test-settings-runtime.ps1 -Candidate candidate
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-settings-runtime-result
+          path: ${{ runner.temp }}/cueform-real-settings-runtime/runtime-result.json
+          if-no-files-found: warn

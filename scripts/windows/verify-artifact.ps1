@@ -1,6 +1,7 @@
 param(
  [Parameter(Mandatory=$true)][string]$Directory,
  [Parameter(Mandatory=$true)][string]$Version,
+ [string]$ExpectedSourceCommit=$env:GITHUB_SHA,
  [switch]$WriteRecord
 )
 $ErrorActionPreference='Stop'
@@ -35,6 +36,6 @@ if ($WriteRecord) {
 } else {
  $record=Get-Content -LiteralPath $recordPath -Raw | ConvertFrom-Json
  if ($record.file -ne $exe.Name -or $record.version -ne $Version -or $record.sha256 -ne $hash -or
-     $record.signature -ne [IO.File]::ReadAllText($sig).Trim() -or $record.sourceCommit -ne $env:GITHUB_SHA) { throw 'Downloaded artifact differs from the build verification record' }
+     $record.signature -ne [IO.File]::ReadAllText($sig).Trim() -or $record.sourceCommit -ne $ExpectedSourceCommit) { throw 'Downloaded artifact differs from the build verification record' }
 }
 Write-Output "Verified exact final raw EXE, historical public keys, signed version, negative signature checks, hash and approved installer icons: $($exe.Name)"

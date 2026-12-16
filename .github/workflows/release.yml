@@ -323,6 +323,9 @@ jobs:
           path: dist-artifacts/*
 
   publish:
+    concurrency:
+      group: cueform-release-publication
+      cancel-in-progress: false
     needs: [prepare, build-linux, build-windows, build-android]
     runs-on: ubuntu-latest
     if: ${{ github.repository == 'PABLO-EXT0/Cueform' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.publish) }}

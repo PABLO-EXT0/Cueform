@@ -1,0 +1,32 @@
+name: Cueform promotion preview (read only)
+on:
+  push:
+    branches: [staging/cueform-release-readiness]
+    paths: ['scripts/release/promotion*', 'scripts/release/test-promotion*', '.github/workflows/promote-legacy.yml', '.github/workflows/promotion-preview.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+  deployments: read
+jobs:
+  verify-exact-release-plan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: python -m pip install cryptography
+      - run: python scripts/release/test-promotion.py
+      - name: Verify source bytes, APK identities, labels and both feeds without writes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/release/promotion.py prepare --directory promotion-preview
+      - uses: actions/upload-artifact@v4
+        with:
+          name: legacy-promotion-preview
+          path: promotion-preview

@@ -1,0 +1,123 @@
+name: Cueform protected legacy promotion
+on:
+  workflow_dispatch:
+    inputs:
+      phase:
+        type: choice
+        options: [stage-draft, promote, rollback]
+        default: stage-draft
+        required: true
+      staged_plan_run_id:
+        description: Successful stage-draft workflow run containing the reviewed plan
+        type: string
+      expected_plan_sha256:
+        description: Reviewed plan digest (required for promote or rollback)
+        type: string
+      runtime_run_id:
+        description: Passing real Settings/runtime evidence run (required for promote)
+        type: string
+permissions:
+  contents: read
+  actions: read
+  deployments: read
+jobs:
+  verify-plan:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: python -m pip install cryptography
+      - name: Prepare exact tested bytes and freeze both live channels
+        if: inputs.phase == 'stage-draft'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/release/promotion.py prepare --directory promotion-bundle
+      - name: Validate prior stage run identity
+        if: inputs.phase != 'stage-draft'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLAN_RUN: ${{ inputs.staged_plan_run_id }}
+        run: |
+          python - <<'PY'
+          import json,os,subprocess
+          run=os.environ['PLAN_RUN'];assert run.isdigit()
+          d=json.loads(subprocess.check_output(['gh','api','repos/PABLO-EXT0/Cueform/actions/runs/'+run]))
+          assert d['name']=='Cueform protected legacy promotion' and d['event']=='workflow_dispatch' and d['head_branch']=='main' and d['conclusion']=='success'
+          PY
+      - uses: actions/download-artifact@v4
+        if: inputs.phase != 'stage-draft'
+        with:
+          name: legacy-release-plan
+          path: promotion-bundle
+          run-id: ${{ inputs.staged_plan_run_id }}
+          github-token: ${{ github.token }}
+      - name: Verify immutable plan and explicit review digest
+        env:
+          PHASE: ${{ inputs.phase }}
+          EXPECTED: ${{ inputs.expected_plan_sha256 }}
+        run: |
+          ACTUAL=$(python scripts/release/promotion.py validate --directory promotion-bundle)
+          if [ "$PHASE" != stage-draft ]; then test -n "$EXPECTED" && test "$ACTUAL" = "$EXPECTED"; fi
+          echo "Reviewed plan SHA-256: $ACTUAL" >> "$GITHUB_STEP_SUMMARY"
+      - name: Require real Settings, relaunch, state, keyring and playback evidence
+        if: inputs.phase == 'promote'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUNTIME_RUN: ${{ inputs.runtime_run_id }}
+        run: |
+          python - <<'PY'
+          import importlib.util,os
+          s=importlib.util.spec_from_file_location('promotion','scripts/release/promotion.py');m=importlib.util.module_from_spec(s);s.loader.exec_module(m)
+          run=os.environ['RUNTIME_RUN'];assert run.isdigit();m.runtime_gate(run)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prepared-legacy-bundle
+          path: promotion-bundle
+  protected-release:
+    needs: verify-plan
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: release
+    concurrency:
+      group: cueform-release-publication
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      actions: read
+      deployments: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install cryptography
+      - uses: actions/download-artifact@v4
+        with:
+          name: prepared-legacy-bundle
+          path: promotion-bundle
+      - name: Perform only the explicitly approved release phase
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CUEFORM_PROTECTED_JOB: release
+          PHASE: ${{ inputs.phase }}
+          RUNTIME_RUN: ${{ inputs.runtime_run_id }}
+        run: |
+          case "$PHASE" in
+            stage-draft) python scripts/release/promotion.py stage-draft --directory promotion-bundle ;;
+            promote) python scripts/release/promotion.py promote --directory promotion-bundle --runtime-run "$RUNTIME_RUN" ;;
+            rollback) python scripts/release/promotion.py rollback --directory promotion-bundle ;;
+            *) exit 1 ;;
+          esac
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: legacy-release-plan
+          path: promotion-bundle
