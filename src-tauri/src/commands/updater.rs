@@ -4,8 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{AppError, AppResult};
 
-pub const UPDATER_FEED_URL: &str =
-    "https://github.com/PABLO-EXT0/cueform/releases/download/cueform-channel/latest.json";
+pub use crate::installation::UPDATER_FEED_URL;
 
 /// Cross-platform update availability status returned to the frontend.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

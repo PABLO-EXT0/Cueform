@@ -10,16 +10,20 @@ Choose a [Cueform release](https://github.com/PABLO-EXT0/Cueform/releases?q=cuef
 - **Linux (x86_64):** AppImage or Debian package
 - **Windows (x86_64):** setup installer
 
-After installing Cueform, check for updates in **Settings**. Cueform and Vesper use separate update feeds.
+After installing Cueform, check for updates in **Settings**. Each installation uses the update feed compatible with its package and storage identity.
 
-## Move your library from Vesper or AGMusic
+## Existing installations and library archives
 
-1. Update Vesper in place to [v0.1.71](https://github.com/PABLO-EXT0/Cueform/releases/tag/v0.1.71). Do not uninstall Vesper.
-2. In Vesper, open **Settings → Storage & Backup → Export for Cueform**. Save the ZIP somewhere with room for your music.
-3. Install Cueform alongside Vesper. In Cueform, open **Settings → Storage & Backup → Import from Vesper / AGMusic** and select the ZIP.
-4. Review the import report, restart Cueform, and check your playlists and offline music before removing Vesper. Keep the ZIP as a backup.
+Existing Cueform installations keep their current update channel and data. A staged
+compatibility build prepares Cueform as an in-place update for older installations,
+retaining their package, installer and storage identities. It is not released yet;
+see [release gates](docs/cueform-release-channel.md). Do not uninstall your player.
 
-Import merges playlists, likes, history, available audio, and missing preferences. Service credentials, pairing keys, and plugin code do not transfer. Reconnect those services in Cueform. If local tracks were skipped, restore Vesper's access to them or import the folder directly in Cueform.
+For an optional transfer between separate installations, open **Settings → Storage &
+Backup → Import library archive** and select an exported ZIP. JSON backups import
+playlists and likes only. Keep the source library and archive until you have checked
+your playlists and offline files. Service credentials, pairing keys and plugin code
+do not transfer through archives; reconnect those services in the destination.
 
 ## Features
 

@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Prepare a disposable checkout for a Cueform update of a pre-rebrand install.
+Never run in a working user installation. Does not publish or access user data.
+Build with --features legacy-install after this step.
+"""
+import argparse
+import json
+from pathlib import Path
+
+p = argparse.ArgumentParser(description=__doc__)
+p.add_argument('--platform', required=True, choices=['android', 'desktop'])
+p.add_argument('--version', required=True)
+a = p.parse_args()
+parts = a.version.split('.')
+if len(parts) != 3 or any(not x.isdigit() for x in parts) or tuple(map(int, parts)) <= (0, 1, 72):
+    p.error('version must be a numeric triplet greater than 0.1.72')
+root = Path(__file__).resolve().parents[1]
+def replace(path, before, after):
+    f = root / path
+    s = f.read_text()
+    if before not in s:
+        raise SystemExit(f'Expected source marker missing: {path}: {before}')
+    f.write_text(s.replace(before, after))
+conf = root / 'src-tauri/tauri.conf.json'
+j = json.loads(conf.read_text())
+if j['identifier'] != 'com.cueform':
+    raise SystemExit('Use a fresh Cueform checkout; variant was already prepared')
+j['identifier'] = 'com.agmusic.app'
+j['version'] = a.version
+j['plugins']['updater']['endpoints'] = ['https://github.com/PABLO-EXT0/Cueform/releases/latest/download/latest.json']
+if a.platform == 'desktop':
+    # Tauri NSIS derives its install/uninstall paths from productName; preserve it.
+    # Window title, tray, UI, icon and artwork continue to say Cueform.
+    j['productName'] = 'Vesper'
+    replace('src-tauri/Cargo.toml', 'name = "cueform"', 'name = "agmusic"')
+conf.write_text(json.dumps(j, indent=2) + '\n')
+f = root / 'package.json'
+j = json.loads(f.read_text()); j['version'] = a.version
+f.write_text(json.dumps(j, indent=2) + '\n')
+replace('Cargo.toml', 'version = "0.1.0"', f'version = "{a.version}"')
+if a.platform == 'android':
+    replace('src-tauri/gen/android/app/build.gradle.kts', 'com.cueform', 'com.agmusic.app')
+    # Preserve activity/widget/service class names, notification settings and prefs.
+    # Native library name and frontend bridge names remain paired with Cueform code.
+    for base, old, new in [
+        ('src-tauri/gen/android/app/src', 'com.cueform', 'com.agmusic.app'),
+        ('crates/tauri-plugin-android-audio', 'com.cueform.audio', 'com.agmusic.audio'),
+    ]:
+        for f in (root / base).rglob('*'):
+            if f.is_file() and f.suffix in ('.kt', '.kts', '.xml', '.rs'):
+                s = f.read_text()
+                s = s.replace(old, new)
+                s = s.replace('"cueform_remote_native"', '"vesper_remote_native"')
+                s = s.replace('"cueform_remote"', '"vesper_remote"')
+                s = s.replace('"cueform_downloads"', '"agmusic_downloads"')
+                f.write_text(s)
+print(f'Prepared {a.platform} legacy identity for Cueform {a.version}. Build with --features legacy-install.')

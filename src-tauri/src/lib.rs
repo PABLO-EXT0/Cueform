@@ -2,6 +2,7 @@ pub mod audio;
 pub mod commands;
 pub mod core;
 pub mod error;
+pub mod installation;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod media_controls;
 pub mod plugins;
@@ -172,8 +173,12 @@ pub fn run() {
 
     builder
         .setup(|app| {
+            // Refuse a mismatched feature/config before opening any user data.
+            if app.config().identifier != installation::APPLICATION_ID {
+                return Err("Installation identity does not match build mode".into());
+            }
             let app_data_dir = app.path().app_data_dir()?;
-            let db = Arc::new(Database::open(&app_data_dir.join("cueform.db"))?);
+            let db = Arc::new(Database::open(&app_data_dir.join(installation::DATABASE_FILENAME))?);
 
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             let secrets: Arc<dyn SecretStore> = Arc::new(HybridSecretStore::new(

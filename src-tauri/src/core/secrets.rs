@@ -7,7 +7,7 @@ use tracing::warn;
 use crate::error::{AppError, AppResult};
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-const KEYRING_SERVICE: &str = "com.cueform";
+use crate::installation::KEYRING_SERVICE;
 
 /// Abstraction for storing sensitive credentials (OAuth tokens, API keys, cookies).
 pub trait SecretStore: Send + Sync {

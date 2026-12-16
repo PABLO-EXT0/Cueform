@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 authors.workspace = true
 
+[features]
+# Internal identity for an in-place update of installations predating Cueform.
+legacy-install = []
+
 [lib]
 name = "cueform_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
