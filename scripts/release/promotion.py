@@ -161,7 +161,16 @@ def promote(root,evidence_run,owner_test=False):
   assert any(a['name']=='Cueform_0.1.73_x64-setup.exe' and a['sha256']==WINDOWS_SHA for a in p['assets'])
   evidence={'kind':'owner-reported-manual-install','sourceRun':SOURCE_RUN,'retained':['library','settings'],'notVerified':['in-app download and relaunch','keyring','playback']}
  else:evidence=runtime_gate(evidence_run)
- r=candidate_release();assert r is not None
+ if owner_test:
+  # GitHub's tag lookup does not resolve an unpublished draft. Read the
+  # release ID recorded by the already-approved, verified staging run.
+  staged=json.loads((root/'stage-result.json').read_text())
+  assert type(staged['releaseId']) is int and staged['releaseId']>0
+  assert staged['draft'] is True and staged['tag']==TAG and staged['planSHA256']==p['planSHA256'] and staged['sourceCommit']==SOURCE_SHA
+  r=gh(f"releases/{staged['releaseId']}")
+  assert r['id']==staged['releaseId'], 'staged release ID mismatch'
+ else:r=candidate_release()
+ assert r is not None
  verify_release(r,p)
  if gh('releases/latest')['id']==r['id']:
   legacy,modern=feeds();assert digest(legacy)==p['manifestSHA256'] and digest(modern)==p['snapshot']['modernSHA256'];return
