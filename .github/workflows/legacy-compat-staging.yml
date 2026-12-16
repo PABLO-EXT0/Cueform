@@ -1,6 +1,8 @@
 name: Cueform Legacy Compatibility Staging (artifacts only)
 
 on:
+  push:
+    branches: [staging/cueform-in-place-compat]
   workflow_dispatch:
     inputs:
       version:
@@ -30,7 +32,7 @@ jobs:
       - name: Compute release version and changelog
         id: meta
         env:
-          STAGING_VERSION: ${{ inputs.version }}
+          STAGING_VERSION: ${{ inputs.version || '0.1.73' }}
         run: |
           VERSION="${STAGING_VERSION}"
           TAG="cueform-legacy-v${VERSION}"
