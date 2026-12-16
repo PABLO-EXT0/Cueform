@@ -184,10 +184,19 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install public artifact verification dependency
+        run: python -m pip install Pillow
 
       - name: Prepare compatibility identity
         shell: bash
-        run: python scripts/prepare-legacy-install.py --platform desktop --version '${{ needs.prepare.outputs.version }}'
+        run: python scripts/prepare-legacy-install.py --platform desktop --windows-adapter --version '${{ needs.prepare.outputs.version }}'
 
       - uses: actions/setup-node@v4
         with:
@@ -233,6 +242,12 @@ jobs:
           cp target/release/bundle/nsis/*-setup.exe dist-artifacts/
           cp target/release/bundle/nsis/*-setup.exe.sig dist-artifacts/
           ls -la dist-artifacts/
+
+      - name: Verify final adapter using historic client contract
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+        run: ./scripts/windows/verify-artifact.ps1 -Directory dist-artifacts -Version $env:RELEASE_VERSION -WriteRecord
 
       - uses: actions/upload-artifact@v4
         with:
@@ -353,3 +368,63 @@ jobs:
         with:
           name: android-artifacts
           path: dist-artifacts/*
+
+  test-windows-upgrade:
+    name: Native Windows upgrade (${{ matrix.scenario }})
+    needs: [prepare, build-windows]
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [clean, AGMusic, Vesper, dual]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install icon verification dependency
+        run: python -m pip install Pillow
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-artifacts
+          path: windows-candidate
+
+      - name: Verify unchanged signed adapter from build artifact
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+        run: ./scripts/windows/verify-artifact.ps1 -Directory windows-candidate -Version $env:RELEASE_VERSION
+
+      - name: Exercise legacy manifest platform selection and HTTP payload
+        shell: pwsh
+        run: ./scripts/windows/test-artifact-download.ps1 -Directory windows-candidate
+
+      - name: Prepare WebView2 prerequisite on disposable runner
+        shell: pwsh
+        run: ./scripts/windows/ensure-webview2.ps1
+
+      - name: Run genuine historical native upgrade scenario
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          UPGRADE_SCENARIO: ${{ matrix.scenario }}
+        run: |
+          $record = Get-Content windows-candidate/artifact-record.json -Raw | ConvertFrom-Json
+          $adapter = Join-Path (Resolve-Path windows-candidate) $record.file
+          ./scripts/windows/test-native-adapter.ps1 -Scenario $env:UPGRADE_SCENARIO -Adapter $adapter -ExpectedVersion $env:RELEASE_VERSION -AllowDisposableRunner
+
+      - name: Upload public native test result
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-native-${{ matrix.scenario }}
+          path: ${{ runner.temp }}/cueform-native-test-result.json
+          if-no-files-found: warn

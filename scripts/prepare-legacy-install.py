@@ -12,7 +12,10 @@ p.add_argument('--platform', required=True, choices=['android', 'desktop'])
 p.add_argument('--version', required=True)
 p.add_argument('--desktop-product', choices=['AGMusic', 'Vesper'], default='Vesper',
                help='Internal historical installer identity; choose from registry evidence')
+p.add_argument('--windows-adapter', action='store_true', help='Use the single-installer Windows compatibility adapter')
 a = p.parse_args()
+if a.windows_adapter and a.platform != 'desktop':
+    p.error('--windows-adapter requires --platform desktop')
 parts = a.version.split('.')
 if len(parts) != 3 or any(not x.isdigit() for x in parts) or tuple(map(int, parts)) <= (0, 1, 72):
     p.error('version must be a numeric triplet greater than 0.1.72')
@@ -25,6 +28,8 @@ def replace(path, before, after):
     f.write_text(s.replace(before, after))
 conf = root / 'src-tauri/tauri.conf.json'
 j = json.loads(conf.read_text())
+if a.windows_adapter and (j['bundle'].get('resources') or j['bundle'].get('externalBin')):
+    raise SystemExit('Windows adapter currently supports the audited executable-only payload')
 if j['identifier'] != 'com.cueform':
     raise SystemExit('Use a fresh Cueform checkout; variant was already prepared')
 j['identifier'] = 'com.agmusic.app'
@@ -33,7 +38,9 @@ j['plugins']['updater']['endpoints'] = ['https://github.com/PABLO-EXT0/Cueform/r
 if a.platform == 'desktop':
     # Tauri NSIS derives its install/uninstall paths from productName; preserve it.
     # Window title, tray, UI, icon and artwork continue to say Cueform.
-    j['productName'] = a.desktop_product
+    j['productName'] = 'Cueform' if a.windows_adapter else a.desktop_product
+    if a.windows_adapter:
+        j['bundle']['windows']['nsis']['template'] = 'nsis/legacy-adapter.nsi'
     replace('src-tauri/Cargo.toml', 'name = "cueform"', 'name = "agmusic"')
 conf.write_text(json.dumps(j, indent=2) + '\n')
 f = root / 'package.json'
