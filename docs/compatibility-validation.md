@@ -37,3 +37,27 @@ Not passed / not performed:
 - Historical Windows AGMusic installer paths need detection and testing in addition
   to the prepared recent Vesper identity. This blocks a claim of universal legacy
   desktop upgrade compatibility.
+
+## Approved logo audit
+
+The existing main assets already use the approved gold waveform and cue-point
+diamond. No new artwork was generated. The desktop `icon.png` pixels exactly match
+the approved cloud `Cueform icon 512.png` (PNG encoding differs); the frontend SVG
+matches the approved SVG byte-for-byte. Visual inspection confirmed the tray,
+Android launcher and adaptive foreground use that mark. Windows ICO contains sizes
+16, 24, 32, 48, 64, 128 and 256. Tauri bundle config references the Cueform icon set;
+the window/taskbar default derives from it, and tray code loads `icons/tray.png`.
+
+Android manifests reference the launcher/round launcher; API 26 adaptive XML uses
+the waveform foreground and API 33 adds the Cueform monochrome drawable. The
+notification vector contains both waveform and diamond in white; playback,
+download and remote notifications reference `ic_stat_cueform`. The compatibility
+preparation tests now require desktop and Android artwork resources to remain
+byte-identical in both transformed variants, even when application/component IDs
+change. Thus retaining legacy IDs cannot restore the Vesper artwork.
+
+Native launcher, notification shade, installer, taskbar and tray rendering has not
+been tested on a device/desktop. The existing released APK obfuscates resource
+entry names, so a source-name ZIP lookup cannot verify its manifest/resource
+mapping. Inspect final signed staging resources with Android build tools and
+verify those runtime views as part of the native release gate.

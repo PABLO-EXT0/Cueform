@@ -6,11 +6,17 @@ import shutil
 import subprocess
 import tempfile
 root = Path(__file__).resolve().parents[1]
+# Canonical Cueform artwork must survive legacy identity preparation byte-for-byte.
+artwork = [p for base in (root / 'src-tauri/icons', root / 'src-tauri/gen/android/app/src/main/res')
+           for p in base.rglob('*') if p.is_file() and
+           (base.name == 'icons' or p.parent.name.startswith(('mipmap', 'drawable')))]
 for platform in ('android', 'desktop'):
     with tempfile.TemporaryDirectory() as d:
         dest = Path(d) / 'app'
         shutil.copytree(root, dest, ignore=shutil.ignore_patterns('.git', 'node_modules', 'target', 'dist'))
         subprocess.run(['python3', str(dest / 'scripts/prepare-legacy-install.py'), '--platform', platform, '--version', '0.1.73'], check=True)
+        for asset in artwork:
+            assert asset.read_bytes() == (dest / asset.relative_to(root)).read_bytes(), f'Artwork changed: {asset}'
         conf = json.loads((dest / 'src-tauri/tauri.conf.json').read_text())
         assert conf['identifier'] == 'com.agmusic.app'
         assert conf['app']['windows'][0]['title'] == 'Cueform'
@@ -28,4 +34,4 @@ for platform in ('android', 'desktop'):
         result = subprocess.run(['python3', str(dest / 'scripts/prepare-legacy-install.py'), '--platform', platform, '--version', '0.1.73'], capture_output=True)
         assert result.returncode != 0, 'must reject a second mutation'
 assert json.loads((root / 'src-tauri/tauri.conf.json').read_text())['identifier'] == 'com.cueform'
-print('Both variants and repeat-mutation guard passed; default Cueform identity preserved.')
+print('Cueform artwork preserved in both variants. Both variants and repeat-mutation guard passed; default Cueform identity preserved.')
