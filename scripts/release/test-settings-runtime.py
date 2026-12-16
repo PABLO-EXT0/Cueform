@@ -28,7 +28,7 @@ leaf=(x509.CertificateBuilder().subject_name(x509.Name([x509.NameAttribute(NameO
 (base/'leaf.pem').write_bytes(leaf.public_bytes(serialization.Encoding.PEM)+ca.public_bytes(serialization.Encoding.PEM))
 (base/'leaf-key.pem').write_bytes(leaf_key.private_bytes(serialization.Encoding.PEM,serialization.PrivateFormat.PKCS8,serialization.NoEncryption()))
 thumb=ca.fingerprint(hashes.SHA1()).hex().upper()
-subprocess.run(['powershell','-NoProfile','-Command',f'Import-Certificate -FilePath "{base / "ca.cer"}" -CertStoreLocation Cert:\\CurrentUser\\Root | Out-Null'],check=True)
+subprocess.run(['pwsh','-NoProfile','-NonInteractive','-Command',f"$ErrorActionPreference='Stop';$s=[Security.Cryptography.X509Certificates.X509Store]::new('Root','CurrentUser');$s.Open('ReadWrite');try{{$s.Add([Security.Cryptography.X509Certificates.X509Certificate2]::new('{base / 'ca.cer'}'))}}finally{{$s.Close()}}"],check=True)
 context=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);context.load_cert_chain(base/'leaf.pem',base/'leaf-key.pem')
 class TLSRequest(http.server.BaseHTTPRequestHandler):
     def log_message(self,*args):pass
@@ -141,6 +141,6 @@ try:
 finally:
     (base/'runtime-result.json').write_text(json.dumps(result,indent=2)+'\n')
     server.shutdown()
-    subprocess.run(['powershell','-NoProfile','-Command',f'Remove-Item -LiteralPath Cert:\\CurrentUser\\Root\\{thumb} -ErrorAction SilentlyContinue'],stdout=subprocess.DEVNULL)
+    subprocess.run(['pwsh','-NoProfile','-NonInteractive','-Command',f"$s=[Security.Cryptography.X509Certificates.X509Store]::new('Root','CurrentUser');$s.Open('ReadWrite');try{{$found=$s.Certificates.Find('FindByThumbprint','{thumb}',$false);foreach($c in $found){{$s.Remove($c)}}}}finally{{$s.Close()}}"],stdout=subprocess.DEVNULL)
     # No synthetic credential values, proxy headers or TLS private key are emitted.
 print(json.dumps(result))
