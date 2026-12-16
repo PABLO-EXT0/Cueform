@@ -15,7 +15,9 @@ def gh(path,method='GET',body=None):
  cmd=['gh','api',f'repos/{REPO}/'+path,'--method',method]
  if body is not None:cmd+=['--input','-']
  return json.loads(subprocess.check_output(cmd,input=json.dumps(body).encode() if body is not None else None))
-def raw_api(path):return subprocess.check_output(['gh','api',f'repos/{REPO}/'+path,'-H','Accept: application/octet-stream'])
+def raw_api(path):
+ accept='application/octet-stream' if path.startswith('releases/assets/') else 'application/json'
+ return subprocess.check_output(['gh','api',f'repos/{REPO}/'+path,'-H','Accept: '+accept])
 def public(url):
  assert urllib.parse.urlsplit(url).scheme=='https'
  with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'Cueform-release-verification'}),timeout=60) as r:return r.read()

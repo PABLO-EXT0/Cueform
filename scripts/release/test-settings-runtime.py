@@ -28,7 +28,7 @@ leaf=(x509.CertificateBuilder().subject_name(x509.Name([x509.NameAttribute(NameO
 (base/'leaf.pem').write_bytes(leaf.public_bytes(serialization.Encoding.PEM)+ca.public_bytes(serialization.Encoding.PEM))
 (base/'leaf-key.pem').write_bytes(leaf_key.private_bytes(serialization.Encoding.PEM,serialization.PrivateFormat.PKCS8,serialization.NoEncryption()))
 thumb=ca.fingerprint(hashes.SHA1()).hex().upper()
-subprocess.run(['pwsh','-NoProfile','-NonInteractive','-Command',f"$ErrorActionPreference='Stop';$s=[Security.Cryptography.X509Certificates.X509Store]::new('Root','CurrentUser');$s.Open('ReadWrite');try{{$s.Add([Security.Cryptography.X509Certificates.X509Certificate2]::new('{base / 'ca.cer'}'))}}finally{{$s.Close()}}"],check=True)
+subprocess.run(['pwsh','-NoProfile','-NonInteractive','-Command',f"$ErrorActionPreference='Stop';$s=[Security.Cryptography.X509Certificates.X509Store]::new('Root','CurrentUser');$s.Open('ReadWrite');try{{$s.Add([Security.Cryptography.X509Certificates.X509Certificate2]::new('{base / 'ca.cer'}'))}}finally{{$s.Close()}}"],check=True,timeout=30)
 context=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);context.load_cert_chain(base/'leaf.pem',base/'leaf-key.pem')
 class TLSRequest(http.server.BaseHTTPRequestHandler):
     def log_message(self,*args):pass
@@ -75,7 +75,7 @@ def connect(pw,timeout=120):
         except Exception:time.sleep(.5)
     raise RuntimeError('real application WebView did not become available')
 def invoke(page,command,args=None):
-    return page.evaluate('([command,args])=>window.__TAURI_INTERNALS__.invoke(command,args)',[command,args or {}])
+    return page.evaluate('([command,args])=>Promise.race([window.__TAURI_INTERNALS__.invoke(command,args),new Promise((_,reject)=>setTimeout(()=>reject(new Error("IPC timeout: "+command)),45000))])',[command,args or {}])
 def settings(page):
     page.get_by_role('button',name='Settings',exact=True).first.click()
     page.get_by_role('button',name=re.compile(r'^System')).first.click()
@@ -141,6 +141,6 @@ try:
 finally:
     (base/'runtime-result.json').write_text(json.dumps(result,indent=2)+'\n')
     server.shutdown()
-    subprocess.run(['pwsh','-NoProfile','-NonInteractive','-Command',f"$s=[Security.Cryptography.X509Certificates.X509Store]::new('Root','CurrentUser');$s.Open('ReadWrite');try{{$found=$s.Certificates.Find('FindByThumbprint','{thumb}',$false);foreach($c in $found){{$s.Remove($c)}}}}finally{{$s.Close()}}"],stdout=subprocess.DEVNULL)
+    subprocess.run(['pwsh','-NoProfile','-NonInteractive','-Command',f"$s=[Security.Cryptography.X509Certificates.X509Store]::new('Root','CurrentUser');$s.Open('ReadWrite');try{{$found=$s.Certificates.Find('FindByThumbprint','{thumb}',$false);foreach($c in $found){{$s.Remove($c)}}}}finally{{$s.Close()}}"],stdout=subprocess.DEVNULL,timeout=30)
     # No synthetic credential values, proxy headers or TLS private key are emitted.
 print(json.dumps(result))

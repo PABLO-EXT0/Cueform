@@ -34,6 +34,7 @@ jobs:
       - shell: pwsh
         run: ./scripts/windows/ensure-webview2.ps1
       - name: Real shipped Settings updater, relaunch and synthetic state
+        timeout-minutes: 6
         shell: pwsh
         run: ./scripts/release/test-settings-runtime.ps1 -Candidate candidate
       - uses: actions/upload-artifact@v4
