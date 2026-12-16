@@ -9,7 +9,7 @@ permissions:
   actions: read
 concurrency:
   group: cueform-release-readiness
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   real-settings-updater:
     runs-on: windows-latest
