@@ -7,6 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       publish:
+    concurrency:
+      group: cueform-release-publication
+      cancel-in-progress: false
         description: Publish to the Cueform channel (never updates Vesper)
         type: boolean
         default: false
