@@ -29,10 +29,10 @@ leaf=(x509.CertificateBuilder().subject_name(x509.Name([x509.NameAttribute(NameO
 (base/'leaf-key.pem').write_bytes(leaf_key.private_bytes(serialization.Encoding.PEM,serialization.PrivateFormat.PKCS8,serialization.NoEncryption()))
 thumb=ca.fingerprint(hashes.SHA1()).hex().upper()
 def remove_test_ca():
-    subprocess.run(['certutil','-user','-delstore','Root',thumb],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=30)
+    subprocess.run(['certutil','-user','-silent','-delstore','Root',thumb],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=30)
 try:
-    subprocess.run(['certutil','-user','-f','-addstore','Root',str(base/'ca.cer')],check=True,capture_output=True,text=True,timeout=30)
-    stored=subprocess.run(['certutil','-user','-store','Root',thumb],check=True,capture_output=True,text=True,timeout=30)
+    subprocess.run(['certutil','-user','-silent','-f','-addstore','Root',str(base/'ca.cer')],check=True,capture_output=True,text=True,timeout=30)
+    stored=subprocess.run(['certutil','-user','-silent','-store','Root',thumb],check=True,capture_output=True,text=True,timeout=30)
     normalized=re.sub(r'[^0-9A-F]','',stored.stdout.upper())
     assert thumb in normalized,'CurrentUser Root did not return the generated test CA fingerprint'
 except BaseException:
