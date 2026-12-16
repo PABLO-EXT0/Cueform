@@ -1766,7 +1766,7 @@ export function SettingsView() {
             </div>
 
             <div className={`${GLASS_SUBCARD_CLASS} space-y-2 p-4`}>
-              <h2 className="text-base font-semibold">Import from Vesper / AGMusic</h2>
+              <h2 className="text-base font-semibold">Import library archive</h2>
               <p className="text-xs text-[#A09A8E]">Choose the ZIP saved with Export for Cueform in the old app. This merges playlists, likes, history and available audio, and fills missing preferences. Keep the old app and review any skipped items.</p>
               <button type="button" className={`${GLASS_BTN_SECONDARY_CLASS} rounded-full px-4 py-2`}
                 disabled={!inTauri || backupBusy || importingFolder} onClick={() => void transferLibrary(false)}>
@@ -1790,7 +1790,7 @@ export function SettingsView() {
                       Playlists &amp; likes backup
                     </h2>
                     <p className="text-xs text-[#A09A8E]">
-                      Choose the JSON exported from Storage &amp; Backup in the old app. This imports playlists and likes. Settings, history and audio files are outside this backup. Keep Vesper installed and use Import audio folder for accessible files.
+                      Choose the JSON exported from Storage &amp; Backup in the old app. This imports playlists and likes. Settings, history and audio files are outside this backup. Keep your source library and use Import audio folder for accessible files.
                     </p>
                   </div>
                 </div>

@@ -1,8 +1,8 @@
-# Cueform (AGMUSIC) — Engineering Handoff
+# Cueform — Engineering Handoff
 
 > **Product Name:** Cueform (formerly Vesper / AGMusic)
-> **Internal Package / Bundle ID:** `com.cueform` (legacy application ID: `com.agmusic.app`; Android installs Cueform separately)
-> **Repository:** `https://github.com/PABLO-EXT0/agmusic` (branch: `main`)  
+> **Internal Package / Bundle ID:** `com.cueform` for existing Cueform installs; `com.agmusic.app` for the staged in-place compatibility variant
+> **Repository:** `https://github.com/PABLO-EXT0/Cueform` (branch: `main`)
 > **Targets:** Linux (`AppImage`, `.deb`), Windows (`NSIS -setup.exe`), Android (`aarch64 APK`) — every push to `main` builds all 3 via [`.github/workflows/release.yml`](../.github/workflows/release.yml).
 
 ---
