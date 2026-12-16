@@ -20,6 +20,8 @@ concurrency:
 
 jobs:
   prepare:
+    # The protected legacy staging push must not build or publish a modern update.
+    if: github.event_name != 'push' || github.event.head_commit.message != 'Stage signed Cueform 0.1.73 compatibility release'
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.meta.outputs.version }}
