@@ -28,13 +28,31 @@ leaf=(x509.CertificateBuilder().subject_name(x509.Name([x509.NameAttribute(NameO
 (base/'leaf.pem').write_bytes(leaf.public_bytes(serialization.Encoding.PEM)+ca.public_bytes(serialization.Encoding.PEM))
 (base/'leaf-key.pem').write_bytes(leaf_key.private_bytes(serialization.Encoding.PEM,serialization.PrivateFormat.PKCS8,serialization.NoEncryption()))
 thumb=ca.fingerprint(hashes.SHA1()).hex().upper()
+crypt32=ctypes.WinDLL('Crypt32.dll',use_last_error=True)
+crypt32.CertOpenStore.restype=ctypes.c_void_p
+crypt32.CertOpenStore.argtypes=[ctypes.c_void_p,ctypes.c_uint32,ctypes.c_void_p,ctypes.c_uint32,ctypes.c_wchar_p]
+crypt32.CertAddEncodedCertificateToStore.argtypes=[ctypes.c_void_p,ctypes.c_uint32,ctypes.POINTER(ctypes.c_ubyte),ctypes.c_uint32,ctypes.c_uint32,ctypes.POINTER(ctypes.c_void_p)]
+crypt32.CertGetCertificateContextProperty.argtypes=[ctypes.c_void_p,ctypes.c_uint32,ctypes.c_void_p,ctypes.POINTER(ctypes.c_uint32)]
+crypt32.CertDeleteCertificateFromStore.argtypes=[ctypes.c_void_p]
+crypt32.CertCloseStore.argtypes=[ctypes.c_void_p,ctypes.c_uint32]
+ca_context=ctypes.c_void_p()
 def remove_test_ca():
-    subprocess.run(['certutil','-user','-silent','-delstore','Root',thumb],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=30)
+    global ca_context
+    if ca_context.value:
+        if not crypt32.CertDeleteCertificateFromStore(ca_context):raise ctypes.WinError(ctypes.get_last_error())
+        ca_context=ctypes.c_void_p()
 try:
-    subprocess.run(['certutil','-user','-silent','-f','-addstore','Root',str(base/'ca.cer')],check=True,capture_output=True,text=True,timeout=30)
-    stored=subprocess.run(['certutil','-user','-silent','-store','Root',thumb],check=True,capture_output=True,text=True,timeout=30)
-    normalized=re.sub(r'[^0-9A-F]','',stored.stdout.upper())
-    assert thumb in normalized,'CurrentUser Root did not return the generated test CA fingerprint'
+    # CERT_STORE_PROV_SYSTEM_W=10 and CERT_SYSTEM_STORE_CURRENT_USER=0x00010000.
+    store=crypt32.CertOpenStore(ctypes.c_void_p(10),0,None,0x00010000,'ROOT')
+    if not store:raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        der=(base/'ca.cer').read_bytes();encoded=ctypes.create_string_buffer(der)
+        ok=crypt32.CertAddEncodedCertificateToStore(store,1,ctypes.cast(encoded,ctypes.POINTER(ctypes.c_ubyte)),len(der),3,ctypes.byref(ca_context))
+        if not ok:raise ctypes.WinError(ctypes.get_last_error())
+        actual=(ctypes.c_ubyte*20)();size=ctypes.c_uint32(len(actual))
+        if not crypt32.CertGetCertificateContextProperty(ca_context,3,actual,ctypes.byref(size)):raise ctypes.WinError(ctypes.get_last_error())
+        assert bytes(actual[:size.value]).hex().upper()==thumb,'CurrentUser Root returned a different test CA fingerprint'
+    finally:crypt32.CertCloseStore(store,0)
 except BaseException:
     remove_test_ca()
     raise
