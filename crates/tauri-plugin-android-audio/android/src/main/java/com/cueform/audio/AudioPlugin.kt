@@ -866,6 +866,8 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
                 .addOption("--no-check-formats")
                 .addOption("--skip-download")
                 .addOption("--dump-single-json")
+                .addOption("--extractor-args", "youtube:skip=hls,dash,translated_subs")
+                .addOption("--socket-timeout", "12")
                 .addOption("--cache-dir", cacheDir.absolutePath)
 
             if (!rawCookie.isNullOrEmpty()) {
