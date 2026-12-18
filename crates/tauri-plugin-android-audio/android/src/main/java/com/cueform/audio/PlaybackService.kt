@@ -9,6 +9,10 @@ import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.audiofx.LoudnessEnhancer
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -29,6 +33,7 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -46,6 +51,10 @@ import java.util.concurrent.atomic.AtomicReference
 private const val TAG = "CueformPlayback"
 private const val YOUTUBE_CHUNK_BYTES = 2_097_152L
 private const val LOUDNESS_TARGET_GAIN_MB = 400
+private const val STREAM_MAX_AGE_MS = 30L * 60L * 1000L
+private const val NETWORK_WAIT_TIMEOUT_MS = 60_000L
+private val RETRY_DELAYS_MS = longArrayOf(1_000L, 2_000L, 4_000L, 8_000L, 15_000L)
+private val EXPIRED_STREAM_HTTP_CODES = setOf(401, 403, 404, 410)
 
 /**
  * Thread-safe store holding custom HTTP request headers for the active media stream.
@@ -89,6 +98,23 @@ object PlaybackBridgeState {
     var lastMediaItem: MediaItem? = null
     @Volatile
     var lastPositionMs: Long = 0L
+
+    /** Wall-clock time (ms) when [lastMediaItem]'s stream URL was loaded by loadAndPlay. */
+    @Volatile
+    var lastLoadedAtMs: Long = 0L
+
+    /** True while the user wants audio playing (set by play/pause commands). Gates auto-retries. */
+    val userWantsPlay = AtomicBoolean(false)
+
+    /** True when the current stream URL is known to be stale and must be re-resolved before playing. */
+    val reloadRequired = AtomicBoolean(false)
+
+    /** Bumped whenever pending retries must be discarded (e.g. a new item was loaded). */
+    val retryGeneration = AtomicInteger(0)
+
+    @Volatile
+    var pendingRetryRunnable: Runnable? = null
+
     val pauseOnMuteEnabled = AtomicBoolean(false)
     val resumeOnBluetoothEnabled = AtomicBoolean(false)
     val preferredAudioDeviceId = AtomicReference<String?>(null)
@@ -97,6 +123,15 @@ object PlaybackBridgeState {
     var activePlayer: ExoPlayer? = null
     private var loudnessEnhancer: LoudnessEnhancer? = null
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    /** Invalidates scheduled retries and removes any that are still queued on the main looper. */
+    fun cancelPendingRetries() {
+        retryGeneration.incrementAndGet()
+        runOnMainLooper {
+            pendingRetryRunnable?.let { mainHandler.removeCallbacks(it) }
+            pendingRetryRunnable = null
+        }
+    }
 
     /** Updates silence skipping and applies it to the active [ExoPlayer] on the main looper. */
     @OptIn(UnstableApi::class)
@@ -117,6 +152,12 @@ object PlaybackBridgeState {
             val audioManager = context.getSystemService(AudioManager::class.java)
             audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
                 ?.firstOrNull { it.id.toString() == normalizedId }
+        }
+        if (normalizedId != null && targetDevice == null) {
+            // Preferred device is gone (unplugged / disconnected): forget it so routing falls back
+            // to the system default instead of retrying a stale id forever.
+            Log.w(TAG, "Preferred audio device $normalizedId not found; clearing preference")
+            preferredAudioDeviceId.set(null)
         }
         runOnMainLooper {
             activePlayer?.setPreferredAudioDevice(targetDevice)
@@ -275,9 +316,17 @@ private class YouTubeRangeDataSource(
             if (bytesRead == C.RESULT_END_OF_INPUT) {
                 val readFromChunk = chunkBytesRead
                 closeChunk()
-                if (readFromChunk > 0L && currentPos < endPos) {
-                    openNextChunk()
-                    continue
+                if (currentPos < endPos) {
+                    if (readFromChunk > 0L) {
+                        // Chunk ended early but delivered data: continue with the next chunk.
+                        openNextChunk()
+                        continue
+                    }
+                    // An empty chunk before the requested range was served. Throw so the player's
+                    // error/retry path runs instead of silently ending the track.
+                    throw IOException(
+                        "Unexpected end of stream at $currentPos of $endPos (chunk bytes read: $readFromChunk)"
+                    )
                 }
                 return C.RESULT_END_OF_INPUT
             }
@@ -427,6 +476,202 @@ class PlaybackService : MediaSessionService() {
     private var transitionWakeLock: PowerManager.WakeLock? = null
     @Volatile
     private var isServiceDestroyed = false
+    private var exoPlayer: ExoPlayer? = null
+    private var networkWaitCallback: ConnectivityManager.NetworkCallback? = null
+    private var networkWaitResume: Runnable? = null
+
+    /**
+     * Schedules the next in-place retry after [RETRY_DELAYS_MS] [attempt], tagged with the current
+     * retry generation so a later loadAndPlay silently invalidates it.
+     */
+    private fun scheduleRetry(attempt: Int) {
+        val generation = PlaybackBridgeState.retryGeneration.get()
+        val delayMs = RETRY_DELAYS_MS[attempt.coerceIn(0, RETRY_DELAYS_MS.size - 1)]
+        val runnable = Runnable {
+            PlaybackBridgeState.pendingRetryRunnable = null
+            if (!isRetryCurrent(generation)) return@Runnable
+            if (isNetworkAvailable()) {
+                attemptRetry(generation)
+            } else {
+                waitForNetworkThenRetry(generation)
+            }
+        }
+        PlaybackBridgeState.pendingRetryRunnable = runnable
+        mainHandler.postDelayed(runnable, delayMs)
+    }
+
+    private fun isRetryCurrent(generation: Int): Boolean {
+        return !isServiceDestroyed &&
+            generation == PlaybackBridgeState.retryGeneration.get() &&
+            PlaybackBridgeState.userWantsPlay.get()
+    }
+
+    private fun attemptRetry(generation: Int) {
+        if (!isRetryCurrent(generation)) return
+        val p = exoPlayer ?: return
+        runCatching {
+            val pos = p.currentPosition.coerceAtLeast(0L)
+            p.seekTo(pos)
+            p.prepare()
+            p.playWhenReady = true
+        }.onFailure { err ->
+            Log.w(TAG, "Stream retry failed: ${err.message}")
+        }
+    }
+
+    private fun isNetworkAvailable(): Boolean {
+        val cm = getSystemService(ConnectivityManager::class.java) ?: return true
+        return runCatching {
+            val active = cm.activeNetwork ?: return@runCatching false
+            cm.getNetworkCapabilities(active)
+                ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+        }.getOrDefault(true)
+    }
+
+    /** Waits for an INTERNET-capable network (max [NETWORK_WAIT_TIMEOUT_MS]) and then retries. */
+    private fun waitForNetworkThenRetry(generation: Int) {
+        val cm = getSystemService(ConnectivityManager::class.java)
+        if (cm == null) {
+            attemptRetry(generation)
+            return
+        }
+        cancelNetworkWait()
+        val resumed = AtomicBoolean(false)
+        val resume = Runnable {
+            if (resumed.compareAndSet(false, true)) {
+                cancelNetworkWait()
+                attemptRetry(generation)
+            }
+        }
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                mainHandler.post(resume)
+            }
+        }
+        networkWaitCallback = callback
+        networkWaitResume = resume
+        mainHandler.postDelayed(resume, NETWORK_WAIT_TIMEOUT_MS)
+        val request = NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .build()
+        runCatching { cm.registerNetworkCallback(request, callback) }
+            .onFailure { err ->
+                Log.w(TAG, "Network callback unavailable, retrying without waiting: ${err.message}")
+                mainHandler.post(resume)
+            }
+    }
+
+    private fun cancelNetworkWait() {
+        networkWaitResume?.let { mainHandler.removeCallbacks(it) }
+        networkWaitResume = null
+        networkWaitCallback?.let { callback ->
+            runCatching {
+                getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(callback)
+            }
+        }
+        networkWaitCallback = null
+    }
+
+    /** Saves position and item so a reload can resume; leaves the player's queue untouched. */
+    private fun saveResumePoint() {
+        val p = exoPlayer ?: return
+        if (p.mediaItemCount > 0) {
+            PlaybackBridgeState.lastPositionMs = p.currentPosition.coerceAtLeast(0L)
+            p.currentMediaItem?.let { PlaybackBridgeState.lastMediaItem = it }
+        }
+    }
+
+    /** Asks Rust to re-resolve a fresh stream URL (pendingAction "reload") and reports why. */
+    private fun requestReload(message: String) {
+        saveResumePoint()
+        PlaybackBridgeState.lastError.set(message)
+        PlaybackBridgeState.reloadRequired.set(true)
+        PlaybackBridgeState.pendingAction.set("reload")
+        acquireTransitionWakeLock()
+    }
+
+    /**
+     * Records that the stream needs a reload without signalling Rust. Used while the user is paused,
+     * so a stale error never auto-starts playback; the next play() performs the reload.
+     */
+    private fun markReloadRequiredSilently() {
+        saveResumePoint()
+        PlaybackBridgeState.reloadRequired.set(true)
+    }
+
+    private fun isStreamStale(item: MediaItem?): Boolean {
+        if (item == null) return false
+        if (item.localConfiguration?.uri?.scheme == "file") return false
+        return System.currentTimeMillis() - PlaybackBridgeState.lastLoadedAtMs > STREAM_MAX_AGE_MS
+    }
+
+    /** Walks the cause chain and returns the HTTP status of the first InvalidResponseCodeException. */
+    private fun findHttpStatusCode(error: Throwable): Int? {
+        var current: Throwable? = error
+        var depth = 0
+        while (current != null && depth < 8) {
+            if (current is HttpDataSource.InvalidResponseCodeException) {
+                return current.responseCode
+            }
+            val next = current.cause
+            if (next === current) break
+            current = next
+            depth++
+        }
+        return null
+    }
+
+    private fun playWhenReadyReasonName(reason: Int): String {
+        return when (reason) {
+            Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST -> "USER_REQUEST"
+            Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS -> "AUDIO_FOCUS_LOSS"
+            Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY -> "AUDIO_BECOMING_NOISY"
+            Player.PLAY_WHEN_READY_CHANGE_REASON_REMOTE -> "REMOTE"
+            Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM -> "END_OF_MEDIA_ITEM"
+            else -> "UNKNOWN($reason)"
+        }
+    }
+
+    /**
+     * Single play entry point shared by the ForwardingPlayer, Bluetooth auto-resume and session
+     * resumption. Never replays an old stream URL: if it is stale, errored or idle, it requests a
+     * fresh URL from Rust instead.
+     */
+    private fun handlePlayOrRecover(p: ExoPlayer) {
+        val cachedItem = PlaybackBridgeState.lastMediaItem
+        val isLocal = cachedItem?.localConfiguration?.uri?.scheme == "file"
+        // Error paths that need a fresh URL set reloadRequired; playerError alone is not checked so a
+        // freshly loaded item (setMediaItem + prepare from loadAndPlay) never loops into a reload.
+        val needsFreshUrl = p.mediaItemCount == 0 ||
+            PlaybackBridgeState.reloadRequired.get() ||
+            isStreamStale(cachedItem) ||
+            (p.playbackState == Player.STATE_IDLE && !isLocal)
+
+        if (needsFreshUrl) {
+            if (p.mediaItemCount > 0) {
+                PlaybackBridgeState.lastPositionMs = p.currentPosition.coerceAtLeast(0L)
+            }
+            cancelRetriesForReload()
+            PlaybackBridgeState.reloadRequired.set(true)
+            PlaybackBridgeState.pendingAction.set("reload")
+            acquireTransitionWakeLock()
+            return
+        }
+
+        PlaybackBridgeState.autoRetryCount.set(0)
+        if (p.playbackState == Player.STATE_IDLE) {
+            p.seekTo(p.currentPosition.coerceAtLeast(0L))
+            p.prepare()
+        } else if (p.playbackState == Player.STATE_ENDED) {
+            p.seekTo(0L)
+        }
+        p.play()
+    }
+
+    private fun cancelRetriesForReload() {
+        PlaybackBridgeState.cancelPendingRetries()
+        cancelNetworkWait()
+    }
 
     private fun acquireTransitionWakeLock() {
         val powerManager = getSystemService(PowerManager::class.java) ?: return
@@ -474,6 +719,7 @@ class PlaybackService : MediaSessionService() {
             .build()
 
         PlaybackBridgeState.activePlayer = player
+        exoPlayer = player
         player.skipSilenceEnabled = PlaybackBridgeState.skipSilenceEnabled.get()
         player.volume = PlaybackBridgeState.userVolume
         PlaybackBridgeState.preferredAudioDeviceId.get()?.let { preferredId ->
@@ -491,11 +737,14 @@ class PlaybackService : MediaSessionService() {
                 }
                 if (hasBluetoothOutput && PlaybackBridgeState.resumeOnBluetoothEnabled.get()) {
                     mainHandler.post {
-                        if (!isServiceDestroyed && player.mediaItemCount > 0 && !player.isPlaying) {
-                            if (player.playbackState == Player.STATE_IDLE) {
-                                player.prepare()
-                            }
-                            player.play()
+                        if (!isServiceDestroyed &&
+                            player.mediaItemCount > 0 &&
+                            !player.isPlaying &&
+                            player.playerError == null &&
+                            !PlaybackBridgeState.reloadRequired.get()
+                        ) {
+                            PlaybackBridgeState.userWantsPlay.set(true)
+                            handlePlayOrRecover(player)
                         }
                     }
                 }
@@ -549,41 +798,53 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                Log.i(TAG, "isPlaying changed: $isPlaying, state=${player.playbackState}")
                 if (player.mediaItemCount > 0) {
                     PlaybackBridgeState.lastPositionMs = player.currentPosition.coerceAtLeast(0L)
                     player.currentMediaItem?.let { PlaybackBridgeState.lastMediaItem = it }
                 }
             }
 
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                Log.i(
+                    TAG,
+                    "playWhenReady changed: $playWhenReady, reason=${playWhenReadyReasonName(reason)}"
+                )
+                // Headphones unplugged: the user effectively paused, so do not auto-retry into playback.
+                if (!playWhenReady &&
+                    reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY
+                ) {
+                    PlaybackBridgeState.userWantsPlay.set(false)
+                }
+            }
+
+            @OptIn(UnstableApi::class)
             override fun onPlayerError(error: PlaybackException) {
                 Log.e(TAG, "ExoPlayer error: ${error.errorCodeName} - ${error.message}", error)
-                val retryDelaysMs = longArrayOf(500L, 1_500L, 3_000L)
+                if (!PlaybackBridgeState.userWantsPlay.get()) {
+                    // Paused: never start playback from an error. Remember that the URL is stale and
+                    // let the next play() request a fresh one.
+                    markReloadRequiredSilently()
+                    return
+                }
+
+                val httpStatus = findHttpStatusCode(error)
+                if (httpStatus != null && httpStatus in EXPIRED_STREAM_HTTP_CODES) {
+                    // Signed googlevideo URL expired: retrying the same URL can never succeed.
+                    Log.w(TAG, "Stream URL expired (HTTP $httpStatus); requesting a fresh URL")
+                    cancelRetriesForReload()
+                    requestReload("stream expired (HTTP $httpStatus)")
+                    return
+                }
+
                 val attempt = PlaybackBridgeState.autoRetryCount.getAndIncrement()
-                if (attempt < retryDelaysMs.size) {
+                if (attempt < RETRY_DELAYS_MS.size) {
                     acquireTransitionWakeLock()
-                    val delayMs = retryDelaysMs[attempt]
-                    mainHandler.postDelayed({
-                        if (!isServiceDestroyed) {
-                            runCatching {
-                                val pos = player.currentPosition.coerceAtLeast(0L)
-                                player.seekTo(pos)
-                                player.prepare()
-                                player.playWhenReady = true
-                            }
-                        }
-                    }, delayMs)
+                    scheduleRetry(attempt)
                 } else {
-                    PlaybackBridgeState.lastPositionMs = player.currentPosition.coerceAtLeast(0L)
-                    player.currentMediaItem?.let { PlaybackBridgeState.lastMediaItem = it }
-                    PlaybackBridgeState.lastError.set(error.message ?: error.errorCodeName)
-                    acquireTransitionWakeLock()
-                    // Retries exhausted: reset the player so it cannot hang in a loading/error
-                    // state; an empty queue makes the next play() request a clean reload.
-                    runCatching {
-                        player.stop()
-                        player.clearMediaItems()
-                    }
-                    PlaybackBridgeState.pendingAction.set("reload")
+                    // Retries exhausted: keep position and item, let Rust reload with a fresh URL.
+                    cancelRetriesForReload()
+                    requestReload(error.message ?: error.errorCodeName)
                 }
             }
 
@@ -599,6 +860,7 @@ class PlaybackService : MediaSessionService() {
                 if (playbackState == Player.STATE_READY) {
                     PlaybackBridgeState.autoRetryCount.set(0)
                     PlaybackBridgeState.lastError.set(null)
+                    PlaybackBridgeState.reloadRequired.set(false)
                     releaseTransitionWakeLock()
                 } else if (playbackState == Player.STATE_ENDED) {
                     acquireTransitionWakeLock()
@@ -635,47 +897,28 @@ class PlaybackService : MediaSessionService() {
                 }
             }
 
-            private fun handlePlayOrRecover() {
-                if (player.mediaItemCount == 0 ||
-                    (player.playerError != null && PlaybackBridgeState.lastError.get() != null)
-                ) {
-                    val cachedItem = PlaybackBridgeState.lastMediaItem
-                    val cachedPos = PlaybackBridgeState.lastPositionMs.coerceAtLeast(0L)
-                    if (cachedItem != null && PlaybackBridgeState.lastError.get() == null) {
-                        player.setMediaItem(cachedItem, cachedPos)
-                        player.prepare()
-                        super.play()
-                    } else {
-                        acquireTransitionWakeLock()
-                        PlaybackBridgeState.pendingAction.set("reload")
-                        if (cachedItem != null) {
-                            PlaybackBridgeState.lastError.set(null)
-                            PlaybackBridgeState.autoRetryCount.set(0)
-                            player.setMediaItem(cachedItem, cachedPos)
-                            player.prepare()
-                            super.play()
-                        }
-                    }
-                    return
-                }
-                if (player.playerError != null || player.playbackState == Player.STATE_IDLE) {
-                    PlaybackBridgeState.autoRetryCount.set(0)
-                    player.seekTo(player.currentPosition.coerceAtLeast(0L))
-                    player.prepare()
-                } else if (player.playbackState == Player.STATE_ENDED) {
-                    player.seekTo(0L)
-                }
-                super.play()
+            override fun play() {
+                PlaybackBridgeState.userWantsPlay.set(true)
+                handlePlayOrRecover(player)
             }
 
-            override fun play() {
-                handlePlayOrRecover()
+            override fun pause() {
+                PlaybackBridgeState.userWantsPlay.set(false)
+                super.pause()
+            }
+
+            override fun stop() {
+                // A stopped player must not be revived by the error-retry path.
+                PlaybackBridgeState.userWantsPlay.set(false)
+                super.stop()
             }
 
             override fun setPlayWhenReady(playWhenReady: Boolean) {
                 if (playWhenReady) {
-                    handlePlayOrRecover()
+                    PlaybackBridgeState.userWantsPlay.set(true)
+                    handlePlayOrRecover(player)
                 } else {
+                    PlaybackBridgeState.userWantsPlay.set(false)
                     super.setPlayWhenReady(false)
                 }
             }
@@ -723,6 +966,14 @@ class PlaybackService : MediaSessionService() {
                 controller: MediaSession.ControllerInfo
             ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
                 val item = PlaybackBridgeState.lastMediaItem
+                if (item != null && (isStreamStale(item) || PlaybackBridgeState.reloadRequired.get())) {
+                    // Do not replay an expired URL: hand off to Rust to resolve a fresh one.
+                    PlaybackBridgeState.reloadRequired.set(true)
+                    PlaybackBridgeState.pendingAction.set("reload")
+                    return Futures.immediateFuture(
+                        MediaSession.MediaItemsWithStartPosition(emptyList(), 0, C.TIME_UNSET)
+                    )
+                }
                 if (item != null) {
                     val pos = PlaybackBridgeState.lastPositionMs.coerceAtLeast(0L)
                     return Futures.immediateFuture(
@@ -779,6 +1030,9 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         isServiceDestroyed = true
         mainHandler.removeCallbacksAndMessages(null)
+        PlaybackBridgeState.cancelPendingRetries()
+        cancelNetworkWait()
+        exoPlayer = null
         releaseTransitionWakeLock()
         transitionWakeLock = null
         audioDeviceCallback?.let { callback ->

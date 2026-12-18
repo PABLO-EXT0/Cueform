@@ -85,7 +85,9 @@ impl VideoProxy {
             .map_err(|err| AppError::Audio(format!("failed to bind local video proxy: {err}")))?;
         let port = listener
             .local_addr()
-            .map_err(|err| AppError::Audio(format!("failed to inspect local video proxy addr: {err}")))?
+            .map_err(|err| {
+                AppError::Audio(format!("failed to inspect local video proxy addr: {err}"))
+            })?
             .port();
 
         let entries = Arc::clone(&self.entries);
@@ -200,14 +202,17 @@ async fn handle_connection(
 ) -> std::io::Result<()> {
     let mut reader = BufReader::new(socket);
     let mut request_line = String::new();
-    let read_res = tokio::time::timeout(PROXY_READ_TIMEOUT, reader.read_line(&mut request_line)).await;
+    let read_res =
+        tokio::time::timeout(PROXY_READ_TIMEOUT, reader.read_line(&mut request_line)).await;
     match read_res {
         Ok(Ok(0)) | Err(_) => return Ok(()),
         Ok(Ok(_)) => {}
         Ok(Err(e)) => return Err(e),
     }
 
-    let mut parts = request_line.trim_end_matches(['\r', '\n']).split_whitespace();
+    let mut parts = request_line
+        .trim_end_matches(['\r', '\n'])
+        .split_whitespace();
     let method = parts.next().unwrap_or("");
     let target = parts.next().unwrap_or("");
     if method.is_empty() || target.is_empty() {
@@ -477,15 +482,48 @@ async fn serve_video_proxy(
             );
             socket.write_all(hdr.as_bytes()).await?;
 
-            while let Ok(Some(chunk)) = resp.chunk().await {
-                if socket.write_all(&chunk).await.is_err() {
-                    break;
+            loop {
+                match resp.chunk().await {
+                    Ok(Some(chunk)) => {
+                        if socket.write_all(&chunk).await.is_err() {
+                            break;
+                        }
+                    }
+                    Ok(None) => break,
+                    Err(err) => {
+                        warn!(error = %err, start, "video proxy: upstream body failed mid-stream; dropping connection");
+                        break;
+                    }
                 }
             }
             return Ok(());
         }
 
-        // Unranged GET/HEAD on googlevideo.com: stream sequential <=2 MiB chunks as 200 OK
+        // Unranged GET/HEAD on googlevideo.com: stream sequential <=2 MiB chunks as 200 OK.
+        // The first upstream chunk is fetched before the 200 header so an unreachable upstream
+        // gets a clean 502 instead of a truncated 200.
+        let mut first_resp = if is_head {
+            None
+        } else {
+            match fetch_video_chunk(
+                http,
+                &base_url,
+                &entry.headers,
+                0,
+                VIDEO_CHUNK_CAP_BYTES.min(clen) - 1,
+            )
+            .await
+            {
+                Ok(resp) => Some(resp),
+                Err(err) => {
+                    warn!(error = %err, "video proxy: first upstream chunk failed");
+                    write_simple_response(socket, "502 Bad Gateway", "upstream request failed")
+                        .await?;
+                    return Ok(());
+                }
+            }
+        };
+
         let hdr = format!(
             "HTTP/1.1 200 OK\r\n\
              Content-Length: {clen}\r\n\
@@ -504,21 +542,31 @@ async fn serve_video_proxy(
             let end = offset
                 .saturating_add(VIDEO_CHUNK_CAP_BYTES - 1)
                 .min(clen - 1);
-            let mut chunk_url = base_url.clone();
-            chunk_url
-                .query_pairs_mut()
-                .append_pair("range", &format!("{offset}-{end}"));
-
-            let req = apply_proxy_headers(http.get(chunk_url), &entry.headers, true)
-                .timeout(UPSTREAM_REQUEST_TIMEOUT);
-            let mut resp = match req.send().await {
-                Ok(r) if r.status().is_success() => r,
-                _ => break,
+            let mut resp = match first_resp.take() {
+                Some(resp) => resp,
+                None => match fetch_video_chunk(http, &base_url, &entry.headers, offset, end).await
+                {
+                    Ok(resp) => resp,
+                    Err(err) => {
+                        // Headers already sent: drop the connection so the client sees a short body.
+                        warn!(error = %err, offset, "video proxy: upstream chunk failed mid-stream");
+                        return Ok(());
+                    }
+                },
             };
 
-            while let Ok(Some(chunk)) = resp.chunk().await {
-                if socket.write_all(&chunk).await.is_err() {
-                    return Ok(());
+            loop {
+                match resp.chunk().await {
+                    Ok(Some(chunk)) => {
+                        if socket.write_all(&chunk).await.is_err() {
+                            return Ok(());
+                        }
+                    }
+                    Ok(None) => break,
+                    Err(err) => {
+                        warn!(error = %err, offset, "video proxy: upstream body failed mid-stream; dropping connection");
+                        return Ok(());
+                    }
                 }
             }
             offset = end + 1;
@@ -595,12 +643,45 @@ async fn serve_video_proxy(
         return Ok(());
     }
 
-    while let Ok(Some(chunk)) = resp.chunk().await {
-        if socket.write_all(&chunk).await.is_err() {
-            break;
+    loop {
+        match resp.chunk().await {
+            Ok(Some(chunk)) => {
+                if socket.write_all(&chunk).await.is_err() {
+                    break;
+                }
+            }
+            Ok(None) => break,
+            Err(err) => {
+                // Headers already sent: drop the connection rather than pass a silent short body.
+                warn!(error = %err, "video proxy: upstream body failed mid-stream; dropping connection");
+                break;
+            }
         }
     }
     Ok(())
+}
+
+/// Fetches one `[start, end]` range of a googlevideo URL; non-success status is an error.
+async fn fetch_video_chunk(
+    http: &Client,
+    base_url: &Url,
+    headers: &HashMap<String, String>,
+    start: u64,
+    end: u64,
+) -> Result<reqwest::Response, String> {
+    let mut chunk_url = base_url.clone();
+    chunk_url
+        .query_pairs_mut()
+        .append_pair("range", &format!("{start}-{end}"));
+    let resp = apply_proxy_headers(http.get(chunk_url), headers, true)
+        .timeout(UPSTREAM_REQUEST_TIMEOUT)
+        .send()
+        .await
+        .map_err(|err| format!("request failed: {err}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("upstream returned {}", resp.status()));
+    }
+    Ok(resp)
 }
 
 fn sanitize_child_env(cmd: &mut tokio::process::Command) {
@@ -740,9 +821,7 @@ async fn serve_mjpeg_stream(
             match stdout.read(&mut buf).await {
                 Ok(0) | Err(_) => break,
                 Ok(n) => {
-                    if socket.write_all(&buf[..n]).await.is_err()
-                        || socket.flush().await.is_err()
-                    {
+                    if socket.write_all(&buf[..n]).await.is_err() || socket.flush().await.is_err() {
                         break;
                     }
                 }
@@ -793,16 +872,26 @@ mod tests {
 
     #[test]
     fn parses_range_header_variants() {
-        assert_eq!(parse_range_header("bytes=0-1023"), Some(ParsedRange::Bounded(0, 1023)));
-        assert_eq!(parse_range_header("bytes=512-"), Some(ParsedRange::Open(512)));
-        assert_eq!(parse_range_header("bytes=-256"), Some(ParsedRange::Suffix(256)));
+        assert_eq!(
+            parse_range_header("bytes=0-1023"),
+            Some(ParsedRange::Bounded(0, 1023))
+        );
+        assert_eq!(
+            parse_range_header("bytes=512-"),
+            Some(ParsedRange::Open(512))
+        );
+        assert_eq!(
+            parse_range_header("bytes=-256"),
+            Some(ParsedRange::Suffix(256))
+        );
         assert_eq!(parse_range_header("bytes=100-50"), None);
         assert_eq!(parse_range_header("items=0-5"), None);
     }
 
     #[test]
     fn extracts_jpeg_frames_from_byte_stream() {
-        let mut buf = b"--ffserver\r\n\xFF\xD8\xFF\xE0hello\xFF\xD9\r\n\xFF\xD8world\xFF\xD9".to_vec();
+        let mut buf =
+            b"--ffserver\r\n\xFF\xD8\xFF\xE0hello\xFF\xD9\r\n\xFF\xD8world\xFF\xD9".to_vec();
         assert_eq!(
             take_next_jpeg_frame(&mut buf).as_deref(),
             Some(&b"\xFF\xD8\xFF\xE0hello\xFF\xD9"[..])
@@ -829,11 +918,12 @@ mod tests {
                     let _ = reader.read_line(&mut line).await;
                     let req_range = line.split_whitespace().nth(1).unwrap_or("");
                     let is_ranged = req_range.contains("range=0-9");
-                    let body = if is_ranged { b"0123456789".as_slice() } else { b"FULL".as_slice() };
-                    let resp = format!(
-                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n",
-                        body.len()
-                    );
+                    let body = if is_ranged {
+                        b"0123456789".as_slice()
+                    } else {
+                        b"FULL".as_slice()
+                    };
+                    let resp = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", body.len());
                     let _ = s.write_all(resp.as_bytes()).await;
                     let _ = s.write_all(body).await;
                 });

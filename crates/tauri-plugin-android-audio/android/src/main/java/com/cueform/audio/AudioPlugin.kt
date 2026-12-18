@@ -51,8 +51,12 @@ import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.text.Normalizer
 import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicLong
 
 @InvokeArg
@@ -190,6 +194,7 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
     private val backgroundExecutor = Executors.newFixedThreadPool(3)
     private val backgroundWorkerPool = ArrayBlockingQueue<YtDlpWorker>(3)
     private val maintenanceExecutor = Executors.newSingleThreadExecutor()
+    private val cliFallbackExecutor = Executors.newCachedThreadPool()
     private val ytdlpLock = Any()
 
     @Volatile
@@ -239,17 +244,22 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
     private fun ensureControllerFuture(): ListenableFuture<MediaController> {
         val existing = controllerFuture
         if (existing != null) {
-            if (existing.isDone) {
-                try {
-                    existing.get()
-                    return existing
-                } catch (_: Exception) {
-                    MediaController.releaseFuture(existing)
-                    controllerFuture = null
-                }
-            } else {
+            if (!existing.isDone) {
                 return existing
             }
+            val existingController = try {
+                existing.get()
+            } catch (_: Exception) {
+                null
+            }
+            if (existingController != null && existingController.isConnected) {
+                return existing
+            }
+            // Failed, released or disconnected (e.g. the service was killed): rebuild it.
+            Log.w("AudioPlugin", "MediaController is disconnected or failed; rebuilding")
+            runCatching { MediaController.releaseFuture(existing) }
+            controllerFuture = null
+            ensurePlaybackServiceStarted()
         }
 
         val appContext = activity.applicationContext
@@ -257,7 +267,21 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
             appContext,
             ComponentName(appContext, PlaybackService::class.java)
         )
-        val future = MediaController.Builder(appContext, sessionToken).buildAsync()
+        val listener = object : MediaController.Listener {
+            override fun onDisconnected(controller: MediaController) {
+                mainExecutor.execute {
+                    val current = controllerFuture
+                    if (current != null && current.isDone &&
+                        runCatching { current.get() }.getOrNull() === controller
+                    ) {
+                        controllerFuture = null
+                    }
+                }
+            }
+        }
+        val future = MediaController.Builder(appContext, sessionToken)
+            .setListener(listener)
+            .buildAsync()
         controllerFuture = future
         return future
     }
@@ -283,7 +307,8 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
     private fun dispatchToController(
         future: ListenableFuture<MediaController>,
         invoke: Invoke,
-        action: (MediaController) -> Unit
+        action: (MediaController) -> Unit,
+        attempt: Int = 0
     ) {
         val controller = try {
             future.get()
@@ -292,6 +317,29 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
                 controllerFuture = null
             }
             invoke.reject("Failed to connect to PlaybackService: ${e.message}", e)
+            return
+        }
+
+        if (!controller.isConnected) {
+            // Stale controller (service restarted or released): rebuild once and retry the command.
+            if (attempt >= 1) {
+                invoke.reject("PlaybackService is not connected")
+                return
+            }
+            if (controllerFuture === future) {
+                controllerFuture = null
+            }
+            runCatching { MediaController.releaseFuture(future) }
+            ensurePlaybackServiceStarted()
+            val rebuilt = ensureControllerFuture()
+            if (rebuilt.isDone) {
+                dispatchToController(rebuilt, invoke, action, attempt + 1)
+            } else {
+                rebuilt.addListener(
+                    { dispatchToController(rebuilt, invoke, action, attempt + 1) },
+                    mainExecutor
+                )
+            }
             return
         }
 
@@ -340,6 +388,10 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
             return
         }
 
+        // A new item supersedes anything still pending from the previous one.
+        PlaybackBridgeState.cancelPendingRetries()
+        PlaybackBridgeState.pendingAction.set(null)
+        PlaybackBridgeState.reloadRequired.set(false)
         PlaybackBridgeState.lastError.set(null)
         PlaybackBridgeState.autoRetryCount.set(0)
 
@@ -377,6 +429,7 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
 
         PlaybackBridgeState.lastMediaItem = mediaItem
         PlaybackBridgeState.lastPositionMs = 0L
+        PlaybackBridgeState.lastLoadedAtMs = System.currentTimeMillis()
 
         ensurePlaybackServiceStarted()
         withController(invoke) { controller ->
@@ -794,17 +847,54 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
             val rawDuration = controller.duration
             val durationMs = if (rawDuration == C.TIME_UNSET || rawDuration < 0L) 0L else rawDuration
             val playbackState = controller.playbackState
-            val isPlaying = controller.isPlaying && playbackState == Player.STATE_READY
+            val playWhenReady = controller.playWhenReady
+            // Buffering is not a pause: intent to play plus a loaded/buffering player counts as playing.
+            val isPlaying = playWhenReady &&
+                (playbackState == Player.STATE_READY || playbackState == Player.STATE_BUFFERING)
             val pendingAction = PlaybackBridgeState.pendingAction.getAndSet(null)
+            val playerError = PlaybackBridgeState.lastError.getAndSet(null)
 
             val result = JSObject()
             result.put("positionMs", positionMs)
             result.put("durationMs", durationMs)
             result.put("isPlaying", isPlaying)
+            result.put("playWhenReady", playWhenReady)
             result.put("ended", playbackState == Player.STATE_ENDED)
             result.put("playbackState", playbackState)
             result.put("pendingAction", pendingAction ?: JSONObject.NULL)
+            result.put("error", playerError ?: JSONObject.NULL)
+            result.put("outputDevice", resolveOutputDeviceName() ?: JSONObject.NULL)
             invoke.resolve(result)
+        }
+    }
+
+    /**
+     * Name of the output device audio is routed to: the preferred device if set, otherwise the first
+     * Bluetooth A2DP / wired / USB output, otherwise the built-in speaker. Null when unknown.
+     */
+    private fun resolveOutputDeviceName(): String? {
+        return try {
+            val audioManager = activity.applicationContext.getSystemService(AudioManager::class.java)
+                ?: return null
+            val outputs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).filter { it.isSink }
+            val preferredId = PlaybackBridgeState.preferredAudioDeviceId.get()
+            val chosen = outputs.firstOrNull { preferredId != null && it.id.toString() == preferredId }
+                ?: outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP }
+                ?: outputs.firstOrNull {
+                    it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                        it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET
+                }
+                ?: outputs.firstOrNull {
+                    it.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
+                        it.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
+                        it.type == AudioDeviceInfo.TYPE_USB_ACCESSORY
+                }
+                ?: outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+                ?: return null
+            chosen.productName?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+                ?: defaultDeviceNameForKind(audioDeviceKind(chosen.type) ?: "speaker")
+        } catch (_: Exception) {
+            null
         }
     }
 
@@ -890,9 +980,9 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
         return try {
             val workerJson = worker.resolve(url, rawCookie)
             workerJsonToStreamResult(workerJson)
-        } catch (extractErr: YtDlpExtractionException) {
-            throw extractErr
         } catch (workerErr: Exception) {
+            // Covers both YtDlpExtractionException and infrastructure failures: either way the CLI
+            // path gets a chance, as long as this request is still the one the user wants.
             if (!isStillRelevant()) {
                 throw workerErr
             }
@@ -900,7 +990,27 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
                 "AudioPlugin",
                 "YtDlpWorker[${worker.name}] failed (${workerErr.message}); falling back to CLI"
             )
-            resolveViaYoutubeDLCli(url, rawCookie)
+            resolveViaYoutubeDLCliWithTimeout(url, rawCookie)
+        }
+    }
+
+    /**
+     * Runs the CLI fallback on a separate executor with a hard 40s limit so a hung yt-dlp process
+     * cannot wedge the single playback executor. On timeout the child process is destroyed.
+     */
+    private fun resolveViaYoutubeDLCliWithTimeout(url: String, rawCookie: String?): JSObject {
+        val processId = "cli-fallback-${System.nanoTime()}"
+        val future = cliFallbackExecutor.submit(
+            Callable { resolveViaYoutubeDLCli(url, rawCookie, processId) }
+        )
+        try {
+            return future.get(CLI_FALLBACK_TIMEOUT_SEC, TimeUnit.SECONDS)
+        } catch (e: TimeoutException) {
+            future.cancel(true)
+            runCatching { YoutubeDL.getInstance().destroyProcessById(processId) }
+            throw IllegalStateException("yt-dlp CLI fallback timed out after ${CLI_FALLBACK_TIMEOUT_SEC}s", e)
+        } catch (e: ExecutionException) {
+            throw (e.cause as? Exception) ?: e
         }
     }
 
@@ -933,7 +1043,7 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
         return result
     }
 
-    private fun resolveViaYoutubeDLCli(url: String, rawCookie: String?): JSObject {
+    private fun resolveViaYoutubeDLCli(url: String, rawCookie: String?, processId: String): JSObject {
         var cookieFile: File? = null
         try {
             val cacheDir = File(activity.cacheDir, "ytdlp-cache").apply { mkdirs() }
@@ -954,7 +1064,7 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
                 request.addOption("--cookies", cookieFile.absolutePath)
             }
 
-            val processResponse = YoutubeDL.getInstance().execute(request)
+            val processResponse = YoutubeDL.getInstance().execute(request, processId, null)
             val rawOut = processResponse.out.trim()
             if (rawOut.isEmpty()) {
                 throw IllegalStateException(summarizeYtDlpError(processResponse.err))
@@ -1069,16 +1179,31 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
         if (text.isEmpty()) {
             return "yt-dlp returned empty output"
         }
-        val errorLine = text
-            .lines()
-            .map { it.trim() }
-            .lastOrNull { it.startsWith("ERROR:") }
-        return errorLine ?: text.lines().lastOrNull { it.isNotBlank() }?.trim() ?: text
+        val lines = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        // Prefer yt-dlp's ERROR: lines; otherwise keep every line. Joining (instead of taking only the
+        // last line) keeps both halves of a combined "fast: ... | default: ..." message.
+        val errorLines = lines.filter { it.startsWith("ERROR:") }
+        val summary = (errorLines.ifEmpty { lines }).joinToString(" | ").ifEmpty { text }
+        return capErrorSummary(summary)
+    }
+
+    /**
+     * Caps an error summary at about 400 chars, keeping both the start and the end: a combined
+     * message's second half and a trailing "timed out" must survive the cut.
+     */
+    private fun capErrorSummary(text: String): String {
+        if (text.length <= MAX_ERROR_SUMMARY_CHARS) {
+            return text
+        }
+        val half = MAX_ERROR_SUMMARY_CHARS / 2
+        return text.take(half) + " ... " + text.takeLast(MAX_ERROR_SUMMARY_CHARS - half - 5)
     }
 
     companion object {
         private const val DOWNLOAD_CHANNEL_ID = "cueform_downloads"
         private const val DOWNLOAD_NOTIFICATION_ID = 2001
+        private const val CLI_FALLBACK_TIMEOUT_SEC = 40L
+        private const val MAX_ERROR_SUMMARY_CHARS = 400
     }
 
     private fun ensureDownloadNotificationChannel() {
@@ -1655,6 +1780,7 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
         playbackExecutor.shutdownNow()
         backgroundExecutor.shutdownNow()
         maintenanceExecutor.shutdownNow()
+        cliFallbackExecutor.shutdownNow()
         super.onDestroy()
     }
 }

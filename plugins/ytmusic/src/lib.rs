@@ -4,8 +4,8 @@ mod clients;
 mod innertube;
 
 use agmusic_plugin_api::{
-    AlbumDetail, ArtistDetail, AudioStream, CatalogPlugin, FeedSection, Plugin, PluginError,
-    PluginManifest, PluginResult, Playlist, SearchResult, SearchType, StreamQuality,
+    AlbumDetail, ArtistDetail, AudioStream, CatalogPlugin, FeedSection, Playlist, Plugin,
+    PluginError, PluginManifest, PluginResult, SearchResult, SearchType, StreamQuality,
     StreamResolverPlugin, Track,
 };
 use async_trait::async_trait;
@@ -60,6 +60,13 @@ impl YtMusicPlugin {
         self.client.probe_player_clients(video_id).await
     }
 
+    /// Diagnostics: where the client table came from (`builtin`, `cache` or `remote`) and the
+    /// names of all clients usable without a PO token.
+    pub async fn client_config_summary(&self) -> (String, Vec<String>) {
+        let (source, names) = self.client.client_config_summary().await;
+        (source.label().to_string(), names)
+    }
+
     /// Resolves a direct H.264 MP4 video stream URL for `track`.
     pub async fn resolve_video_stream(&self, track: &Track) -> PluginResult<VideoStream> {
         let video_id = if track.plugin_id == PLUGIN_ID {
@@ -78,7 +85,12 @@ impl YtMusicPlugin {
     }
 
     async fn find_matching_video_id(&self, track: &Track) -> PluginResult<String> {
-        if let Some(isrc) = track.isrc.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(isrc) = track
+            .isrc
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             let isrc_results = self.client.search(isrc, SearchType::Track).await?;
             if let Some(best) = pick_best_track_match(track, &isrc_results.tracks) {
                 return Ok(best.id.clone());
@@ -259,48 +271,52 @@ fn pick_best_track_match<'a>(target: &Track, candidates: &'a [Track]) -> Option<
         .filter(|a| !a.is_empty())
         .collect();
 
-    candidates.iter().enumerate().max_by_key(|(idx, candidate)| {
-        let cand_title = normalize_for_match(&candidate.title);
-        let title_score: u32 = if !target_title.is_empty() && cand_title == target_title {
-            100
-        } else if !target_title.is_empty()
-            && (cand_title.contains(&target_title) || target_title.contains(&cand_title))
-        {
-            50
-        } else {
-            0
-        };
-
-        let artist_score: u32 = if target_artists.iter().any(|ta| {
-            candidate
-                .artists
-                .iter()
-                .map(|ca| normalize_for_match(ca))
-                .any(|ca| !ca.is_empty() && (ca == *ta || ca.contains(ta) || ta.contains(&ca)))
-        }) {
-            40
-        } else {
-            0
-        };
-
-        let duration_score: u32 = if target.duration_ms > 0 && candidate.duration_ms > 0 {
-            let diff = target.duration_ms.abs_diff(candidate.duration_ms);
-            if diff <= 3_000 {
-                20
-            } else if diff <= 10_000 {
-                10
+    candidates
+        .iter()
+        .enumerate()
+        .max_by_key(|(idx, candidate)| {
+            let cand_title = normalize_for_match(&candidate.title);
+            let title_score: u32 = if !target_title.is_empty() && cand_title == target_title {
+                100
+            } else if !target_title.is_empty()
+                && (cand_title.contains(&target_title) || target_title.contains(&cand_title))
+            {
+                50
             } else {
                 0
-            }
-        } else {
-            0
-        };
+            };
 
-        (
-            title_score + artist_score + duration_score,
-            std::cmp::Reverse(*idx),
-        )
-    }).map(|(_, candidate)| candidate)
+            let artist_score: u32 = if target_artists.iter().any(|ta| {
+                candidate
+                    .artists
+                    .iter()
+                    .map(|ca| normalize_for_match(ca))
+                    .any(|ca| !ca.is_empty() && (ca == *ta || ca.contains(ta) || ta.contains(&ca)))
+            }) {
+                40
+            } else {
+                0
+            };
+
+            let duration_score: u32 = if target.duration_ms > 0 && candidate.duration_ms > 0 {
+                let diff = target.duration_ms.abs_diff(candidate.duration_ms);
+                if diff <= 3_000 {
+                    20
+                } else if diff <= 10_000 {
+                    10
+                } else {
+                    0
+                }
+            } else {
+                0
+            };
+
+            (
+                title_score + artist_score + duration_score,
+                std::cmp::Reverse(*idx),
+            )
+        })
+        .map(|(_, candidate)| candidate)
 }
 
 #[cfg(test)]
@@ -684,7 +700,8 @@ mod tests {
                 bitrate_bps: 256_000,
             },
         ];
-        let best_premium = select_best_audio_format(&premium_formats, StreamQuality::High).expect("256k");
+        let best_premium =
+            select_best_audio_format(&premium_formats, StreamQuality::High).expect("256k");
         assert_eq!(best_premium.bitrate_bps, 256_000);
 
         // Codec preference tie-breaker at identical bitrate
@@ -762,12 +779,16 @@ mod tests {
     #[test]
     fn extracts_expire_timestamp_from_stream_url() {
         let url_with_expire = "https://rr2---sn-4g5ednsz.googlevideo.com/videoplayback?id=123&expire=1735689600&itag=251";
-        assert_eq!(extract_expire_timestamp(url_with_expire), Some(1_735_689_600));
+        assert_eq!(
+            extract_expire_timestamp(url_with_expire),
+            Some(1_735_689_600)
+        );
 
         let url_without_expire = "https://rr2---sn-4g5ednsz.googlevideo.com/videoplayback?itag=251";
         assert_eq!(extract_expire_timestamp(url_without_expire), None);
 
-        let url_invalid_expire = "https://rr2---sn-4g5ednsz.googlevideo.com/videoplayback?expire=notanumber";
+        let url_invalid_expire =
+            "https://rr2---sn-4g5ednsz.googlevideo.com/videoplayback?expire=notanumber";
         assert_eq!(extract_expire_timestamp(url_invalid_expire), None);
 
         assert_eq!(extract_expire_timestamp("not a valid url"), None);
@@ -1120,8 +1141,14 @@ mod tests {
         assert_eq!(album_detail.album.release_year, Some(2024));
         assert_eq!(album_detail.album.track_count, Some(1));
         assert_eq!(album_detail.tracks.len(), 1);
-        assert_eq!(album_detail.tracks[0].album.as_deref(), Some("Neon Horizon"));
-        assert_eq!(album_detail.tracks[0].album_id.as_deref(), Some("MPREb_neon"));
+        assert_eq!(
+            album_detail.tracks[0].album.as_deref(),
+            Some("Neon Horizon")
+        );
+        assert_eq!(
+            album_detail.tracks[0].album_id.as_deref(),
+            Some("MPREb_neon")
+        );
         assert_eq!(
             album_detail.tracks[0].artwork_url.as_deref(),
             Some("https://img.example/album.jpg")
@@ -1311,10 +1338,7 @@ mod tests {
 
     #[test]
     fn computes_sha1_and_sapisidhash_headers() {
-        assert_eq!(
-            sha1_hex(b"abc"),
-            "a9993e364706816aba3e25717850c26c9cd0d89d"
-        );
+        assert_eq!(sha1_hex(b"abc"), "a9993e364706816aba3e25717850c26c9cd0d89d");
 
         let ts = 1_700_000_000i64;
         let expected_hash = sha1_hex(b"1700000000 secret_sapi https://music.youtube.com");

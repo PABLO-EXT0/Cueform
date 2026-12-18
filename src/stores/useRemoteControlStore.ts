@@ -101,6 +101,8 @@ interface RemoteControlState {
   clearError: () => void;
 
   toggle: () => Promise<void>;
+  /** Explicit play/pause based on the state the user sees; avoids inverting a stale snapshot like `toggle` can. */
+  setPlaying: (playing: boolean) => Promise<void>;
   next: () => Promise<void>;
   prev: () => Promise<void>;
   seek: (positionMs: number) => Promise<void>;
@@ -558,6 +560,16 @@ export const useRemoteControlStore = create<RemoteControlState>((set, get) => {
             ...s.playback,
             status: s.playback.status === 'playing' ? 'paused' : 'playing',
           },
+          positionMs: estimatePositionMs(s),
+          receivedAt: Date.now(),
+        }),
+      ),
+    setPlaying: (playing) =>
+      run(
+        (c) => (playing ? c.play() : c.pause()),
+        (s) => ({
+          ...s,
+          playback: { ...s.playback, status: playing ? 'playing' : 'paused' },
           positionMs: estimatePositionMs(s),
           receivedAt: Date.now(),
         }),

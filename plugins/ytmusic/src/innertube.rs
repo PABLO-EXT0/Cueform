@@ -4,8 +4,8 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use agmusic_plugin_api::{
-    Album, AlbumDetail, Artist, ArtistDetail, AudioStream, FeedSection, PluginError, PluginResult,
-    Playlist, SearchResult, SearchType, StreamQuality, Track,
+    Album, AlbumDetail, Artist, ArtistDetail, AudioStream, FeedSection, Playlist, PluginError,
+    PluginResult, SearchResult, SearchType, StreamQuality, Track,
 };
 use chrono::Utc;
 use reqwest::{Client, RequestBuilder};
@@ -25,8 +25,6 @@ pub type StreamFallbackFn = Arc<
 pub(crate) const PLUGIN_ID: &str = "ytmusic";
 const YTMUSIC_API_BASE: &str = "https://music.youtube.com/youtubei/v1";
 const YOUTUBE_PLAYER_URL: &str = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false";
-const YOUTUBE_VISITOR_ID_URL: &str =
-    "https://www.youtube.com/youtubei/v1/visitor_id?prettyPrint=false";
 const WEB_REMIX_CLIENT_VERSION: &str = "1.20260707.12.00";
 const WEB_REMIX_CLIENT_ID: &str = "67";
 const WEB_REMIX_USER_AGENT: &str =
@@ -82,6 +80,7 @@ struct ClientsState {
     last_ok: Option<std::time::Instant>,
     last_attempt: Option<std::time::Instant>,
     refreshing: bool,
+    source: clients::ConfigSource,
 }
 
 impl ClientsState {
@@ -89,7 +88,10 @@ impl ClientsState {
         if self.refreshing {
             return false;
         }
-        if self.last_ok.is_some_and(|t| t.elapsed() < clients::CLIENTS_CACHE_TTL) {
+        if self
+            .last_ok
+            .is_some_and(|t| t.elapsed() < clients::CLIENTS_CACHE_TTL)
+        {
             return false;
         }
         self.last_attempt
@@ -220,8 +222,10 @@ impl InnerTubeClient {
         let (usable, spawn) = {
             let mut st = self.clients.write().await;
             if !st.loaded {
-                let (all, fresh) = clients::load_local(dir.as_deref(), clients::CLIENTS_CACHE_TTL);
+                let (all, fresh, source) =
+                    clients::load_local(dir.as_deref(), clients::CLIENTS_CACHE_TTL);
                 st.all = all;
+                st.source = source;
                 st.loaded = true;
                 if fresh {
                     st.last_ok = Some(std::time::Instant::now());
@@ -239,21 +243,35 @@ impl InnerTubeClient {
             let http = self.http.clone();
             let url = self.clients_url.clone();
             tokio::spawn(async move {
-                let res =
-                    clients::refresh_remote(&http, &url, dir.as_deref(), clients::CLIENTS_FETCH_TIMEOUT)
-                        .await;
+                let res = clients::refresh_remote(
+                    &http,
+                    &url,
+                    dir.as_deref(),
+                    clients::CLIENTS_FETCH_TIMEOUT,
+                )
+                .await;
                 let mut st = state.write().await;
                 st.refreshing = false;
                 match res {
                     Ok(all) => {
                         st.all = all;
+                        st.source = clients::ConfigSource::Remote;
                         st.last_ok = Some(std::time::Instant::now());
                     }
-                    Err(err) => warn!(error = %err, "remote yt-clients.json unavailable; keeping current clients"),
+                    Err(err) => {
+                        warn!(error = %err, "remote yt-clients.json unavailable; keeping current clients")
+                    }
                 }
             });
         }
         usable
+    }
+
+    /// Diagnostics: where the client table came from and the names of the usable clients.
+    pub(crate) async fn client_config_summary(&self) -> (clients::ConfigSource, Vec<String>) {
+        let usable = self.active_clients().await;
+        let source = self.clients.read().await.source;
+        (source, usable.into_iter().map(|c| c.name).collect())
     }
 
     /// Searches YouTube Music using the `WEB_REMIX` InnerTube client.
@@ -311,7 +329,10 @@ impl InnerTubeClient {
         };
 
         let payload = self
-            .post_web_remix(&format!("{YTMUSIC_API_BASE}/search?prettyPrint=false"), &body)
+            .post_web_remix(
+                &format!("{YTMUSIC_API_BASE}/search?prettyPrint=false"),
+                &body,
+            )
             .await?;
 
         Ok(parse_search_response(&payload, search_type))
@@ -325,7 +346,10 @@ impl InnerTubeClient {
         });
 
         let payload = self
-            .post_web_remix(&format!("{YTMUSIC_API_BASE}/browse?prettyPrint=false"), &body)
+            .post_web_remix(
+                &format!("{YTMUSIC_API_BASE}/browse?prettyPrint=false"),
+                &body,
+            )
             .await?;
 
         Ok(parse_home_feed_response(&payload))
@@ -343,7 +367,10 @@ impl InnerTubeClient {
         });
 
         let payload = self
-            .post_web_remix(&format!("{YTMUSIC_API_BASE}/browse?prettyPrint=false"), &body)
+            .post_web_remix(
+                &format!("{YTMUSIC_API_BASE}/browse?prettyPrint=false"),
+                &body,
+            )
             .await?;
 
         let mut playlists = parse_user_playlists_response(&payload);
@@ -387,7 +414,10 @@ impl InnerTubeClient {
         });
 
         let payload = self
-            .post_web_remix(&format!("{YTMUSIC_API_BASE}/browse?prettyPrint=false"), &body)
+            .post_web_remix(
+                &format!("{YTMUSIC_API_BASE}/browse?prettyPrint=false"),
+                &body,
+            )
             .await?;
 
         let mut tracks = parse_playlist_tracks_response(&payload);
@@ -428,7 +458,10 @@ impl InnerTubeClient {
         });
 
         let payload = self
-            .post_web_remix(&format!("{YTMUSIC_API_BASE}/browse?prettyPrint=false"), &body)
+            .post_web_remix(
+                &format!("{YTMUSIC_API_BASE}/browse?prettyPrint=false"),
+                &body,
+            )
             .await?;
 
         parse_album_detail_response(album_id, &payload)
@@ -442,7 +475,10 @@ impl InnerTubeClient {
         });
 
         let payload = self
-            .post_web_remix(&format!("{YTMUSIC_API_BASE}/browse?prettyPrint=false"), &body)
+            .post_web_remix(
+                &format!("{YTMUSIC_API_BASE}/browse?prettyPrint=false"),
+                &body,
+            )
             .await?;
 
         parse_artist_detail_response(artist_id, &payload)
@@ -496,13 +532,12 @@ impl InnerTubeClient {
                 let started = std::time::Instant::now();
                 let name = profile.name.clone();
                 let attempt = async {
-                    let vd = fetch_visitor_data(&http, &profile).await;
                     fetch_profile_stream(
                         &http,
                         &vid,
                         &profile,
                         StreamQuality::default(),
-                        vd.as_deref(),
+                        None,
                         ck.as_deref(),
                         None,
                     )
@@ -511,7 +546,12 @@ impl InnerTubeClient {
                 let res = tokio::time::timeout(PROBE_TIMEOUT, attempt).await;
                 let elapsed_ms = started.elapsed().as_millis() as u64;
                 match res {
-                    Ok(Ok(_)) => ClientProbe { client: name, ok: true, elapsed_ms, detail: None },
+                    Ok(Ok(_)) => ClientProbe {
+                        client: name,
+                        ok: true,
+                        elapsed_ms,
+                        detail: None,
+                    },
                     Ok(Err(err)) => ClientProbe {
                         client: name,
                         ok: false,
@@ -545,8 +585,11 @@ impl InnerTubeClient {
         video_id: &str,
         quality: StreamQuality,
     ) -> PluginResult<AudioStream> {
-        match tokio::time::timeout(RESOLVE_DEADLINE, self.resolve_audio_inner(video_id, quality))
-            .await
+        match tokio::time::timeout(
+            RESOLVE_DEADLINE,
+            self.resolve_audio_inner(video_id, quality),
+        )
+        .await
         {
             Ok(res) => res,
             Err(_) => Err(PluginError::DeadlineExceeded(format!(
@@ -565,7 +608,10 @@ impl InnerTubeClient {
         let fallback = self.stream_fallback.read().await.clone();
         if let Some(fallback_fn) = fallback.as_ref() {
             if excluded_codec.is_none() && self.is_bot_walled().await {
-                debug!(video_id, "InnerTube bot-wall cooldown active; skipping directly to fallback");
+                debug!(
+                    video_id,
+                    "InnerTube bot-wall cooldown active; skipping directly to fallback"
+                );
                 return invoke_stream_fallback(fallback_fn, video_id).await;
             }
         }
@@ -574,7 +620,10 @@ impl InnerTubeClient {
         let cookie = self.cookie.read().await.clone();
         let profiles = self.active_clients().await;
         let err = if profiles.is_empty() {
-            debug!(video_id, "no PO-token-free InnerTube clients; going straight to fallback");
+            debug!(
+                video_id,
+                "no PO-token-free InnerTube clients; going straight to fallback"
+            );
             PluginError::NotFound("no InnerTube client available without a PO token".into())
         } else {
             let race = race_player_clients(
@@ -587,7 +636,12 @@ impl InnerTubeClient {
             );
             let mut err = match tokio::time::timeout(INNERTUBE_RACE_DEADLINE, race).await {
                 Ok(Ok(stream)) => {
-                    info!(video_id, via = "innertube", race_ms = started.elapsed().as_millis() as u64, "stream resolved");
+                    info!(
+                        video_id,
+                        via = "innertube",
+                        race_ms = started.elapsed().as_millis() as u64,
+                        "stream resolved"
+                    );
                     return Ok(stream);
                 }
                 Ok(Err(err)) => err,
@@ -613,7 +667,9 @@ impl InnerTubeClient {
                     match tokio::time::timeout(budget, race).await {
                         Ok(Ok(stream)) => return Ok(stream),
                         Ok(Err(anon_err)) => err = anon_err,
-                        Err(_) => err = PluginError::Timeout("anonymous InnerTube player clients".into()),
+                        Err(_) => {
+                            err = PluginError::Timeout("anonymous InnerTube player clients".into())
+                        }
                     }
                 }
             }
@@ -641,11 +697,21 @@ impl InnerTubeClient {
             };
             match yt_res {
                 Ok(stream) => {
-                    info!(video_id, via = "yt-dlp", yt_dlp_ms = yt_started.elapsed().as_millis() as u64, total_ms = started.elapsed().as_millis() as u64, "stream resolved");
+                    info!(
+                        video_id,
+                        via = "yt-dlp",
+                        yt_dlp_ms = yt_started.elapsed().as_millis() as u64,
+                        total_ms = started.elapsed().as_millis() as u64,
+                        "stream resolved"
+                    );
                     return Ok(stream);
                 }
                 Err(yt_err) => {
-                    warn!(video_id, yt_dlp_ms = yt_started.elapsed().as_millis() as u64, "yt-dlp attempt failed");
+                    warn!(
+                        video_id,
+                        yt_dlp_ms = yt_started.elapsed().as_millis() as u64,
+                        "yt-dlp attempt failed"
+                    );
                     warn!(video_id, error = %yt_err, "yt-dlp fallback failed");
                     ytdlp_err = Some(yt_err);
                 }
@@ -662,12 +728,22 @@ impl InnerTubeClient {
 
         if let Some(fallback_fn) = fallback.as_ref() {
             if looks_like_bot_wall(&err) {
-                warn!(video_id, "InnerTube returned bot-wall check; enabling fallback cooldown");
+                warn!(
+                    video_id,
+                    "InnerTube returned bot-wall check; enabling fallback cooldown"
+                );
                 self.mark_bot_walled().await;
             }
             let fb_started = std::time::Instant::now();
             let res = invoke_stream_fallback(fallback_fn, video_id).await;
-            info!(video_id, via = "host-fallback", ok = res.is_ok(), fallback_ms = fb_started.elapsed().as_millis() as u64, total_ms = started.elapsed().as_millis() as u64, "stream fallback finished");
+            info!(
+                video_id,
+                via = "host-fallback",
+                ok = res.is_ok(),
+                fallback_ms = fb_started.elapsed().as_millis() as u64,
+                total_ms = started.elapsed().as_millis() as u64,
+                "stream fallback finished"
+            );
             return res.map_err(with_note);
         }
         Err(with_note(err))
@@ -697,9 +773,7 @@ impl InnerTubeClient {
                 video_id,
                 cookie.as_deref(),
                 |http_c, vid, profile, ck| async move {
-                    let vd = fetch_visitor_data(&http_c, &profile).await;
-                    fetch_profile_video_stream(&http_c, &vid, &profile, vd.as_deref(), ck.as_deref())
-                        .await
+                    fetch_profile_video_stream(&http_c, &vid, &profile, None, ck.as_deref()).await
                 },
             );
             let mut err = match tokio::time::timeout(INNERTUBE_RACE_DEADLINE, race).await {
@@ -720,21 +794,16 @@ impl InnerTubeClient {
                         video_id,
                         None,
                         |http_c, vid, profile, ck| async move {
-                            let vd = fetch_visitor_data(&http_c, &profile).await;
-                            fetch_profile_video_stream(
-                                &http_c,
-                                &vid,
-                                &profile,
-                                vd.as_deref(),
-                                ck.as_deref(),
-                            )
-                            .await
+                            fetch_profile_video_stream(&http_c, &vid, &profile, None, ck.as_deref())
+                                .await
                         },
                     );
                     match tokio::time::timeout(budget, race).await {
                         Ok(Ok(stream)) => return Ok(stream),
                         Ok(Err(anon_err)) => err = anon_err,
-                        Err(_) => err = PluginError::Timeout("anonymous InnerTube video clients".into()),
+                        Err(_) => {
+                            err = PluginError::Timeout("anonymous InnerTube video clients".into())
+                        }
                     }
                 }
             }
@@ -749,7 +818,9 @@ impl InnerTubeClient {
                 Ok(stream) => return Ok(stream),
                 Err(yt_err) => {
                     warn!(video_id, error = %yt_err, "yt-dlp video fallback failed");
-                    return Err(PluginError::Network(format!("{err}; yt-dlp video fallback failed: {yt_err}")));
+                    return Err(PluginError::Network(format!(
+                        "{err}; yt-dlp video fallback failed: {yt_err}"
+                    )));
                 }
             }
         }
@@ -839,13 +910,12 @@ async fn race_player_clients(
         move |http_c, vid, profile, ck| {
             let excluded_inner = excluded.clone();
             async move {
-                let vd = fetch_visitor_data(&http_c, &profile).await;
                 fetch_profile_stream(
                     &http_c,
                     &vid,
                     &profile,
                     quality,
-                    vd.as_deref(),
+                    None,
                     ck.as_deref(),
                     excluded_inner.as_deref(),
                 )
@@ -932,52 +1002,12 @@ async fn send_player_request(
     }
     request = apply_cookie_auth(request, cookie, "https://www.youtube.com");
 
-    let response = request
-        .json(&body)
-        .send()
-        .await
-        .map_err(|err| PluginError::Network(format!("InnerTube player request failed: {err}")))?;
+    let response =
+        request.json(&body).send().await.map_err(|err| {
+            PluginError::Network(format!("InnerTube player request failed: {err}"))
+        })?;
 
     parse_http_json(response).await
-}
-
-async fn fetch_visitor_data(http: &Client, profile: &PlayerClientProfile) -> Option<String> {
-    let body = json!({
-        "context": {
-            "client": {
-                "clientName": profile.name,
-                "clientVersion": profile.version
-            }
-        }
-    });
-
-    let response = match http
-        .post(YOUTUBE_VISITOR_ID_URL)
-        .header("Content-Type", "application/json")
-        .header("User-Agent", profile.user_agent.as_str())
-        .header("X-YouTube-Client-Name", profile.client_id.as_str())
-        .header("X-YouTube-Client-Version", profile.version.as_str())
-        .header("Origin", "https://www.youtube.com")
-        .json(&body)
-        .send()
-        .await
-    {
-        Ok(resp) => resp,
-        Err(err) => {
-            warn!(error = %err, "InnerTube visitor_id request failed");
-            return None;
-        }
-    };
-
-    let payload = match parse_http_json(response).await {
-        Ok(val) => val,
-        Err(err) => {
-            warn!(error = %err, "InnerTube visitor_id response parse failed");
-            return None;
-        }
-    };
-
-    extract_visitor_data(&payload)
 }
 
 async fn fetch_profile_stream(
@@ -991,17 +1021,40 @@ async fn fetch_profile_stream(
 ) -> PluginResult<AudioStream> {
     let payload = send_player_request(http, video_id, profile, visitor_data, cookie).await?;
     let formats = extract_adaptive_audio_formats(&payload);
-    let selected =
-        select_best_audio_format_excluding(&formats, quality, excluded_codec).ok_or_else(|| {
-        let reason = payload
-            .pointer("/playabilityStatus/reason")
-            .and_then(Value::as_str)
-            .unwrap_or("no direct audio adaptiveFormats");
-        PluginError::NotFound(format!(
-            "client `{}` returned no direct audio stream for `{video_id}`: {reason}",
+    let selected = select_best_audio_format_excluding(&formats, quality, excluded_codec)
+        .ok_or_else(|| {
+            let reason = payload
+                .pointer("/playabilityStatus/reason")
+                .and_then(Value::as_str)
+                .unwrap_or("no direct audio adaptiveFormats");
+            PluginError::NotFound(format!(
+                "client `{}` returned no direct audio stream for `{video_id}`: {reason}",
+                profile.name
+            ))
+        })?;
+
+    // Cheap range probe (as for video): a rejected URL (e.g. HTTP 403) fails this client so the
+    // race can try the others instead of handing back a dead stream.
+    let probe = http
+        .get(&selected.url)
+        .header(reqwest::header::USER_AGENT, profile.user_agent.as_str())
+        .header(reqwest::header::RANGE, "bytes=0-1")
+        .timeout(std::time::Duration::from_secs(6))
+        .send()
+        .await
+        .map_err(|err| {
+            PluginError::Network(format!(
+                "audio stream probe failed for `{}` on `{video_id}`: {err}",
+                profile.name
+            ))
+        })?;
+    if !probe.status().is_success() {
+        return Err(PluginError::Network(format!(
+            "audio stream probe returned HTTP {} for `{}` on `{video_id}`",
+            probe.status(),
             profile.name
-        ))
-    })?;
+        )));
+    }
 
     let expires_at = extract_expire_timestamp(&selected.url)
         .or_else(|| Some(Utc::now().timestamp() + DEFAULT_STREAM_TTL_SECONDS));
@@ -1095,11 +1148,7 @@ pub(crate) fn extract_sapisid(cookie: &str) -> Option<&str> {
 }
 
 /// Computes `SAPISIDHASH <unix_ts>_<sha1_hex>` when `SAPISID` or `__Secure-3PAPISID` is present.
-pub(crate) fn build_sapisidhash_header(
-    cookie: &str,
-    origin: &str,
-    unix_ts: i64,
-) -> Option<String> {
+pub(crate) fn build_sapisidhash_header(cookie: &str, origin: &str, unix_ts: i64) -> Option<String> {
     let sapisid = extract_sapisid(cookie)?;
     let input = format!("{unix_ts} {sapisid} {origin}");
     let digest = sha1_hex(input.as_bytes());
@@ -1163,22 +1212,15 @@ pub(crate) fn sha1_hex(input: &[u8]) -> String {
     format!("{h0:08x}{h1:08x}{h2:08x}{h3:08x}{h4:08x}")
 }
 
-fn extract_visitor_data(payload: &Value) -> Option<String> {
-    payload
-        .pointer("/responseContext/visitorData")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string)
-}
-
 async fn parse_http_json(response: reqwest::Response) -> PluginResult<Value> {
     let status = response.status();
     if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
         return Err(PluginError::RateLimited);
     }
     if status == reqwest::StatusCode::NOT_FOUND {
-        return Err(PluginError::NotFound("upstream resource not found".to_string()));
+        return Err(PluginError::NotFound(
+            "upstream resource not found".to_string(),
+        ));
     }
     if !status.is_success() {
         let text = response.text().await.unwrap_or_default();
@@ -1258,7 +1300,12 @@ fn build_player_request_body(
         "contentCheckOk": true,
         "racyCheckOk": true
     });
-    if let Some(params) = profile.params.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
+    if let Some(params) = profile
+        .params
+        .as_deref()
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+    {
         body["params"] = json!(params);
     }
     body
@@ -1305,9 +1352,10 @@ pub(crate) fn parse_duration_ms(raw: &str) -> Option<u64> {
     }
 
     match nums.as_slice() {
-        [minutes, seconds] if *seconds < 60 => {
-            minutes.checked_mul(60)?.checked_add(*seconds)?.checked_mul(1000)
-        }
+        [minutes, seconds] if *seconds < 60 => minutes
+            .checked_mul(60)?
+            .checked_add(*seconds)?
+            .checked_mul(1000),
         [hours, minutes, seconds] if *minutes < 60 && *seconds < 60 => hours
             .checked_mul(3600)?
             .checked_add(minutes.checked_mul(60)?)?
@@ -1597,7 +1645,12 @@ pub(crate) fn select_best_video_format<'a>(
     if let Some(best_hi_avc) = mp4_adaptive
         .clone()
         .filter(|f| is_avc1_mime(&f.mime_type))
-        .min_by_key(|f| (f.height.unwrap_or(u32::MAX), std::cmp::Reverse(f.bitrate_bps)))
+        .min_by_key(|f| {
+            (
+                f.height.unwrap_or(u32::MAX),
+                std::cmp::Reverse(f.bitrate_bps),
+            )
+        })
     {
         return Some(best_hi_avc);
     }
@@ -1665,14 +1718,13 @@ async fn run_ytdlp_json(
         let _ = std::fs::remove_file(path);
     }
 
-    let output = output
-        .map_err(|err| {
-            if err.kind() == std::io::ErrorKind::NotFound {
-                PluginError::NotFound(YTDLP_MISSING_MSG.to_string())
-            } else {
-                PluginError::Internal(format!("failed to invoke yt-dlp: {err}"))
-            }
-        })?;
+    let output = output.map_err(|err| {
+        if err.kind() == std::io::ErrorKind::NotFound {
+            PluginError::NotFound(YTDLP_MISSING_MSG.to_string())
+        } else {
+            PluginError::Internal(format!("failed to invoke yt-dlp: {err}"))
+        }
+    })?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -1708,7 +1760,10 @@ async fn resolve_via_ytdlp(
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-async fn resolve_video_via_ytdlp(video_id: &str, cookie: Option<&str>) -> PluginResult<VideoStream> {
+async fn resolve_video_via_ytdlp(
+    video_id: &str,
+    cookie: Option<&str>,
+) -> PluginResult<VideoStream> {
     let watch_url = format!("https://www.youtube.com/watch?v={video_id}");
     let stdout = run_ytdlp_json(
         watch_url,
@@ -1725,7 +1780,8 @@ fn write_desktop_netscape_cookies(raw_cookie: &str) -> std::io::Result<std::path
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    let path = std::env::temp_dir().join(format!("agmusic_ytdlp_{}_{nanos}.txt", std::process::id()));
+    let path =
+        std::env::temp_dir().join(format!("agmusic_ytdlp_{}_{nanos}.txt", std::process::id()));
     let mut body = String::from("# Netscape HTTP Cookie File\n");
     for part in raw_cookie.split(';') {
         let Some((name, value)) = part.trim().split_once('=') else {
@@ -1737,7 +1793,9 @@ fn write_desktop_netscape_cookies(raw_cookie: &str) -> std::io::Result<std::path
             continue;
         }
         body.push_str(&format!(".youtube.com\tTRUE\t/\tTRUE\t0\t{key}\t{val}\n"));
-        body.push_str(&format!(".music.youtube.com\tTRUE\t/\tTRUE\t0\t{key}\t{val}\n"));
+        body.push_str(&format!(
+            ".music.youtube.com\tTRUE\t/\tTRUE\t0\t{key}\t{val}\n"
+        ));
     }
     std::fs::write(&path, body)?;
     Ok(path)
@@ -1759,7 +1817,9 @@ pub(crate) fn parse_ytdlp_json(video_id: &str, raw_json: &str) -> PluginResult<A
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|u| !u.is_empty())
-        .ok_or_else(|| PluginError::NotFound(format!("yt-dlp output missing stream url for `{video_id}`")))?
+        .ok_or_else(|| {
+            PluginError::NotFound(format!("yt-dlp output missing stream url for `{video_id}`"))
+        })?
         .to_string();
 
     let ext = info.get("ext").and_then(Value::as_str).unwrap_or("");
@@ -1971,9 +2031,8 @@ pub(crate) fn merge_all_search_results(
     let mut seen_tracks = HashMap::<String, usize>::new();
 
     let max_len = songs.tracks.len().max(videos.tracks.len());
-    let mut interleaved = Vec::with_capacity(
-        songs.tracks.len() + videos.tracks.len() + unfiltered.tracks.len(),
-    );
+    let mut interleaved =
+        Vec::with_capacity(songs.tracks.len() + videos.tracks.len() + unfiltered.tracks.len());
     for i in 0..max_len {
         if let Some(song) = songs.tracks.get(i) {
             interleaved.push(song.clone());
@@ -2096,9 +2155,7 @@ pub(crate) fn parse_home_feed_response(payload: &Value) -> Vec<FeedSection> {
             }
         }
 
-        if !section.tracks.is_empty()
-            || !section.albums.is_empty()
-            || !section.playlists.is_empty()
+        if !section.tracks.is_empty() || !section.albums.is_empty() || !section.playlists.is_empty()
         {
             sections.push(section);
         }
@@ -2355,7 +2412,10 @@ pub(crate) fn parse_artist_detail_response(
                     albums.push(album);
                 }
             }
-        } else if lower_title.contains("single") || lower_title == "eps" || lower_title.contains(" ep") {
+        } else if lower_title.contains("single")
+            || lower_title == "eps"
+            || lower_title.contains(" ep")
+        {
             for item in shelf.items {
                 if let Some(ParsedItem::Album(mut single)) =
                     parse_shelf_item(item, Some(ParsedKind::Album))
@@ -2424,10 +2484,7 @@ fn collect_suggestions(node: &Value, out: &mut Vec<String>, seen: &mut HashSet<S
 }
 
 /// Parses an InnerTube `next` response into related [`Track`] items, excluding `exclude_video_id`.
-pub(crate) fn parse_related_tracks_response(
-    payload: &Value,
-    exclude_video_id: &str,
-) -> Vec<Track> {
+pub(crate) fn parse_related_tracks_response(payload: &Value, exclude_video_id: &str) -> Vec<Track> {
     let mut out = Vec::new();
     let mut seen = HashSet::new();
     collect_playlist_panel_tracks(payload, exclude_video_id, &mut out, &mut seen);
@@ -2467,7 +2524,11 @@ fn parse_playlist_panel_video(renderer: &Value) -> Option<Track> {
     let id = renderer
         .get("videoId")
         .and_then(Value::as_str)
-        .or_else(|| renderer.pointer("/navigationEndpoint/watchEndpoint/videoId").and_then(Value::as_str))
+        .or_else(|| {
+            renderer
+                .pointer("/navigationEndpoint/watchEndpoint/videoId")
+                .and_then(Value::as_str)
+        })
         .map(str::trim)
         .filter(|s| !s.is_empty())?
         .to_string();
@@ -2569,7 +2630,10 @@ fn parse_card_shelf(renderer: &Value) -> Option<ParsedItem> {
             .trim()
             .to_string()
     } else {
-        renderer.get("title").map(extract_runs_text).unwrap_or_default()
+        renderer
+            .get("title")
+            .map(extract_runs_text)
+            .unwrap_or_default()
     };
     if title.is_empty() {
         return None;
@@ -2602,12 +2666,23 @@ fn parse_card_shelf(renderer: &Value) -> Option<ParsedItem> {
         None,
     )?;
 
-    let subtitle_runs = renderer.get("subtitle").map(extract_runs).unwrap_or_default();
+    let subtitle_runs = renderer
+        .get("subtitle")
+        .map(extract_runs)
+        .unwrap_or_default();
     let subtitle = parse_subtitle_runs(&subtitle_runs);
     let artwork_url = extract_best_thumbnail(renderer);
     let explicit = has_explicit_badge(renderer);
 
-    build_parsed_item(kind, title, video_id, browse_id, subtitle, artwork_url, explicit)
+    build_parsed_item(
+        kind,
+        title,
+        video_id,
+        browse_id,
+        subtitle,
+        artwork_url,
+        explicit,
+    )
 }
 
 fn collect_shelves<'a>(node: &'a Value, out: &mut Vec<ShelfNode<'a>>) {
@@ -2632,7 +2707,10 @@ fn collect_shelves<'a>(node: &'a Value, out: &mut Vec<ShelfNode<'a>>) {
     }
 
     if let Some(shelf) = obj.get("musicShelfRenderer") {
-        let title = shelf.get("title").map(extract_runs_text).unwrap_or_default();
+        let title = shelf
+            .get("title")
+            .map(extract_runs_text)
+            .unwrap_or_default();
         if let Some(items) = shelf.get("contents").and_then(Value::as_array) {
             out.push(ShelfNode { title, items });
         }
@@ -2780,7 +2858,12 @@ fn extract_runs(node: &Value) -> Vec<TextRun> {
 fn extract_runs_text(node: &Value) -> String {
     let runs = extract_runs(node);
     if !runs.is_empty() {
-        return runs.into_iter().map(|r| r.text).collect::<String>().trim().to_string();
+        return runs
+            .into_iter()
+            .map(|r| r.text)
+            .collect::<String>()
+            .trim()
+            .to_string();
     }
     node.get("simpleText")
         .and_then(Value::as_str)
@@ -2792,9 +2875,15 @@ fn extract_runs_text(node: &Value) -> String {
 fn extract_best_thumbnail(renderer: &Value) -> Option<String> {
     let thumbnails = renderer
         .pointer("/thumbnail/musicThumbnailRenderer/thumbnail/thumbnails")
-        .or_else(|| renderer.pointer("/thumbnail/croppedSquareThumbnailRenderer/thumbnail/thumbnails"))
-        .or_else(|| renderer.pointer("/foregroundThumbnail/musicThumbnailRenderer/thumbnail/thumbnails"))
-        .or_else(|| renderer.pointer("/thumbnailRenderer/musicThumbnailRenderer/thumbnail/thumbnails"))
+        .or_else(|| {
+            renderer.pointer("/thumbnail/croppedSquareThumbnailRenderer/thumbnail/thumbnails")
+        })
+        .or_else(|| {
+            renderer.pointer("/foregroundThumbnail/musicThumbnailRenderer/thumbnail/thumbnails")
+        })
+        .or_else(|| {
+            renderer.pointer("/thumbnailRenderer/musicThumbnailRenderer/thumbnail/thumbnails")
+        })
         .or_else(|| renderer.pointer("/thumbnail/thumbnails"))
         .or_else(|| renderer.pointer("/thumbnails"))
         .and_then(Value::as_array)?;
@@ -2938,7 +3027,15 @@ fn parse_subtitle_runs(runs: &[TextRun]) -> SubtitleInfo {
 fn is_type_label(segment: &str) -> bool {
     matches!(
         segment.trim().to_ascii_lowercase().as_str(),
-        "song" | "video" | "single" | "ep" | "album" | "playlist" | "artist" | "podcast" | "episode"
+        "song"
+            | "video"
+            | "single"
+            | "ep"
+            | "album"
+            | "playlist"
+            | "artist"
+            | "podcast"
+            | "episode"
     )
 }
 
@@ -3128,7 +3225,8 @@ fn parse_responsive_list_item(
     if subtitle.duration_ms.is_none() {
         if let Some(fixed_cols) = renderer.get("fixedColumns").and_then(Value::as_array) {
             for col in fixed_cols {
-                if let Some(text_val) = col.pointer("/musicResponsiveListItemFixedColumnRenderer/text")
+                if let Some(text_val) =
+                    col.pointer("/musicResponsiveListItemFixedColumnRenderer/text")
                 {
                     let text = extract_runs_text(text_val);
                     if let Some(ms) = parse_duration_ms(&text) {
@@ -3143,14 +3241,19 @@ fn parse_responsive_list_item(
     let artwork_url = extract_best_thumbnail(renderer);
     let explicit = has_explicit_badge(renderer);
 
-    build_parsed_item(kind, title, video_id, browse_id, subtitle, artwork_url, explicit)
+    build_parsed_item(
+        kind,
+        title,
+        video_id,
+        browse_id,
+        subtitle,
+        artwork_url,
+        explicit,
+    )
 }
 
 fn parse_two_row_item(renderer: &Value, expected: Option<ParsedKind>) -> Option<ParsedItem> {
-    let title_runs = renderer
-        .get("title")
-        .map(extract_runs)
-        .unwrap_or_default();
+    let title_runs = renderer.get("title").map(extract_runs).unwrap_or_default();
     let title = if !title_runs.is_empty() {
         title_runs
             .iter()
@@ -3209,7 +3312,15 @@ fn parse_two_row_item(renderer: &Value, expected: Option<ParsedKind>) -> Option<
     let artwork_url = extract_best_thumbnail(renderer);
     let explicit = has_explicit_badge(renderer);
 
-    build_parsed_item(kind, title, video_id, browse_id, subtitle, artwork_url, explicit)
+    build_parsed_item(
+        kind,
+        title,
+        video_id,
+        browse_id,
+        subtitle,
+        artwork_url,
+        explicit,
+    )
 }
 
 fn build_parsed_item(
@@ -3315,22 +3426,31 @@ mod tests {
     use crate::clients::{self, builtin_clients, parse_clients_json, usable_clients};
 
     fn client_named(name: &str) -> PlayerClientProfile {
-        builtin_clients().into_iter().find(|c| c.name == name).unwrap()
+        builtin_clients()
+            .into_iter()
+            .find(|c| c.name == name)
+            .unwrap()
     }
 
     #[test]
     fn builtin_clients_match_ytdlp_profiles() {
         let all = builtin_clients();
-        assert_eq!(all.len(), 4);
+        assert_eq!(all.len(), 5);
         let ios = client_named("IOS");
         assert_eq!(ios.client_id, "5");
         assert_eq!(ios.version, "21.26.4");
-        assert!(ios.user_agent.starts_with("com.google.ios.youtube/21.26.4 "));
+        assert!(ios
+            .user_agent
+            .starts_with("com.google.ios.youtube/21.26.4 "));
         assert!(ios.requires_po_token);
         let vr = client_named("ANDROID_VR");
         assert_eq!(vr.client_id, "28");
         assert_eq!(vr.android_sdk_version, Some(32));
         assert_eq!(client_named("TVHTML5_SIMPLY").client_id, "75");
+        let producer = client_named("IOS_PRODUCER");
+        assert_eq!(producer.client_id, "92");
+        assert_eq!(producer.version, "0.147.945");
+        assert!(!producer.requires_po_token);
         let vision = client_named("VISIONOS");
         assert_eq!(vision.client_id, "101");
         assert!(!vision.requires_po_token);
@@ -3339,47 +3459,74 @@ mod tests {
     #[test]
     fn po_token_clients_are_skipped() {
         let usable = usable_clients(&builtin_clients());
-        assert_eq!(usable.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["VISIONOS"]);
+        assert_eq!(
+            usable.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(),
+            ["VISIONOS", "IOS_PRODUCER"]
+        );
     }
 
     #[test]
     fn golden_player_request_body_per_client() {
         for (name, expected) in [
-            ("VISIONOS", json!({
-                "context": {"client": {
-                    "clientName": "VISIONOS", "clientVersion": "1.02",
-                    "deviceMake": "Apple", "deviceModel": "RealityDevice17,1",
-                    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
-                    "osName": "visionOS", "osVersion": "26.5.23O471",
-                    "timeZone": "UTC", "utcOffsetMinutes": 0
-                }},
-            })),
-            ("IOS", json!({
-                "context": {"client": {
-                    "clientName": "IOS", "clientVersion": "21.26.4",
-                    "deviceMake": "Apple", "deviceModel": "iPhone16,2",
-                    "userAgent": "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
-                    "osName": "iPhone", "osVersion": "18.3.2.22D82",
-                    "timeZone": "UTC", "utcOffsetMinutes": 0
-                }},
-            })),
-            ("ANDROID_VR", json!({
-                "context": {"client": {
-                    "clientName": "ANDROID_VR", "clientVersion": "1.65.10",
-                    "deviceMake": "Oculus", "deviceModel": "Quest 3", "androidSdkVersion": 32,
-                    "userAgent": "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
-                    "osName": "Android", "osVersion": "12L",
-                    "timeZone": "UTC", "utcOffsetMinutes": 0
-                }},
-            })),
-            ("TVHTML5_SIMPLY", json!({
-                "context": {"client": {
-                    "clientName": "TVHTML5_SIMPLY", "clientVersion": "1.0",
-                    "userAgent": "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version",
-                    "osName": "Cobalt", "osVersion": "22",
-                    "timeZone": "UTC", "utcOffsetMinutes": 0
-                }},
-            })),
+            (
+                "VISIONOS",
+                json!({
+                    "context": {"client": {
+                        "clientName": "VISIONOS", "clientVersion": "1.02",
+                        "deviceMake": "Apple", "deviceModel": "RealityDevice17,1",
+                        "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
+                        "osName": "visionOS", "osVersion": "26.5.23O471",
+                        "timeZone": "UTC", "utcOffsetMinutes": 0
+                    }},
+                }),
+            ),
+            (
+                "IOS",
+                json!({
+                    "context": {"client": {
+                        "clientName": "IOS", "clientVersion": "21.26.4",
+                        "deviceMake": "Apple", "deviceModel": "iPhone16,2",
+                        "userAgent": "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+                        "osName": "iPhone", "osVersion": "18.3.2.22D82",
+                        "timeZone": "UTC", "utcOffsetMinutes": 0
+                    }},
+                }),
+            ),
+            (
+                "ANDROID_VR",
+                json!({
+                    "context": {"client": {
+                        "clientName": "ANDROID_VR", "clientVersion": "1.65.10",
+                        "deviceMake": "Oculus", "deviceModel": "Quest 3", "androidSdkVersion": 32,
+                        "userAgent": "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
+                        "osName": "Android", "osVersion": "12L",
+                        "timeZone": "UTC", "utcOffsetMinutes": 0
+                    }},
+                }),
+            ),
+            (
+                "IOS_PRODUCER",
+                json!({
+                    "context": {"client": {
+                        "clientName": "IOS_PRODUCER", "clientVersion": "0.147.945",
+                        "deviceMake": "Apple", "deviceModel": "iPhone16,2",
+                        "userAgent": "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+                        "osName": "iPhone", "osVersion": "18.3.2.22D82",
+                        "timeZone": "UTC", "utcOffsetMinutes": 0
+                    }},
+                }),
+            ),
+            (
+                "TVHTML5_SIMPLY",
+                json!({
+                    "context": {"client": {
+                        "clientName": "TVHTML5_SIMPLY", "clientVersion": "1.0",
+                        "userAgent": "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version",
+                        "osName": "Cobalt", "osVersion": "22",
+                        "timeZone": "UTC", "utcOffsetMinutes": 0
+                    }},
+                }),
+            ),
         ] {
             let mut expected = expected;
             expected["videoId"] = json!("vid123");
@@ -3399,14 +3546,20 @@ mod tests {
         let mut profile = client_named("VISIONOS");
         let with_vd = build_player_request_body("v", &profile, Some("Cgt12345"));
         assert_eq!(
-            with_vd.pointer("/context/client/visitorData").and_then(Value::as_str),
+            with_vd
+                .pointer("/context/client/visitorData")
+                .and_then(Value::as_str),
             Some("Cgt12345")
         );
-        assert!(build_player_request_body("v", &profile, Some("  ")).pointer("/context/client/visitorData").is_none());
+        assert!(build_player_request_body("v", &profile, Some("  "))
+            .pointer("/context/client/visitorData")
+            .is_none());
         assert!(with_vd.get("params").is_none());
         profile.params = Some("2AMB".into());
         assert_eq!(
-            build_player_request_body("v", &profile, None).get("params").and_then(Value::as_str),
+            build_player_request_body("v", &profile, None)
+                .get("params")
+                .and_then(Value::as_str),
             Some("2AMB")
         );
     }
@@ -3435,7 +3588,9 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move {
             loop {
-                let Ok((mut sock, _)) = listener.accept().await else { return };
+                let Ok((mut sock, _)) = listener.accept().await else {
+                    return;
+                };
                 tokio::spawn(async move {
                     let mut buf = [0u8; 4096];
                     let _ = sock.read(&mut buf).await;
@@ -3457,19 +3612,25 @@ mod tests {
         let started = std::time::Instant::now();
         let res: PluginResult<()> = tokio::time::timeout(
             RESOLVE_DEADLINE,
-            race_player_clients_with(&http, &profiles, "vid", None, move |http_c, vid, profile, _ck| {
-                let url = url.clone();
-                async move {
-                    let body = build_player_request_body(&vid, &profile, None);
-                    let resp = http_c
-                        .post(&url)
-                        .json(&body)
-                        .send()
-                        .await
-                        .map_err(|e| PluginError::Network(e.to_string()))?;
-                    parse_http_json(resp).await.map(|_| ())
-                }
-            }),
+            race_player_clients_with(
+                &http,
+                &profiles,
+                "vid",
+                None,
+                move |http_c, vid, profile, _ck| {
+                    let url = url.clone();
+                    async move {
+                        let body = build_player_request_body(&vid, &profile, None);
+                        let resp = http_c
+                            .post(&url)
+                            .json(&body)
+                            .send()
+                            .await
+                            .map_err(|e| PluginError::Network(e.to_string()))?;
+                        parse_http_json(resp).await.map(|_| ())
+                    }
+                },
+            ),
         )
         .await
         .expect("race must finish within the resolve deadline");
@@ -3481,18 +3642,44 @@ mod tests {
     #[tokio::test]
     async fn clients_refresh_fails_on_error_invalid_json_and_oversize() {
         let http = Client::new();
-        let dir = std::env::temp_dir().join(format!("vesper-yt-clients-fail-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("vesper-yt-clients-fail-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let ms = std::time::Duration::from_millis(500);
-        assert!(clients::refresh_remote(&http, "http://127.0.0.1:1/x", Some(&dir), ms).await.is_err());
-        let url = mock_server("HTTP/1.1 200 OK\r\nContent-Length: 8\r\nConnection: close\r\n\r\nnot json").await;
-        assert!(clients::refresh_remote(&http, &url, Some(&dir), std::time::Duration::from_secs(2)).await.is_err());
-        let big = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", 70_000, "x".repeat(70_000));
+        assert!(
+            clients::refresh_remote(&http, "http://127.0.0.1:1/x", Some(&dir), ms)
+                .await
+                .is_err()
+        );
+        let url = mock_server(
+            "HTTP/1.1 200 OK\r\nContent-Length: 8\r\nConnection: close\r\n\r\nnot json",
+        )
+        .await;
+        assert!(clients::refresh_remote(
+            &http,
+            &url,
+            Some(&dir),
+            std::time::Duration::from_secs(2)
+        )
+        .await
+        .is_err());
+        let big = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            70_000,
+            "x".repeat(70_000)
+        );
         let url = mock_server(Box::leak(big.into_boxed_str())).await;
-        let err = clients::refresh_remote(&http, &url, Some(&dir), std::time::Duration::from_secs(2)).await.unwrap_err();
+        let err =
+            clients::refresh_remote(&http, &url, Some(&dir), std::time::Duration::from_secs(2))
+                .await
+                .unwrap_err();
         assert!(err.contains("too large"));
-        assert!(!dir.join(clients::CLIENTS_CACHE_FILE).exists(), "cache must not be written on failure");
-        let (local, fresh) = clients::load_local(Some(&dir), std::time::Duration::from_secs(60));
+        assert!(
+            !dir.join(clients::CLIENTS_CACHE_FILE).exists(),
+            "cache must not be written on failure"
+        );
+        let (local, fresh, _source) =
+            clients::load_local(Some(&dir), std::time::Duration::from_secs(60));
         assert_eq!(local, builtin_clients());
         assert!(!fresh);
     }
@@ -3503,16 +3690,24 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let http = Client::new();
         let body = r#"{"clients":[{"name":"VISIONOS","clientId":"101","version":"7.7","userAgent":"ua"}]}"#;
-        let resp: &'static str = Box::leak(format!(
-            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()
-        ).into_boxed_str());
+        let resp: &'static str = Box::leak(
+            format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .into_boxed_str(),
+        );
         let url = mock_server(resp).await;
-        let got = clients::refresh_remote(&http, &url, Some(&dir), std::time::Duration::from_secs(2)).await.unwrap();
+        let got =
+            clients::refresh_remote(&http, &url, Some(&dir), std::time::Duration::from_secs(2))
+                .await
+                .unwrap();
         assert_eq!(got[0].version, "7.7");
-        let (local, fresh) = clients::load_local(Some(&dir), std::time::Duration::from_secs(60));
+        let (local, fresh, _source) =
+            clients::load_local(Some(&dir), std::time::Duration::from_secs(60));
         assert_eq!(local[0].version, "7.7");
         assert!(fresh);
-        let (local, fresh) = clients::load_local(Some(&dir), std::time::Duration::ZERO);
+        let (local, fresh, _source) = clients::load_local(Some(&dir), std::time::Duration::ZERO);
         assert_eq!(local[0].version, "7.7");
         assert!(!fresh);
         let _ = std::fs::remove_dir_all(&dir);
@@ -3546,7 +3741,11 @@ mod tests {
         let mut st = ClientsState::default();
         st.last_attempt = Some(std::time::Instant::now());
         assert!(!st.needs_refresh());
-        st.last_attempt = Some(std::time::Instant::now() - clients::CLIENTS_RETRY_INTERVAL - std::time::Duration::from_secs(1));
+        st.last_attempt = Some(
+            std::time::Instant::now()
+                - clients::CLIENTS_RETRY_INTERVAL
+                - std::time::Duration::from_secs(1),
+        );
         assert!(st.needs_refresh());
         assert!(clients::CLIENTS_RETRY_INTERVAL < clients::CLIENTS_CACHE_TTL);
     }
