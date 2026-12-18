@@ -1,0 +1,114 @@
+name: Cueform PR Checks (compile-check only)
+
+# Catches broken code on pull requests before it reaches main.
+# Every push to main auto-publishes a release (see release.yml), so this
+# workflow must never publish, upload artifacts, or use secrets.
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: ["claude/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust-and-web:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Tauri Linux system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libssl-dev \
+            libasound2-dev \
+            libdbus-1-dev \
+            pkg-config \
+            libgtk-3-dev \
+            libxdo-dev \
+            libfuse2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: . -> target
+
+      - name: Install JS dependencies
+        run: npm ci
+
+      - name: TypeScript type-check
+        run: npx tsc --noEmit -p .
+
+      - name: Frontend tests (vitest)
+        run: npm test
+
+      - name: Rust tests (workspace, default features)
+        run: cargo test --workspace
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install Android NDK & SDK components
+        run: |
+          SDKMANAGER=$(find "${ANDROID_HOME}/cmdline-tools" -name sdkmanager -type f | sort -V | tail -n 1)
+          echo "Using sdkmanager: $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          "$SDKMANAGER" "ndk;27.2.12479018" "platforms;android-37.0" "build-tools;36.0.0"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: . -> target
+
+      - name: Install JS dependencies
+        run: npm ci
+
+      - name: Build unsigned debug APK (aarch64) to compile Kotlin + Rust
+        # Debug builds need no keystore: build.gradle.kts only creates the
+        # "release" signing config when keystore.properties exists, and the
+        # debug variant uses the default debug keystore. No secrets are read.
+        run: |
+          export NDK_HOME="${ANDROID_HOME}/ndk/27.2.12479018"
+          test -d "$NDK_HOME" || (echo "Missing NDK directory: $NDK_HOME" && exit 1)
+          # rquickjs-sys generates its bindings with bindgen on Android; point clang at the NDK sysroot.
+          export BINDGEN_EXTRA_CLANG_ARGS="--sysroot=${NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
+          npx tauri android build --debug --apk --target aarch64
+
+      - name: Confirm debug APK was produced
+        run: |
+          APK=$(find src-tauri/gen/android/app/build/outputs/apk -name '*debug*.apk' | head -n 1)
+          echo "Built: ${APK}"
+          test -n "$APK" && test -s "$APK"

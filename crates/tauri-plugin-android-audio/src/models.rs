@@ -100,6 +100,15 @@ pub struct PositionResponse {
     pub ended: bool,
     pub playback_state: i32,
     pub pending_action: Option<String>,
+    /// Last playback error reported by the Media3 player, if any (`None` when healthy or absent).
+    #[serde(default)]
+    pub error: Option<String>,
+    /// Whether the player is set to play when ready (`playWhenReady`), if reported.
+    #[serde(default)]
+    pub play_when_ready: Option<bool>,
+    /// Name of the audio output device currently in use, if reported.
+    #[serde(default)]
+    pub output_device: Option<String>,
 }
 
 /// Request payload specifying where copied local audio files should be stored.

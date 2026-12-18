@@ -92,6 +92,9 @@ export function PlayerBar({ stageOpen, onToggleStage }: PlayerBarProps = {}) {
   const volumePct = Math.min(100, Math.max(0, playback.volume * 100));
   const isPlaying = playback.status === 'playing';
   const isLoading = playback.status === 'loading';
+  // Backend error surfaced quietly in the bar's subtitle line instead of a blocking popup.
+  const playbackError =
+    playback.status === 'error' ? playback.error || 'Playback failed' : null;
 
   const isLiked = useLibraryStore((s) =>
     track ? Boolean(s.likedIds[mediaKey(track.pluginId, track.id)]) : false,
@@ -392,9 +395,19 @@ export function PlayerBar({ stageOpen, onToggleStage }: PlayerBarProps = {}) {
                   </span>
                 )}
               </div>
-              <p className="truncate text-[11px] text-[#A09A8E]">
-                {track ? track.artists.join(', ') : 'Select a track'}
-              </p>
+              {playbackError ? (
+                <p
+                  role="status"
+                  title={playbackError}
+                  className="truncate text-[11px] text-[#E0A08A]"
+                >
+                  {playbackError}
+                </p>
+              ) : (
+                <p className="truncate text-[11px] text-[#A09A8E]">
+                  {track ? track.artists.join(', ') : 'Select a track'}
+                </p>
+              )}
             </div>
           </button>
 

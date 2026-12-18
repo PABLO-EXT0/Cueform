@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use tracing::debug;
 
 pub(crate) const REMOTE_CLIENTS_URL: &str =
-    "https://raw.githubusercontent.com/pablo-ext0/vesper-plugins/main/yt-clients.json";
+    "https://raw.githubusercontent.com/PABLO-EXT0/Cueform-plugins/main/yt-clients.json";
 pub(crate) const CLIENTS_CACHE_FILE: &str = "yt-clients.json";
 pub(crate) const CLIENTS_CACHE_TTL: Duration = Duration::from_secs(6 * 60 * 60);
 pub(crate) const CLIENTS_FETCH_TIMEOUT: Duration = Duration::from_secs(5);
@@ -82,8 +82,28 @@ fn builtin(
     }
 }
 
+/// Where the active client table came from (reported by Diagnostics).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum ConfigSource {
+    #[default]
+    Builtin,
+    Cache,
+    Remote,
+}
+
+impl ConfigSource {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            ConfigSource::Builtin => "builtin",
+            ConfigSource::Cache => "cache",
+            ConfigSource::Remote => "remote",
+        }
+    }
+}
+
 /// Built-in client table, mirroring yt-dlp `youtube/_base.py` (2026.08).
-/// Only VISIONOS is exempt from the HTTPS GVS PO-token policy there.
+/// Usable without a PO token: VISIONOS (`visionos`, `REQUIRE_JS_PLAYER: False`, no GVS policy)
+/// and IOS_PRODUCER (`ios_producer`, `REQUIRE_JS_PLAYER: False`, no GVS policy).
 pub(crate) fn builtin_clients() -> Vec<PlayerClientProfile> {
     vec![
         builtin(
@@ -98,6 +118,19 @@ pub(crate) fn builtin_clients() -> Vec<PlayerClientProfile> {
             None,
             false,
             0,
+        ),
+        builtin(
+            "92",
+            "IOS_PRODUCER",
+            "0.147.945",
+            "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+            "iPhone",
+            "18.3.2.22D82",
+            Some("Apple"),
+            Some("iPhone16,2"),
+            None,
+            false,
+            5,
         ),
         builtin(
             "5",
@@ -148,7 +181,8 @@ pub(crate) fn parse_clients_json(raw: &str) -> Result<Vec<PlayerClientProfile>, 
     let builtins = builtin_clients();
     let mut out = Vec::new();
     for mut c in file.clients {
-        if c.name.trim().is_empty() || c.version.trim().is_empty() || c.user_agent.trim().is_empty() {
+        if c.name.trim().is_empty() || c.version.trim().is_empty() || c.user_agent.trim().is_empty()
+        {
             continue;
         }
         if c.client_id.trim().is_empty() {
@@ -168,7 +202,11 @@ pub(crate) fn parse_clients_json(raw: &str) -> Result<Vec<PlayerClientProfile>, 
 
 /// Sorted subset of `all` that can be used without a PO token.
 pub(crate) fn usable_clients(all: &[PlayerClientProfile]) -> Vec<PlayerClientProfile> {
-    let mut v: Vec<_> = all.iter().filter(|c| !c.requires_po_token).cloned().collect();
+    let mut v: Vec<_> = all
+        .iter()
+        .filter(|c| !c.requires_po_token)
+        .cloned()
+        .collect();
     v.sort_by_key(|c| c.order);
     v
 }
@@ -182,16 +220,19 @@ fn cache_is_fresh(path: &Path, ttl: Duration) -> bool {
 }
 
 /// Loads clients from the on-disk cache (any age) or the built-in table, without any network
-/// access. Returns the clients and whether the cache was still fresh within `ttl`.
-pub(crate) fn load_local(cache_dir: Option<&Path>, ttl: Duration) -> (Vec<PlayerClientProfile>, bool) {
+/// access. Returns the clients, whether the cache was still fresh within `ttl`, and the source.
+pub(crate) fn load_local(
+    cache_dir: Option<&Path>,
+    ttl: Duration,
+) -> (Vec<PlayerClientProfile>, bool, ConfigSource) {
     if let Some(path) = cache_dir.map(|d| d.join(CLIENTS_CACHE_FILE)) {
         if let Ok(raw) = std::fs::read_to_string(&path) {
             if let Ok(clients) = parse_clients_json(&raw) {
-                return (clients, cache_is_fresh(&path, ttl));
+                return (clients, cache_is_fresh(&path, ttl), ConfigSource::Cache);
             }
         }
     }
-    (builtin_clients(), false)
+    (builtin_clients(), false, ConfigSource::Builtin)
 }
 
 /// Fetches and validates the remote config (response capped at [`MAX_CLIENTS_BYTES`]). The
@@ -207,7 +248,10 @@ pub(crate) async fn refresh_remote(
         if !resp.status().is_success() {
             return Err(format!("HTTP {}", resp.status()));
         }
-        if resp.content_length().is_some_and(|n| n > MAX_CLIENTS_BYTES as u64) {
+        if resp
+            .content_length()
+            .is_some_and(|n| n > MAX_CLIENTS_BYTES as u64)
+        {
             return Err("response too large".to_string());
         }
         let mut buf: Vec<u8> = Vec::new();

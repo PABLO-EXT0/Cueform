@@ -4,8 +4,7 @@ use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
 use agmusic_plugin_api::{
-    PluginError,
-    AudioStream, PlaybackState, PlaybackStatus, RepeatMode, StreamQuality, Track,
+    AudioStream, PlaybackState, PlaybackStatus, PluginError, RepeatMode, StreamQuality, Track,
 };
 use async_trait::async_trait;
 use chrono::Utc;
@@ -14,7 +13,9 @@ use tokio::sync::broadcast;
 use tracing::{info, warn};
 use uuid::Uuid;
 
-use crate::audio::logs::{AudioOutputDevice, AudioOutputDiagnostics, PlaybackLogBuffer, PlaybackLogEntry};
+use crate::audio::logs::{
+    AudioOutputDevice, AudioOutputDiagnostics, PlaybackLogBuffer, PlaybackLogEntry,
+};
 use crate::audio::sponsorblock::{SkipSegment, SponsorBlockClient};
 use crate::core::discord::DiscordRpcService;
 use crate::core::{Database, PlaybackSession};
@@ -57,8 +58,9 @@ pub struct RecentError {
 }
 
 /// A 403 is retried at most once (fresh resolve); repeated 403s mean a PO-token wall, not expiry.
+/// Must exceed the desktop `STREAM_READY_TIMEOUT` (20s) so the backend reports its own failure first.
 #[cfg(not(test))]
-const BACKEND_LOAD_TIMEOUT: Duration = Duration::from_secs(15);
+const BACKEND_LOAD_TIMEOUT: Duration = Duration::from_secs(25);
 #[cfg(test)]
 const BACKEND_LOAD_TIMEOUT: Duration = Duration::from_millis(200);
 const PLAYBACK_403_MAX_RETRIES: usize = 1;
@@ -71,6 +73,16 @@ const RESOLVE_STREAM_TIMEOUT: Duration = Duration::from_secs(50);
 const RESOLVE_STREAM_TIMEOUT: Duration = Duration::from_millis(300);
 const RESOLVE_SUPERSEDE_POLL: Duration = Duration::from_millis(100);
 const MAX_AUTO_SKIP_CONSECUTIVE_FAILURES: usize = 3;
+/// Upper bound on a single backend snapshot read so the monitor tick can never hang.
+const BACKEND_SNAPSHOT_TIMEOUT: Duration = Duration::from_secs(3);
+/// Playing with no position progress for this long is treated as a dead stream.
+const STALL_TIMEOUT: Duration = Duration::from_secs(12);
+/// Consecutive mid-track reload attempts allowed per track before auto-skipping.
+const MAX_STREAM_RECOVERY_ATTEMPTS: usize = 3;
+/// A track that has played this far is considered healthy and resets the recovery counter.
+const STREAM_RECOVERY_HEALTHY_POSITION_MS: u64 = 30_000;
+/// A load with no in-flight work for this long is considered stuck in `Loading`.
+const LOADING_STUCK_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Live playback state snapshot returned by [`AudioBackend::get_snapshot`].
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -80,6 +92,25 @@ pub struct BackendPlaybackSnapshot {
     pub is_playing: bool,
     pub ended: bool,
     pub pending_action: Option<String>,
+    /// Set by the backend when the stream or player failed mid-track (network read error,
+    /// HTTP 403, truncated stream, ExoPlayer error).
+    pub error: Option<String>,
+}
+
+/// Per-track mid-playback recovery bookkeeping (see [`PlaybackController::handle_stream_failure`]).
+#[derive(Debug, Default)]
+struct StreamRecoveryState {
+    track_key: Option<(String, String)>,
+    attempts: usize,
+}
+
+/// Clears the in-flight load marker when a `play_at_index_once` call finishes or is dropped.
+struct LoadInFlightGuard<'a>(&'a AtomicBool);
+
+impl Drop for LoadInFlightGuard<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
 }
 
 /// Sleep timer scheduling mode.
@@ -488,6 +519,14 @@ pub struct PlaybackController {
     /// `(queue fingerprint, revision)`; the revision increments whenever the queue changes.
     queue_revision: std::sync::Mutex<(u64, u64)>,
     scrobble_tracker: std::sync::Mutex<crate::plugins::scrobble::ScrobbleTracker>,
+    /// `true` when the user (toggle/sleep timer) paused playback; `false` for backend/monitor pauses.
+    user_paused: AtomicBool,
+    /// `(play generation, position, instant the position last changed)` for the stall watchdog.
+    stall_tracker: std::sync::Mutex<Option<(u64, u64, Instant)>>,
+    stream_recovery: std::sync::Mutex<StreamRecoveryState>,
+    /// `true` while a `play_at_index_once` call is actually awaiting work.
+    load_in_flight: AtomicBool,
+    loading_since: std::sync::Mutex<Option<Instant>>,
 }
 
 impl PlaybackController {
@@ -500,7 +539,8 @@ impl PlaybackController {
         let volume = read_volume_setting(&db);
         let skip_silence = read_bool_setting(&db, SETTING_SKIP_SILENCE, false);
         let sponsorblock_enabled = read_bool_setting(&db, SETTING_SPONSORBLOCK_ENABLED, false);
-        let auto_skip_on_error = read_bool_setting(&db, SETTING_AUTO_SKIP_ON_ERROR, false);
+        // Default on: a failing track should not silently stop the queue. Explicit stored values win.
+        let auto_skip_on_error = read_bool_setting(&db, SETTING_AUTO_SKIP_ON_ERROR, true);
         let data_saver = read_bool_setting(&db, SETTING_DATA_SAVER, false);
         let pause_on_mute = read_bool_setting(&db, SETTING_PAUSE_ON_MUTE, false);
         let resume_on_bluetooth = read_bool_setting(&db, SETTING_RESUME_ON_BLUETOOTH, false);
@@ -534,6 +574,11 @@ impl PlaybackController {
             state_tx: broadcast::channel(64).0,
             queue_revision: std::sync::Mutex::new((0, 0)),
             scrobble_tracker: std::sync::Mutex::new(Default::default()),
+            user_paused: AtomicBool::new(false),
+            stall_tracker: std::sync::Mutex::new(None),
+            stream_recovery: std::sync::Mutex::new(StreamRecoveryState::default()),
+            load_in_flight: AtomicBool::new(false),
+            loading_since: std::sync::Mutex::new(None),
         }
     }
 
@@ -665,6 +710,10 @@ impl PlaybackController {
             }
         };
 
+        // A user-initiated play starts with a fresh recovery budget for this track.
+        if let Ok(mut rec) = self.stream_recovery.lock() {
+            rec.attempts = 0;
+        }
         self.play_at_index(target_index, quality).await
     }
 
@@ -691,12 +740,9 @@ impl PlaybackController {
         };
 
         if current_status == PlaybackStatus::Loading {
-            // A load is in flight (possibly stuck). Never surface "still loading": cancel it by
-            // restarting playback of the current queue entry, or no-op when there is no queue slot.
-            return match queue_index {
-                Some(idx) => self.play_at_index(idx, None).await,
-                None => self.get_state(),
-            };
+            // A load is already in progress (or stuck; the monitor recovers stuck loads).
+            // Pressing play must not restart it.
+            return self.get_state();
         }
 
         if matches!(
@@ -714,13 +760,47 @@ impl PlaybackController {
             return Ok(state);
         }
 
+        // A paused controller whose pause was not the user's (monitor/backend flip), or whose
+        // backend reports a dead stream, must re-resolve instead of resuming the dead stream.
+        if matches!(
+            current_status,
+            PlaybackStatus::Paused | PlaybackStatus::Error
+        ) {
+            let backend_error = self.backend_snapshot_error().await;
+            let dead_or_unexpected = current_status == PlaybackStatus::Error
+                || !self.user_paused.load(Ordering::SeqCst)
+                || backend_error.is_some();
+            if dead_or_unexpected {
+                if current_status == PlaybackStatus::Error {
+                    // A deliberate user press after a failure gets a fresh recovery budget.
+                    if let Ok(mut rec) = self.stream_recovery.lock() {
+                        rec.attempts = 0;
+                    }
+                }
+                self.logs.push(
+                    "info",
+                    "playback",
+                    format!(
+                        "Resuming by reloading the stream at {saved_position_ms}ms{}",
+                        backend_error
+                            .map(|e| format!(" (backend error: {e})"))
+                            .unwrap_or_default()
+                    ),
+                );
+                self.invalidate_current_stream();
+                return self.reload_current_track_at_position().await;
+            }
+        }
+
         let next_status = match current_status {
             PlaybackStatus::Playing => {
                 self.backend.pause().await?;
+                self.user_paused.store(true, Ordering::SeqCst);
                 PlaybackStatus::Paused
             }
             PlaybackStatus::Paused | PlaybackStatus::Idle | PlaybackStatus::Error => {
                 self.backend.resume().await?;
+                self.user_paused.store(false, Ordering::SeqCst);
                 PlaybackStatus::Playing
             }
             PlaybackStatus::Loading => return self.get_state(),
@@ -852,12 +932,22 @@ impl PlaybackController {
     /// Stores the volume in the settings table (skipped when unchanged to keep slider drags cheap).
     fn persist_volume(&self, volume: f32) {
         let value = format!("{volume:.3}");
-        if self.db.get_setting(SETTING_VOLUME).ok().flatten().as_deref() == Some(value.as_str()) {
+        if self
+            .db
+            .get_setting(SETTING_VOLUME)
+            .ok()
+            .flatten()
+            .as_deref()
+            == Some(value.as_str())
+        {
             return;
         }
         if let Err(e) = self.db.set_setting(SETTING_VOLUME, &value) {
-            self.logs
-                .push("warn", "playback", &format!("Failed to persist volume: {e}"));
+            self.logs.push(
+                "warn",
+                "playback",
+                &format!("Failed to persist volume: {e}"),
+            );
         }
     }
 
@@ -890,6 +980,7 @@ impl PlaybackController {
 
         if should_pause {
             self.backend.pause().await?;
+            self.user_paused.store(true, Ordering::SeqCst);
             self.logs
                 .push("info", "playback", "Paused playback on mute");
         }
@@ -1176,10 +1267,9 @@ impl PlaybackController {
     /// Enables or disables skipping sustained silence during playback.
     pub async fn set_skip_silence(&self, enabled: bool) -> AppResult<()> {
         self.skip_silence.store(enabled, Ordering::Relaxed);
-        let _ = self.db.set_setting(
-            SETTING_SKIP_SILENCE,
-            if enabled { "true" } else { "false" },
-        );
+        let _ = self
+            .db
+            .set_setting(SETTING_SKIP_SILENCE, if enabled { "true" } else { "false" });
         self.backend.set_skip_silence(enabled).await
     }
 
@@ -1264,25 +1354,17 @@ impl PlaybackController {
 
         #[cfg(not(target_os = "android"))]
         {
-            let active = {
+            // Re-resolve through the normal reload path (bumps the play generation and seeks back
+            // to the saved position) instead of re-loading the cached stream URL.
+            let playing = {
                 let guard = self
                     .state
                     .read()
                     .map_err(|_| AppError::Audio("playback state lock poisoned".into()))?;
-                if guard.status == PlaybackStatus::Playing {
-                    guard
-                        .current_track
-                        .clone()
-                        .zip(guard.current_stream.clone())
-                        .map(|(t, s)| (t, s, guard.position_ms))
-                } else {
-                    None
-                }
+                guard.status == PlaybackStatus::Playing && guard.current_track.is_some()
             };
-            if let Some((track, stream, pos_ms)) = active {
-                if self.backend.load_and_play(&track, &stream).await.is_ok() && pos_ms > 0 {
-                    let _ = self.backend.seek(pos_ms).await;
-                }
+            if playing {
+                let _ = self.reload_current_track_at_position().await;
             }
         }
 
@@ -1446,8 +1528,159 @@ impl PlaybackController {
         match pending_action {
             Some("next") => Some(self.next_track().await),
             Some("prev") => Some(self.prev_track().await),
-            Some("reload") => Some(self.reload_current_track_at_position().await),
+            Some("reload") => {
+                // The cached URL is what the backend just failed on; force a fresh resolve.
+                self.invalidate_current_stream();
+                Some(self.reload_current_track_at_position().await)
+            }
             _ => None,
+        }
+    }
+
+    /// Evicts the cached stream URL for the current track (all quality tiers) so the next
+    /// resolve fetches a fresh one.
+    fn invalidate_current_stream(&self) {
+        let key = self.state.read().ok().and_then(|g| {
+            g.current_track
+                .as_ref()
+                .map(|t| (t.plugin_id.clone(), t.id.clone()))
+        });
+        if let Some((plugin_id, track_id)) = key {
+            self.plugin_host.invalidate_stream(&plugin_id, &track_id);
+        }
+    }
+
+    /// Appends to the Diagnostics "Recent errors" list without changing playback status.
+    fn push_recent_error(&self, message: String) {
+        if let Ok(mut recent) = self.recent_errors.lock() {
+            if recent.len() >= MAX_RECENT_ERRORS {
+                recent.pop_front();
+            }
+            recent.push_back(RecentError {
+                timestamp: Utc::now().timestamp(),
+                message,
+            });
+        }
+    }
+
+    /// Consumes one mid-track recovery attempt for `track`. Returns the attempt number, or
+    /// `None` when the per-track cap is reached. The counter resets when the track changes.
+    fn take_stream_recovery_slot(&self, track: &Track) -> Option<usize> {
+        let mut rec = self.stream_recovery.lock().ok()?;
+        let key = (track.plugin_id.clone(), track.id.clone());
+        if rec.track_key.as_ref() != Some(&key) {
+            rec.track_key = Some(key);
+            rec.attempts = 0;
+        }
+        if rec.attempts >= MAX_STREAM_RECOVERY_ATTEMPTS {
+            return None;
+        }
+        rec.attempts += 1;
+        Some(rec.attempts)
+    }
+
+    /// Reads the backend's current error (if any) without blocking the caller for long.
+    async fn backend_snapshot_error(&self) -> Option<String> {
+        match tokio::time::timeout(BACKEND_SNAPSHOT_TIMEOUT, self.backend.get_snapshot()).await {
+            Ok(snap) => snap.and_then(|s| s.error),
+            Err(_) => None,
+        }
+    }
+
+    /// Recovers from a dead or stalled stream: logs the error, evicts the cached URL and reloads
+    /// the current track at its last position. After [`MAX_STREAM_RECOVERY_ATTEMPTS`] attempts on
+    /// the same track, gives up and advances through the auto-skip path.
+    async fn handle_stream_failure(&self, track: &Track, message: String) {
+        match self.take_stream_recovery_slot(track) {
+            Some(attempt) => {
+                self.push_recent_error(format!(
+                    "{message} (recovery attempt {attempt}/{MAX_STREAM_RECOVERY_ATTEMPTS})"
+                ));
+                self.logs.push(
+                    "warn",
+                    "recovery",
+                    format!(
+                        "{message}; reloading '{}' at last position (attempt {attempt}/{MAX_STREAM_RECOVERY_ATTEMPTS})",
+                        track.title
+                    ),
+                );
+                self.plugin_host
+                    .invalidate_stream(&track.plugin_id, &track.id);
+                if let Err(err) = self.reload_current_track_at_position().await {
+                    self.push_recent_error(format!("Stream recovery reload failed: {err}"));
+                }
+            }
+            None => {
+                let msg = format!(
+                    "{message}; gave up after {MAX_STREAM_RECOVERY_ATTEMPTS} recovery attempts"
+                );
+                self.logs.push("error", "recovery", msg.clone());
+                self.record_error(msg);
+                if self.is_auto_skip_on_error() {
+                    if let Err(err) = self.next_track().await {
+                        self.push_recent_error(format!(
+                            "Auto-skip after stream failure failed: {err}"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+
+    /// Resets the recovery counter once the current track has played healthily.
+    fn note_healthy_playback(&self, track: &Track, position_ms: u64) {
+        if position_ms < STREAM_RECOVERY_HEALTHY_POSITION_MS {
+            return;
+        }
+        if let Ok(mut rec) = self.stream_recovery.lock() {
+            let key = (track.plugin_id.clone(), track.id.clone());
+            if rec.track_key.as_ref() == Some(&key) {
+                rec.attempts = 0;
+            }
+        }
+    }
+
+    /// Stall watchdog: `true` when the same play generation has reported the same position for
+    /// [`STALL_TIMEOUT`] while the backend claims to be playing.
+    fn stream_stalled(&self, position_ms: u64, backend_playing: bool) -> bool {
+        let cur_gen = self.play_generation.load(Ordering::SeqCst);
+        let Ok(mut tracker) = self.stall_tracker.lock() else {
+            return false;
+        };
+        if !backend_playing {
+            *tracker = None;
+            return false;
+        }
+        match *tracker {
+            Some((gen, pos, since)) if gen == cur_gen && pos == position_ms => {
+                since.elapsed() >= STALL_TIMEOUT
+            }
+            _ => {
+                *tracker = Some((cur_gen, position_ms, Instant::now()));
+                false
+            }
+        }
+    }
+
+    /// Stuck-load watchdog: a `Loading` state with no in-flight load for over
+    /// [`LOADING_STUCK_TIMEOUT`] is recorded as an error so the next press can recover.
+    fn recover_stuck_loading(&self) {
+        if self.load_in_flight.load(Ordering::SeqCst) {
+            return;
+        }
+        let since = self.loading_since.lock().ok().and_then(|g| *g);
+        if since.is_some_and(|t| t.elapsed() > LOADING_STUCK_TIMEOUT) {
+            // Bump the generation so a late completion from the abandoned load cannot apply.
+            self.play_generation.fetch_add(1, Ordering::SeqCst);
+            if let Ok(mut g) = self.loading_since.lock() {
+                *g = None;
+            }
+            self.record_error("Playback loading stalled; press play to retry".into());
+            self.logs.push(
+                "error",
+                "playback",
+                "Loading stalled with no in-flight load; reset to error state",
+            );
         }
     }
 
@@ -1531,12 +1764,17 @@ impl PlaybackController {
             (guard.status, guard.current_track.is_some())
         };
 
-        if status == PlaybackStatus::Loading || !has_track {
+        if !has_track {
+            return;
+        }
+        if status == PlaybackStatus::Loading {
+            self.recover_stuck_loading();
             return;
         }
 
         if self.check_and_expire_minute_sleep_timer() {
             let _ = self.backend.pause().await;
+            self.user_paused.store(true, Ordering::SeqCst);
             let snapshot = {
                 let Ok(mut guard) = self.state.write() else {
                     return;
@@ -1549,7 +1787,25 @@ impl PlaybackController {
             return;
         }
 
-        if let Some(snap) = self.backend.get_snapshot().await {
+        // Capture the generation before awaiting the backend: a play request that starts while
+        // the snapshot is in flight makes this snapshot stale.
+        let gen_before = self.play_generation.load(Ordering::SeqCst);
+        let snap_opt =
+            match tokio::time::timeout(BACKEND_SNAPSHOT_TIMEOUT, self.backend.get_snapshot()).await
+            {
+                Ok(snap) => snap,
+                Err(_) => {
+                    self.logs.push(
+                        "warn",
+                        "playback",
+                        "Backend snapshot timed out; skipping this monitor tick",
+                    );
+                    None
+                }
+            }
+            .filter(|_| self.play_generation.load(Ordering::SeqCst) == gen_before);
+
+        if let Some(snap) = snap_opt {
             if let Ok(mut sync_guard) = self.last_backend_sync.write() {
                 *sync_guard = Some(Instant::now());
             }
@@ -1584,7 +1840,8 @@ impl PlaybackController {
                 } else {
                     snap.position_ms
                 };
-                if !snap.ended {
+                // A backend error is never a pause: the recovery path below decides what happens.
+                if !snap.ended && snap.error.is_none() {
                     if snap.is_playing {
                         guard.status = PlaybackStatus::Playing;
                     } else if guard.status == PlaybackStatus::Playing {
@@ -1603,21 +1860,58 @@ impl PlaybackController {
                 let _ = self.db.update_track_duration(&pid, &tid, dur_ms);
             }
 
+            // Stream failure (network/403/truncation/ExoPlayer error): never a natural end.
+            if let Some(err_msg) = snap.error.clone() {
+                let already_failed = self
+                    .state
+                    .read()
+                    .ok()
+                    .is_some_and(|g| g.status == PlaybackStatus::Error);
+                if already_failed {
+                    // Already in Error (cap reached or auto-skip off): don't re-record every tick.
+                    return;
+                }
+                if let Some(track) = active_track.as_ref() {
+                    self.handle_stream_failure(track, err_msg).await;
+                }
+                return;
+            }
+
+            if is_playing_now && active_pos_ms >= STREAM_RECOVERY_HEALTHY_POSITION_MS {
+                if let Some(track) = active_track.as_ref() {
+                    self.note_healthy_playback(track, active_pos_ms);
+                }
+            }
+
+            // Stall watchdog: backend says playing but the position has not moved.
+            // Evaluated every tick so a pause/resume resets the tracker.
+            let stalled = !snap.ended
+                && self.stream_stalled(active_pos_ms, is_playing_now && snap.is_playing);
+            if stalled {
+                if let Some(track) = active_track.as_ref() {
+                    self.handle_stream_failure(
+                        track,
+                        format!(
+                            "playback stalled: no progress for {}s",
+                            STALL_TIMEOUT.as_secs()
+                        ),
+                    )
+                    .await;
+                }
+                return;
+            }
+
             if !snap.ended && is_playing_now {
                 if let Some(ref track) = active_track {
                     if self.is_sponsorblock_enabled() {
                         self.maybe_spawn_sponsorblock_fetch(&track.id);
-                        let matched_seg = self
-                            .current_skip_segments
-                            .read()
-                            .ok()
-                            .and_then(|g| {
-                                g.as_ref()
-                                    .filter(|(id, _)| id == &track.id)
-                                    .and_then(|(_, segs)| {
-                                        SponsorBlockClient::find_segment_at(segs, active_pos_ms)
-                                    })
-                            });
+                        let matched_seg = self.current_skip_segments.read().ok().and_then(|g| {
+                            g.as_ref()
+                                .filter(|(id, _)| id == &track.id)
+                                .and_then(|(_, segs)| {
+                                    SponsorBlockClient::find_segment_at(segs, active_pos_ms)
+                                })
+                        });
                         if let Some(seg) = matched_seg {
                             let recently_skipped = self
                                 .last_sponsorblock_skip
@@ -1656,22 +1950,20 @@ impl PlaybackController {
                             && remaining_ms <= cf_ms
                         {
                             let filters = ContentFilterConfig::load(&self.db);
-                            let can_crossfade_next = self
-                                .state
-                                .read()
-                                .ok()
-                                .is_some_and(|g| {
-                                    g.repeat_mode != RepeatMode::One
-                                        && pick_next_queue_index(
-                                            &g.queue,
-                                            g.queue_index.unwrap_or(0).min(g.queue.len().saturating_sub(1)),
-                                            g.repeat_mode,
-                                            g.shuffle,
-                                            &filters,
-                                            false,
-                                        )
-                                        .is_some()
-                                });
+                            let can_crossfade_next = self.state.read().ok().is_some_and(|g| {
+                                g.repeat_mode != RepeatMode::One
+                                    && pick_next_queue_index(
+                                        &g.queue,
+                                        g.queue_index
+                                            .unwrap_or(0)
+                                            .min(g.queue.len().saturating_sub(1)),
+                                        g.repeat_mode,
+                                        g.shuffle,
+                                        &filters,
+                                        false,
+                                    )
+                                    .is_some()
+                            });
                             if can_crossfade_next {
                                 let cur_gen = self.play_generation.load(Ordering::SeqCst);
                                 if self.crossfaded_generation.swap(cur_gen, Ordering::SeqCst)
@@ -1682,7 +1974,16 @@ impl PlaybackController {
                                         "crossfade",
                                         format!("Crossfading ({cf_secs}s) into next track"),
                                     );
-                                    let _ = self.next_track().await;
+                                    if let Err(err) = self.next_track().await {
+                                        self.push_recent_error(format!(
+                                            "Crossfade advance failed: {err}"
+                                        ));
+                                        self.logs.push(
+                                            "error",
+                                            "crossfade",
+                                            format!("Crossfade advance failed: {err}"),
+                                        );
+                                    }
                                     return;
                                 }
                             }
@@ -1694,6 +1995,7 @@ impl PlaybackController {
             if snap.ended {
                 if self.check_and_expire_end_of_track_sleep_timer() {
                     let _ = self.backend.pause().await;
+                    self.user_paused.store(true, Ordering::SeqCst);
                     let snapshot = {
                         let Ok(mut guard) = self.state.write() else {
                             return;
@@ -1745,7 +2047,18 @@ impl PlaybackController {
                 }
 
                 if has_next {
-                    let _ = self.next_track().await;
+                    // play_at_index_checked already walks forward through failing tracks when
+                    // auto-skip is on; anything that still fails here is recorded, not swallowed.
+                    if let Err(err) = self.next_track().await {
+                        self.push_recent_error(format!(
+                            "Failed to advance after track ended: {err}"
+                        ));
+                        self.logs.push(
+                            "error",
+                            "playback",
+                            format!("Failed to advance after track ended: {err}"),
+                        );
+                    }
                     return;
                 }
 
@@ -1822,7 +2135,10 @@ impl PlaybackController {
         let mut consecutive_failures = 0usize;
 
         loop {
-            match self.play_at_index_once(current_idx, quality, expected_revision.take()).await {
+            match self
+                .play_at_index_once(current_idx, quality, expected_revision.take())
+                .await
+            {
                 Ok(state) => return Ok(state),
                 Err(AppError::InvalidInput(m)) if m == STALE_QUEUE_ERR => {
                     return Err(AppError::InvalidInput(m));
@@ -1882,6 +2198,8 @@ impl PlaybackController {
         expected_revision: Option<u64>,
     ) -> AppResult<PlaybackState> {
         let my_gen = self.play_generation.fetch_add(1, Ordering::SeqCst) + 1;
+        self.load_in_flight.store(true, Ordering::SeqCst);
+        let _in_flight = LoadInFlightGuard(&self.load_in_flight);
         let track = {
             let mut guard = self
                 .state
@@ -1902,6 +2220,9 @@ impl PlaybackController {
             guard.error = None;
             track
         };
+        if let Ok(mut since) = self.loading_since.lock() {
+            *since = Some(Instant::now());
+        }
 
         let offline_stream = match self.db.get_completed_download(&track.plugin_id, &track.id) {
             Ok(Some(dl)) if !dl.file_path.is_empty() && Path::new(&dl.file_path).exists() => {
@@ -1943,7 +2264,10 @@ impl PlaybackController {
             }
             return Err(AppError::Audio(msg));
         } else {
-            match self.resolve_for_play(&track, effective_quality, my_gen).await {
+            match self
+                .resolve_for_play(&track, effective_quality, my_gen)
+                .await
+            {
                 Ok(Some(stream)) => stream,
                 Ok(None) => return self.get_state(),
                 Err(err) => {
@@ -2014,12 +2338,16 @@ impl PlaybackController {
                     if self.play_generation.load(Ordering::SeqCst) != my_gen {
                         return self.get_state();
                     }
-                    stream = match self.resolve_for_play(&track, effective_quality, my_gen).await {
+                    stream = match self
+                        .resolve_for_play(&track, effective_quality, my_gen)
+                        .await
+                    {
                         Ok(Some(fresh)) => fresh,
                         Ok(None) => return self.get_state(),
                         Err(resolve_err) => {
                             if self.play_generation.load(Ordering::SeqCst) == my_gen {
-                                self.fail_play_and_reset(my_gen, resolve_err.to_string()).await;
+                                self.fail_play_and_reset(my_gen, resolve_err.to_string())
+                                    .await;
                                 self.logs.push(
                                     "error",
                                     "playback",
@@ -2068,12 +2396,16 @@ impl PlaybackController {
                     if self.play_generation.load(Ordering::SeqCst) != my_gen {
                         return self.get_state();
                     }
-                    stream = match self.resolve_for_play(&track, effective_quality, my_gen).await {
+                    stream = match self
+                        .resolve_for_play(&track, effective_quality, my_gen)
+                        .await
+                    {
                         Ok(Some(fresh)) => fresh,
                         Ok(None) => return self.get_state(),
                         Err(resolve_err) => {
                             if self.play_generation.load(Ordering::SeqCst) == my_gen {
-                                self.fail_play_and_reset(my_gen, resolve_err.to_string()).await;
+                                self.fail_play_and_reset(my_gen, resolve_err.to_string())
+                                    .await;
                                 self.logs.push(
                                     "error",
                                     "playback",
@@ -2123,6 +2455,10 @@ impl PlaybackController {
             guard.error = None;
             guard.clone()
         };
+        self.user_paused.store(false, Ordering::SeqCst);
+        if let Ok(mut since) = self.loading_since.lock() {
+            *since = None;
+        }
 
         if let Ok(mut seg_g) = self.current_skip_segments.write() {
             *seg_g = None;
@@ -2324,14 +2660,27 @@ impl PlaybackController {
                     // Only short, transient sub-step timeouts are retried. The plugin's own
                     // overall deadline (and our hard cap) are final, so the worst case stays
                     // ~RESOLVE_STREAM_TIMEOUT instead of doubling.
-                    let timed_out = matches!(err, AppError::Plugin(PluginError::Timeout(_)));
+                    // Transient failures (short timeouts, network blips) get one retry with the
+                    // cache entry evicted so the retry cannot just return the same bad result.
+                    let transient = matches!(
+                        err,
+                        AppError::Plugin(PluginError::Timeout(_) | PluginError::Network(_))
+                    );
                     warn!(track_id = %track.id, attempt, elapsed_ms, error = %err, "stream resolve attempt failed");
-                    if timed_out && attempt == 0 && self.play_generation.load(Ordering::SeqCst) == my_gen {
+                    if transient
+                        && attempt == 0
+                        && self.play_generation.load(Ordering::SeqCst) == my_gen
+                    {
                         attempt += 1;
+                        self.plugin_host
+                            .invalidate_stream(&track.plugin_id, &track.id);
                         self.logs.push(
                             "warn",
                             "retry",
-                            format!("Stream resolve timed out for '{}'; retrying once", track.title),
+                            format!(
+                                "Stream resolve failed transiently for '{}' ({err}); retrying once",
+                                track.title
+                            ),
                         );
                         continue;
                     }
@@ -2348,17 +2697,18 @@ impl PlaybackController {
         if self.play_generation.load(Ordering::SeqCst) != my_gen {
             return;
         }
-        let needs_reset = match tokio::time::timeout(BACKEND_STOP_TIMEOUT, self.backend.stop()).await {
-            Ok(Ok(())) => false,
-            Ok(Err(err)) => {
-                warn!(error = %err, "backend stop after failed play failed");
-                true
-            }
-            Err(_) => {
-                warn!("backend stop after failed play timed out");
-                true
-            }
-        };
+        let needs_reset =
+            match tokio::time::timeout(BACKEND_STOP_TIMEOUT, self.backend.stop()).await {
+                Ok(Ok(())) => false,
+                Ok(Err(err)) => {
+                    warn!(error = %err, "backend stop after failed play failed");
+                    true
+                }
+                Err(_) => {
+                    warn!("backend stop after failed play timed out");
+                    true
+                }
+            };
         if needs_reset {
             self.reset_backend_output().await;
         }
@@ -2408,8 +2758,11 @@ impl PlaybackController {
             }
             Ok(Err(err)) => {
                 warn!(error = %err, "failed to recreate audio output");
-                self.logs
-                    .push("error", "recovery", format!("Failed to recreate audio output: {err}"));
+                self.logs.push(
+                    "error",
+                    "recovery",
+                    format!("Failed to recreate audio output: {err}"),
+                );
             }
             Err(_) => {
                 warn!("recreating audio output timed out");
@@ -2420,15 +2773,7 @@ impl PlaybackController {
     }
 
     fn record_error(&self, message: String) {
-        if let Ok(mut recent) = self.recent_errors.lock() {
-            if recent.len() >= MAX_RECENT_ERRORS {
-                recent.pop_front();
-            }
-            recent.push_back(RecentError {
-                timestamp: Utc::now().timestamp(),
-                message: message.clone(),
-            });
-        }
+        self.push_recent_error(message.clone());
         if let Ok(mut guard) = self.state.write() {
             guard.status = PlaybackStatus::Error;
             guard.error = Some(message);
@@ -2464,8 +2809,11 @@ impl PlaybackController {
         match tokio::time::timeout(BACKEND_RESET_TIMEOUT, self.backend.reset_output()).await {
             Ok(Ok(())) => {}
             Ok(Err(err)) => {
-                self.logs
-                    .push("error", "recovery", format!("Manual audio reset failed: {err}"));
+                self.logs.push(
+                    "error",
+                    "recovery",
+                    format!("Manual audio reset failed: {err}"),
+                );
                 return Err(err);
             }
             Err(_) => {
@@ -2477,7 +2825,8 @@ impl PlaybackController {
                 )));
             }
         }
-        self.logs.push("info", "recovery", "Audio output recreated manually");
+        self.logs
+            .push("info", "recovery", "Audio output recreated manually");
         if let Ok(mut guard) = self.state.write() {
             guard.status = PlaybackStatus::Idle;
             guard.error = None;
@@ -2537,7 +2886,10 @@ impl PlaybackController {
                     crate::plugins::scrobble::ScrobbleAction::NowPlaying(track) => {
                         host.dispatch_now_playing(&track).await;
                     }
-                    crate::plugins::scrobble::ScrobbleAction::Scrobble { track, played_at_unix } => {
+                    crate::plugins::scrobble::ScrobbleAction::Scrobble {
+                        track,
+                        played_at_unix,
+                    } => {
                         host.dispatch_scrobble(&track, played_at_unix).await;
                     }
                 }
@@ -2665,8 +3017,9 @@ fn pick_next_queue_index(
         return Some(candidates[raw % candidates.len()]);
     }
     match repeat_mode {
-        RepeatMode::Off | RepeatMode::One => ((current_idx + 1)..queue.len())
-            .find(|&i| !filters.is_track_filtered(&queue[i])),
+        RepeatMode::Off | RepeatMode::One => {
+            ((current_idx + 1)..queue.len()).find(|&i| !filters.is_track_filtered(&queue[i]))
+        }
         RepeatMode::All => {
             for step in 1..=queue.len() {
                 let idx = (current_idx + step) % queue.len();
@@ -2713,7 +3066,11 @@ mod tests {
 
     #[async_trait]
     impl CatalogPlugin for DummyResolver {
-        async fn search(&self, _query: &str, _search_type: SearchType) -> PluginResult<SearchResult> {
+        async fn search(
+            &self,
+            _query: &str,
+            _search_type: SearchType,
+        ) -> PluginResult<SearchResult> {
             Ok(SearchResult::default())
         }
 
@@ -2977,6 +3334,7 @@ mod tests {
                 is_playing: true,
                 ended: false,
                 pending_action: None,
+                error: None,
             })),
             db,
         );
@@ -3002,6 +3360,7 @@ mod tests {
             is_playing: true,
             ended: false,
             pending_action: Some("next".into()),
+            error: None,
         }));
         let ctrl = PlaybackController::new(host, backend.clone(), db);
 
@@ -3024,6 +3383,7 @@ mod tests {
             is_playing: true,
             ended: false,
             pending_action: Some("prev".into()),
+            error: None,
         });
         let after_prev = ctrl.sync_state().await.unwrap();
         assert_eq!(after_prev.current_track.as_ref().unwrap().id, "1");
@@ -3038,6 +3398,7 @@ mod tests {
             is_playing: true,
             ended: false,
             pending_action: Some("reload".into()),
+            error: None,
         });
         let after_reload = ctrl.sync_state().await.unwrap();
         assert_eq!(
@@ -3046,6 +3407,153 @@ mod tests {
         );
         assert_eq!(after_reload.current_track.as_ref().unwrap().id, "1");
         assert_eq!(after_reload.position_ms, 15_000);
+    }
+
+    #[tokio::test]
+    async fn auto_skip_on_error_defaults_to_true() {
+        let db = Arc::new(Database::open_in_memory().unwrap());
+        let host = Arc::new(PluginHost::new(Arc::clone(&db)));
+        let ctrl = PlaybackController::new(host, Arc::new(SimulatedAudioBackend::default()), db);
+        assert!(ctrl.is_auto_skip_on_error());
+    }
+
+    #[tokio::test]
+    async fn backend_error_snapshot_reloads_current_track_instead_of_advancing() {
+        let db = Arc::new(Database::open_in_memory().unwrap());
+        let host = Arc::new(PluginHost::new(Arc::clone(&db)));
+        host.register(Arc::new(DummyResolver {
+            manifest: dummy_manifest(),
+            related: Vec::new(),
+        }))
+        .unwrap();
+
+        let backend = Arc::new(SnapshotReportingBackend::new(BackendPlaybackSnapshot {
+            position_ms: 5_000,
+            duration_ms: 100_000,
+            is_playing: true,
+            ended: false,
+            pending_action: None,
+            error: Some("HTTP 403".into()),
+        }));
+        let ctrl = PlaybackController::new(host, backend.clone(), db);
+
+        let t1 = sample_track("1", 100_000);
+        let t2 = sample_track("2", 120_000);
+        ctrl.play_track(t1.clone(), Some(vec![t1, t2]), None)
+            .await
+            .unwrap();
+        let loads_before = backend.loads.load(std::sync::atomic::Ordering::SeqCst);
+
+        ctrl.tick_monitor().await;
+
+        assert_eq!(
+            backend.loads.load(std::sync::atomic::Ordering::SeqCst),
+            loads_before + 1,
+            "a backend error must reload the current track"
+        );
+        let state = ctrl.get_state().unwrap();
+        assert_eq!(
+            state.queue_index,
+            Some(0),
+            "must not advance to the next track"
+        );
+        assert_eq!(state.current_track.as_ref().unwrap().id, "1");
+        assert!(ctrl
+            .recent_errors()
+            .iter()
+            .any(|e| e.message.contains("HTTP 403")));
+    }
+
+    /// Backend whose `get_snapshot` can be held open so a test can bump the play generation
+    /// while the monitor is awaiting it.
+    struct GatedSnapshotBackend {
+        snapshot: BackendPlaybackSnapshot,
+        loads: std::sync::atomic::AtomicUsize,
+        armed: std::sync::atomic::AtomicBool,
+        entered: tokio::sync::Notify,
+        release: tokio::sync::Notify,
+    }
+
+    #[async_trait]
+    impl AudioBackend for GatedSnapshotBackend {
+        async fn load_and_play(&self, _track: &Track, _stream: &AudioStream) -> AppResult<()> {
+            self.loads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }
+        async fn pause(&self) -> AppResult<()> {
+            Ok(())
+        }
+        async fn resume(&self) -> AppResult<()> {
+            Ok(())
+        }
+        async fn seek(&self, _position_ms: u64) -> AppResult<()> {
+            Ok(())
+        }
+        async fn set_volume(&self, _volume: f32) -> AppResult<()> {
+            Ok(())
+        }
+        async fn stop(&self) -> AppResult<()> {
+            Ok(())
+        }
+        async fn get_snapshot(&self) -> Option<BackendPlaybackSnapshot> {
+            if self.armed.load(std::sync::atomic::Ordering::SeqCst) {
+                self.entered.notify_one();
+                self.release.notified().await;
+            }
+            Some(self.snapshot.clone())
+        }
+    }
+
+    #[tokio::test]
+    async fn stale_snapshot_is_discarded_when_generation_changes_mid_read() {
+        let db = Arc::new(Database::open_in_memory().unwrap());
+        let host = Arc::new(PluginHost::new(Arc::clone(&db)));
+        host.register(Arc::new(DummyResolver {
+            manifest: dummy_manifest(),
+            related: Vec::new(),
+        }))
+        .unwrap();
+
+        let backend = Arc::new(GatedSnapshotBackend {
+            snapshot: BackendPlaybackSnapshot {
+                position_ms: 5_000,
+                duration_ms: 100_000,
+                is_playing: true,
+                ended: false,
+                pending_action: None,
+                error: Some("HTTP 403".into()),
+            },
+            loads: std::sync::atomic::AtomicUsize::new(0),
+            armed: std::sync::atomic::AtomicBool::new(false),
+            entered: tokio::sync::Notify::new(),
+            release: tokio::sync::Notify::new(),
+        });
+        let ctrl = PlaybackController::new(host, backend.clone(), db);
+
+        let t1 = sample_track("1", 100_000);
+        let t2 = sample_track("2", 120_000);
+        ctrl.play_track(t1.clone(), Some(vec![t1, t2]), None)
+            .await
+            .unwrap();
+        let loads_before = backend.loads.load(std::sync::atomic::Ordering::SeqCst);
+
+        backend
+            .armed
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let bump = async {
+            backend.entered.notified().await;
+            // A newer play request starts while the monitor's snapshot is in flight.
+            ctrl.play_generation.fetch_add(1, Ordering::SeqCst);
+            backend.release.notify_one();
+        };
+        tokio::join!(ctrl.tick_monitor(), bump);
+
+        assert_eq!(
+            backend.loads.load(std::sync::atomic::Ordering::SeqCst),
+            loads_before,
+            "a snapshot read across a generation change must be discarded"
+        );
+        assert!(ctrl.recent_errors().is_empty());
     }
 
     struct FlakyResolver {
@@ -3074,7 +3582,8 @@ mod tests {
             let attempt = self
                 .attempts
                 .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            if attempt == 0 {
+            // Fails the play request's attempt and its single transient retry; the toggle resolves.
+            if attempt < 2 {
                 return Err(agmusic_plugin_api::PluginError::Network(
                     "transient failure".into(),
                 ));
@@ -3135,7 +3644,7 @@ mod tests {
         assert!(recovered.error.is_none());
         assert_eq!(
             resolver.attempts.load(std::sync::atomic::Ordering::SeqCst),
-            2
+            3
         );
     }
 
@@ -3170,7 +3679,11 @@ mod tests {
         .unwrap();
 
         let backend = Arc::new(SimulatedAudioBackend::default());
-        let ctrl = PlaybackController::new(Arc::clone(&host), Arc::clone(&backend) as _, Arc::clone(&db));
+        let ctrl = PlaybackController::new(
+            Arc::clone(&host),
+            Arc::clone(&backend) as _,
+            Arc::clone(&db),
+        );
 
         let playing = ctrl
             .play_track(t1.clone(), Some(vec![t1.clone(), t2.clone()]), None)
@@ -3190,14 +3703,22 @@ mod tests {
         // play_next inserts t3 right after index 0
         let after_next = ctrl.play_next(t3.clone()).unwrap();
         assert_eq!(
-            after_next.queue.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
+            after_next
+                .queue
+                .iter()
+                .map(|t| t.id.as_str())
+                .collect::<Vec<_>>(),
             vec!["1", "3", "2"]
         );
 
         // reorder moves index 2 ("2") to index 0, keeping active track ("1") at index 1
         let reordered = ctrl.reorder_queue(2, 0).unwrap();
         assert_eq!(
-            reordered.queue.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
+            reordered
+                .queue
+                .iter()
+                .map(|t| t.id.as_str())
+                .collect::<Vec<_>>(),
             vec!["2", "1", "3"]
         );
         assert_eq!(reordered.queue_index, Some(1));
@@ -3247,6 +3768,7 @@ mod tests {
             is_playing: true,
             ended: false,
             pending_action: None,
+            error: None,
         }));
         let ctrl = PlaybackController::new(host, backend.clone(), db);
         ctrl.play_track(t1.clone(), Some(vec![t1]), None)
@@ -3262,6 +3784,7 @@ mod tests {
             is_playing: false,
             ended: true,
             pending_action: None,
+            error: None,
         });
         ctrl.tick_monitor().await;
         assert_eq!(ctrl.get_state().unwrap().status, PlaybackStatus::Paused);
@@ -3275,6 +3798,7 @@ mod tests {
             is_playing: false,
             ended: true,
             pending_action: None,
+            error: None,
         });
         ctrl.tick_monitor().await;
         let after_autoplay = ctrl.get_state().unwrap();
@@ -3299,9 +3823,12 @@ mod tests {
             is_playing: true,
             ended: false,
             pending_action: None,
+            error: None,
         }));
         let ctrl = PlaybackController::new(host, backend.clone(), db);
-        ctrl.play_track(t1.clone(), Some(vec![t1]), None).await.unwrap();
+        ctrl.play_track(t1.clone(), Some(vec![t1]), None)
+            .await
+            .unwrap();
         ctrl.set_repeat_mode(RepeatMode::One).unwrap();
         let before = backend.loads.load(std::sync::atomic::Ordering::SeqCst);
 
@@ -3311,10 +3838,14 @@ mod tests {
             is_playing: false,
             ended: true,
             pending_action: None,
+            error: None,
         });
         ctrl.tick_monitor().await;
 
-        assert_eq!(backend.loads.load(std::sync::atomic::Ordering::SeqCst), before + 1);
+        assert_eq!(
+            backend.loads.load(std::sync::atomic::Ordering::SeqCst),
+            before + 1
+        );
         let st = ctrl.get_state().unwrap();
         assert_eq!(st.status, PlaybackStatus::Playing);
         assert_eq!(st.current_track.as_ref().unwrap().id, "1");
@@ -3393,7 +3924,9 @@ mod tests {
             async fn load_and_play(&self, _track: &Track, stream: &AudioStream) -> AppResult<()> {
                 let n = self.loads.fetch_add(1, Ordering::SeqCst);
                 if n < 2 {
-                    return Err(AppError::Audio("HTTP stream returned status 403 Forbidden".into()));
+                    return Err(AppError::Audio(
+                        "HTTP stream returned status 403 Forbidden".into(),
+                    ));
                 }
                 assert!(stream.url.ends_with("attempt-3.m4a"));
                 Ok(())
@@ -3648,7 +4181,10 @@ mod tests {
         let (ctrl, resolver) = scripted_controller();
         let bad = sample_track("hang-1", 100_000);
         let started = Instant::now();
-        let err = ctrl.play_track(bad.clone(), Some(vec![bad]), None).await.unwrap_err();
+        let err = ctrl
+            .play_track(bad.clone(), Some(vec![bad]), None)
+            .await
+            .unwrap_err();
         assert!(err.to_string().contains("timed out"));
         // The overall deadline is final: no retry, so the wait is ~1x the cap, not 2x.
         assert!(started.elapsed() >= RESOLVE_STREAM_TIMEOUT);
@@ -3661,7 +4197,10 @@ mod tests {
 
         // A following (local/other) track must start normally.
         let good = sample_track("local-1", 100_000);
-        let st = ctrl.play_track(good.clone(), Some(vec![good]), None).await.unwrap();
+        let st = ctrl
+            .play_track(good.clone(), Some(vec![good]), None)
+            .await
+            .unwrap();
         assert_eq!(st.status, PlaybackStatus::Playing);
         assert_eq!(st.current_track.unwrap().id, "local-1");
         assert!(st.error.is_none());
@@ -3722,7 +4261,10 @@ mod tests {
     async fn transient_timeout_is_retried_once() {
         let (ctrl, resolver) = scripted_controller();
         let t = sample_track("flaky-1", 100_000);
-        let st = ctrl.play_track(t.clone(), Some(vec![t]), None).await.unwrap();
+        let st = ctrl
+            .play_track(t.clone(), Some(vec![t]), None)
+            .await
+            .unwrap();
         assert_eq!(st.status, PlaybackStatus::Playing);
         assert_eq!(resolver.calls.load(std::sync::atomic::Ordering::SeqCst), 2);
     }
@@ -3731,7 +4273,9 @@ mod tests {
     async fn stale_failure_does_not_touch_newer_play() {
         let (ctrl, _resolver) = scripted_controller();
         let t = sample_track("local-9", 100_000);
-        ctrl.play_track(t.clone(), Some(vec![t]), None).await.unwrap();
+        ctrl.play_track(t.clone(), Some(vec![t]), None)
+            .await
+            .unwrap();
         let stale_gen = ctrl.play_generation.load(Ordering::SeqCst) - 1;
         ctrl.fail_play_and_reset(stale_gen, "stale".into()).await;
         let st = ctrl.get_state().unwrap();
@@ -3768,11 +4312,21 @@ mod tests {
                 std::future::pending::<()>().await;
                 Ok(())
             }
-            async fn pause(&self) -> AppResult<()> { Ok(()) }
-            async fn resume(&self) -> AppResult<()> { Ok(()) }
-            async fn seek(&self, _position_ms: u64) -> AppResult<()> { Ok(()) }
-            async fn set_volume(&self, _volume: f32) -> AppResult<()> { Ok(()) }
-            async fn stop(&self) -> AppResult<()> { Ok(()) }
+            async fn pause(&self) -> AppResult<()> {
+                Ok(())
+            }
+            async fn resume(&self) -> AppResult<()> {
+                Ok(())
+            }
+            async fn seek(&self, _position_ms: u64) -> AppResult<()> {
+                Ok(())
+            }
+            async fn set_volume(&self, _volume: f32) -> AppResult<()> {
+                Ok(())
+            }
+            async fn stop(&self) -> AppResult<()> {
+                Ok(())
+            }
         }
         struct OkResolver {
             manifest: PluginManifest,
@@ -3806,14 +4360,24 @@ mod tests {
 
         let db = Arc::new(Database::open_in_memory().unwrap());
         let host = Arc::new(PluginHost::new(Arc::clone(&db)));
-        host.register(Arc::new(OkResolver { manifest: dummy_manifest() })).unwrap();
+        host.register(Arc::new(OkResolver {
+            manifest: dummy_manifest(),
+        }))
+        .unwrap();
         let ctrl = PlaybackController::new(host, Arc::new(HangingBackend), db);
         let t = sample_track("hang", 120_000);
-        let err = ctrl.play_track(t.clone(), Some(vec![t]), None).await.unwrap_err();
+        let err = ctrl
+            .play_track(t.clone(), Some(vec![t]), None)
+            .await
+            .unwrap_err();
         assert!(err.to_string().contains("did not start playback"));
         let state = ctrl.get_state().unwrap();
         assert_eq!(state.status, PlaybackStatus::Error);
-        assert!(state.error.as_deref().unwrap_or("").contains("did not start playback"));
+        assert!(state
+            .error
+            .as_deref()
+            .unwrap_or("")
+            .contains("did not start playback"));
     }
 
     #[tokio::test]
@@ -4018,12 +4582,12 @@ mod tests {
             is_playing: true,
             ended: false,
             pending_action: None,
+            error: None,
         }));
         let sb = Arc::new(SponsorBlockClient::with_base_url(format!(
             "http://127.0.0.1:{port}"
         )));
-        let ctrl = PlaybackController::new(host, backend.clone(), db)
-            .with_sponsorblock(sb);
+        let ctrl = PlaybackController::new(host, backend.clone(), db).with_sponsorblock(sb);
 
         ctrl.set_pause_on_mute(true).await.unwrap();
         ctrl.set_sponsorblock_enabled(true).unwrap();
@@ -4053,6 +4617,7 @@ mod tests {
             is_playing: true,
             ended: false,
             pending_action: None,
+            error: None,
         });
         ctrl.tick_monitor().await;
         let advanced = ctrl.get_state().unwrap();
@@ -4124,7 +4689,11 @@ mod tests {
             fail,
         });
         host.register(resolver.clone()).unwrap();
-        let ctrl = PlaybackController::new(host, Arc::new(SimulatedAudioBackend::default()), Arc::clone(&db));
+        let ctrl = PlaybackController::new(
+            host,
+            Arc::new(SimulatedAudioBackend::default()),
+            Arc::clone(&db),
+        );
         (ctrl, db, resolver)
     }
 
@@ -4132,7 +4701,10 @@ mod tests {
     async fn resolve_failure_sets_error_status_never_loading() {
         let (ctrl, _db, resolver) = counting_setup("dummy", true);
         let t1 = sample_track("1", 180_000);
-        let err = ctrl.play_track(t1.clone(), Some(vec![t1]), None).await.unwrap_err();
+        let err = ctrl
+            .play_track(t1.clone(), Some(vec![t1]), None)
+            .await
+            .unwrap_err();
         assert!(err.to_string().contains("400"));
         let st = ctrl.get_state().unwrap();
         assert_eq!(st.status, PlaybackStatus::Error);
@@ -4141,17 +4713,23 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn toggle_play_while_loading_restarts_instead_of_erroring() {
+    async fn toggle_play_while_loading_is_a_noop() {
         let (ctrl, _db, _resolver) = counting_setup("dummy", false);
         let t1 = sample_track("1", 180_000);
-        ctrl.play_track(t1.clone(), Some(vec![t1]), None).await.unwrap();
+        ctrl.play_track(t1.clone(), Some(vec![t1]), None)
+            .await
+            .unwrap();
         {
             let mut g = ctrl.state.write().unwrap();
             g.status = PlaybackStatus::Loading;
             g.current_stream = None;
         }
-        let st = ctrl.toggle_play_pause().await.expect("must not error with 'still loading'");
-        assert_eq!(st.status, PlaybackStatus::Playing);
+        // Pressing play during a load must not restart it or error.
+        let st = ctrl
+            .toggle_play_pause()
+            .await
+            .expect("must not error while loading");
+        assert_eq!(st.status, PlaybackStatus::Loading);
 
         // Loading with no queue slot is a no-op, not an error.
         {
@@ -4171,11 +4749,26 @@ mod tests {
         let (ctrl, db, resolver) = counting_setup("ytmusic", true);
         let mut t1 = sample_track("yt1", 180_000);
         t1.plugin_id = "ytmusic".into();
-        db.upsert_download(&t1, &temp_file.to_string_lossy(), "audio/webm", 192, 11, 11, "completed", None)
+        db.upsert_download(
+            &t1,
+            &temp_file.to_string_lossy(),
+            "audio/webm",
+            192,
+            11,
+            11,
+            "completed",
+            None,
+        )
+        .unwrap();
+        let st = ctrl
+            .play_track(t1.clone(), Some(vec![t1]), None)
+            .await
             .unwrap();
-        let st = ctrl.play_track(t1.clone(), Some(vec![t1]), None).await.unwrap();
         assert_eq!(st.status, PlaybackStatus::Playing);
-        assert_eq!(st.current_stream.as_ref().unwrap().resolver_plugin_id, "offline");
+        assert_eq!(
+            st.current_stream.as_ref().unwrap().resolver_plugin_id,
+            "offline"
+        );
         assert_eq!(resolver.calls.load(std::sync::atomic::Ordering::SeqCst), 0);
         let _ = std::fs::remove_file(temp_file);
     }

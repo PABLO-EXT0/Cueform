@@ -10,12 +10,30 @@ use crate::error::{AppError, AppResult};
 /// Android [`AudioBackend`] backed by `tauri-plugin-android-audio` (Media3/ExoPlayer).
 pub struct AndroidAudioBackend {
     app_handle: AppHandle,
+    /// Last output device name reported by `getPosition`, used for diagnostics.
+    last_output_device: std::sync::Mutex<Option<String>>,
 }
 
 impl AndroidAudioBackend {
     /// Creates a new [`AndroidAudioBackend`] bound to `app_handle`.
     pub fn new(app_handle: AppHandle) -> Self {
-        Self { app_handle }
+        Self {
+            app_handle,
+            last_output_device: std::sync::Mutex::new(None),
+        }
+    }
+
+    fn cache_output_device(&self, device: String) {
+        if let Ok(mut guard) = self.last_output_device.lock() {
+            *guard = Some(device);
+        }
+    }
+
+    fn cached_output_device(&self) -> Option<String> {
+        self.last_output_device
+            .lock()
+            .ok()
+            .and_then(|guard| guard.as_ref().cloned())
     }
 
     async fn run_blocking<T, F>(&self, op: F) -> AppResult<T>
@@ -70,16 +88,28 @@ impl AudioBackend for AndroidAudioBackend {
     }
 
     async fn get_snapshot(&self) -> Option<BackendPlaybackSnapshot> {
-        self.run_blocking(|app| app.android_audio().get_position())
+        match self
+            .run_blocking(|app| app.android_audio().get_position())
             .await
-            .ok()
-            .map(|p| BackendPlaybackSnapshot {
-                position_ms: p.position_ms,
-                duration_ms: p.duration_ms,
-                is_playing: p.is_playing,
-                ended: p.ended,
-                pending_action: p.pending_action,
-            })
+        {
+            Ok(p) => {
+                if let Some(device) = p.output_device.clone() {
+                    self.cache_output_device(device);
+                }
+                Some(BackendPlaybackSnapshot {
+                    position_ms: p.position_ms,
+                    duration_ms: p.duration_ms,
+                    is_playing: p.is_playing,
+                    ended: p.ended,
+                    pending_action: p.pending_action,
+                    error: p.error,
+                })
+            }
+            Err(err) => {
+                tracing::warn!("android get_position failed: {err}");
+                None
+            }
+        }
     }
 
     async fn set_playback_speed(&self, speed: f32) -> AppResult<()> {
@@ -129,11 +159,31 @@ impl AudioBackend for AndroidAudioBackend {
     async fn output_diagnostics(&self) -> AudioOutputDiagnostics {
         let started = std::time::Instant::now();
         let responsive = self.get_snapshot().await.is_some();
+        let response_ms = started.elapsed().as_millis() as u64;
+
+        // Prefer the device Media3 last reported; otherwise ask the plugin for the active entry.
+        let mut device_name = self.cached_output_device();
+        if device_name.is_none() {
+            device_name = self
+                .list_output_devices()
+                .await
+                .ok()
+                .and_then(|devices| devices.into_iter().find(|d| d.is_active))
+                .map(|d| d.name);
+        }
+        let note = if device_name.is_none() {
+            Some("Media3 routes output".to_string())
+        } else {
+            None
+        };
+
         AudioOutputDiagnostics {
             backend: "android (Media3/ExoPlayer)".into(),
+            device_name,
             engine_responsive: Some(responsive),
-            engine_response_ms: Some(started.elapsed().as_millis() as u64),
+            engine_response_ms: Some(response_ms),
             engine_generation: 1,
+            note,
             ..Default::default()
         }
     }
