@@ -36,6 +36,32 @@ Denies the getPosition command without any pre-configured scope.
 <tr>
 <td>
 
+`android-audio:allow-isPackageInstalled`
+
+</td>
+<td>
+
+Enables the isPackageInstalled command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`android-audio:deny-isPackageInstalled`
+
+</td>
+<td>
+
+Denies the isPackageInstalled command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `android-audio:allow-loadAndPlay`
 
 </td>
@@ -55,6 +81,32 @@ Enables the loadAndPlay command without any pre-configured scope.
 <td>
 
 Denies the loadAndPlay command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`android-audio:allow-openApp`
+
+</td>
+<td>
+
+Enables the openApp command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`android-audio:deny-openApp`
+
+</td>
+<td>
+
+Denies the openApp command without any pre-configured scope.
 
 </td>
 </tr>

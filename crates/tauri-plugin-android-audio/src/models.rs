@@ -207,3 +207,24 @@ pub struct ListAudioDevicesResponse {
 pub struct SetAudioDeviceRequest {
     pub device_id: Option<String>,
 }
+
+/// Payload naming an Android package for `isPackageInstalled` / `openApp`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PackageNameRequest {
+    pub package_name: String,
+}
+
+/// Response from `isPackageInstalled`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PackageInstalledResponse {
+    pub installed: bool,
+}
+
+/// Response from `openApp`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppOpenedResponse {
+    pub opened: bool,
+}

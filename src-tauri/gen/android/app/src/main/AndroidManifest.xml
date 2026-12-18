@@ -8,6 +8,11 @@
     <!-- AndroidTV support -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
 
+    <!-- Android 11+ package visibility: lets Cueform detect and launch the legacy Vesper app -->
+    <queries>
+        <package android:name="com.agmusic.app" />
+    </queries>
+
     <application
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"

@@ -2,7 +2,8 @@ use serde::de::DeserializeOwned;
 use tauri::{plugin::PluginApi, AppHandle, Runtime};
 
 use crate::{
-    DownloadNotificationRequest, Error, ImportLocalFolderResponse, InstallApkResponse,
+    AppOpenedResponse, DownloadNotificationRequest, Error, ImportLocalFolderResponse,
+    InstallApkResponse, PackageInstalledResponse,
     ListAudioDevicesResponse, LoadTrackRequest, PositionResponse, Result, YouTubeSignInResponse,
     YtDlpStreamResponse, YtDlpUpdateResponse,
 };
@@ -19,6 +20,16 @@ pub fn init<R: Runtime, C: DeserializeOwned>(
 pub struct AndroidAudio<R: Runtime>(#[allow(dead_code)] AppHandle<R>);
 
 impl<R: Runtime> AndroidAudio<R> {
+    /// Always reports not installed on non-Android targets.
+    pub fn is_package_installed(&self, _package_name: String) -> Result<PackageInstalledResponse> {
+        Ok(PackageInstalledResponse { installed: false })
+    }
+
+    /// Always reports not opened on non-Android targets.
+    pub fn open_app(&self, _package_name: String) -> Result<AppOpenedResponse> {
+        Ok(AppOpenedResponse { opened: false })
+    }
+
     /// No-op on non-Android targets.
     pub fn load_and_play(&self, _payload: LoadTrackRequest) -> Result<()> {
         Ok(())

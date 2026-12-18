@@ -178,6 +178,8 @@ pub fn run() {
                 return Err("Installation identity does not match build mode".into());
             }
             let app_data_dir = app.path().app_data_dir()?;
+            // Desktop only: import a Vesper install into cueform.db before the database is opened.
+            let _vesper_outcome = crate::core::vesper_migration::migrate_if_needed(&app_data_dir);
             let db = Arc::new(Database::open(&app_data_dir.join(installation::DATABASE_FILENAME))?);
 
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -185,6 +187,10 @@ pub fn run() {
                 OsKeyringSecretStore,
                 FileSecretStore::open(app_data_dir.join(".secrets.json"))?,
             ));
+            // Best-effort: copy Vesper keyring entries that Cueform does not have yet.
+            if let Err(err) = crate::core::vesper_migration::migrate_keyring_secrets(&app_data_dir) {
+                warn!(error = %err, "Vesper keyring import incomplete");
+            }
             #[cfg(any(target_os = "android", target_os = "ios"))]
             let secrets: Arc<dyn SecretStore> =
                 Arc::new(FileSecretStore::open(app_data_dir.join(".secrets.json"))?);
@@ -572,6 +578,7 @@ pub fn run() {
             commands::remote_client::remote_client_delete_token,
             commands::updater::check_for_update,
             commands::updater::install_update,
+            commands::vesper::vesper_migration_status,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

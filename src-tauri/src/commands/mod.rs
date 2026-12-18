@@ -10,3 +10,4 @@ pub mod remote_client;
 pub mod settings;
 pub mod sync;
 pub mod updater;
+pub mod vesper;

@@ -7,7 +7,8 @@ use tauri::{
 use crate::{
     DownloadNotificationRequest, ImportLocalFolderRequest, ImportLocalFolderResponse,
     InstallApkRequest, InstallApkResponse, ListAudioDevicesResponse, LoadTrackRequest,
-    NormalizationRequest, OpenUrlRequest, PauseOnMuteRequest, PositionResponse, Result,
+    AppOpenedResponse, NormalizationRequest, OpenUrlRequest, PackageInstalledResponse,
+    PackageNameRequest, PauseOnMuteRequest, PositionResponse, Result,
     ResumeOnBluetoothRequest, SeekRequest, SetAudioDeviceRequest, SkipSilenceRequest, SpeedRequest,
     VolumeRequest, YouTubeSignInResponse, YtDlpResolveRequest, YtDlpStreamResponse,
     YtDlpUpdateResponse,
@@ -132,6 +133,20 @@ impl<R: Runtime> AndroidAudio<R> {
     pub fn open_external_url(&self, url: String) -> Result<()> {
         self.0
             .run_mobile_plugin("openExternalUrl", OpenUrlRequest { url })
+            .map_err(Into::into)
+    }
+
+    /// Returns whether the legacy Vesper package (`com.agmusic.app`) is installed.
+    pub fn is_package_installed(&self, package_name: String) -> Result<PackageInstalledResponse> {
+        self.0
+            .run_mobile_plugin("isPackageInstalled", PackageNameRequest { package_name })
+            .map_err(Into::into)
+    }
+
+    /// Launches the legacy Vesper package (`com.agmusic.app`) if it is installed.
+    pub fn open_app(&self, package_name: String) -> Result<AppOpenedResponse> {
+        self.0
+            .run_mobile_plugin("openApp", PackageNameRequest { package_name })
             .map_err(Into::into)
     }
 
