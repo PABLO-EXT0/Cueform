@@ -10,7 +10,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { DesktopStage } from './components/desktop/DesktopStage';
 import { Sidebar } from './components/desktop/Sidebar';
 import { BottomNav } from './components/mobile/BottomNav';
@@ -167,19 +167,29 @@ export function App() {
       setRemoteModalOpen(false);
     }
   }, [showRemotePanel]);
+  // True while a restored remote session is being re-established on launch; that restore is not a user switch.
+  const restoringRemoteRef = useRef(false);
   useEffect(() => {
     if (isAndroid) {
-      void restoreRemote();
+      restoringRemoteRef.current = true;
+      void restoreRemote().finally(() => {
+        restoringRemoteRef.current = false;
+      });
     }
   }, [isAndroid, restoreRemote]);
   useRemoteNativeBridge(isAndroid && remoteMode);
   // Switching to remote control silences local playback so the phone and desktop never both play.
+  // Fires only on an off -> on transition, never on the initial restore at app launch.
+  const prevRemoteModeRef = useRef(remoteMode);
   useEffect(() => {
-    if (isAndroid && remoteMode) {
-      const { playback, togglePlayPause } = usePlayerStore.getState();
-      if (playback.status === 'playing') {
-        void togglePlayPause();
-      }
+    const wasRemote = prevRemoteModeRef.current;
+    prevRemoteModeRef.current = remoteMode;
+    if (!isAndroid || !remoteMode || wasRemote || restoringRemoteRef.current) {
+      return;
+    }
+    const { playback, togglePlayPause } = usePlayerStore.getState();
+    if (playback.status === 'playing') {
+      void togglePlayPause();
     }
   }, [isAndroid, remoteMode]);
 

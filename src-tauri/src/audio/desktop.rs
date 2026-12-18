@@ -44,6 +44,12 @@ const GOOGLEVIDEO_STREAM_PIPELINE: usize = 3;
 const STREAM_CHUNK_MAX_ATTEMPTS: usize = 3;
 const STREAM_CHUNK_RETRY_BACKOFFS_MS: [u64; 2] = [300, 800];
 const MAX_DECODE_ERRORS: usize = 8;
+/// Backoff before each Range-resume attempt of an interrupted single-response HTTP stream.
+const STREAM_RESUME_BACKOFFS_MS: [u64; 3] = [500, 1500, 3000];
+/// How often the actor verifies that the opened output device is still present.
+const OUTPUT_HEALTH_CHECK_INTERVAL: Duration = Duration::from_secs(2);
+/// Message reported when the stream or decoder fails mid-track; the controller re-resolves on it.
+type StreamErrorSlot = Arc<Mutex<Option<String>>>;
 /// Upper bound for any single audio-actor command so a wedged engine cannot hang IPC callers.
 const ACTOR_REPLY_TIMEOUT: Duration = Duration::from_secs(30);
 /// `io::ErrorKind` returned by [`ProgressiveHttpReader`] once its stream is cancelled.
@@ -98,7 +104,12 @@ struct AudioActorState {
     fade_out_cancel: Option<Arc<AtomicBool>>,
     fade_in: Option<(Instant, Duration)>,
     selected_device_id: Option<String>,
+    /// Name of the output device `stream_pair` was opened on (used by the health check).
+    opened_device_name: Option<String>,
+    last_device_check: Option<Instant>,
     active_cancel: Option<Arc<AtomicBool>>,
+    /// Error slot of the current track's stream/decoder; cleared on load and stop.
+    stream_error: StreamErrorSlot,
     duration_ms: u64,
     has_track: bool,
     paused: bool,
@@ -117,7 +128,10 @@ impl Default for AudioActorState {
             fade_out_cancel: None,
             fade_in: None,
             selected_device_id: None,
+            opened_device_name: None,
+            last_device_check: None,
             active_cancel: None,
+            stream_error: Arc::new(Mutex::new(None)),
             duration_ms: 0,
             has_track: false,
             paused: false,
@@ -233,7 +247,12 @@ impl DesktopAudioBackend {
     }
 
     fn cancel_slot(&self) -> ActiveStreamCancelSlot {
-        Arc::clone(&self.active_stream_cancel.lock().unwrap_or_else(|e| e.into_inner()))
+        Arc::clone(
+            &self
+                .active_stream_cancel
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()),
+        )
     }
 
     fn prebuffer_slot(&self) -> PrebufferSlot {
@@ -301,8 +320,10 @@ impl DesktopAudioBackend {
         self.cancel_in_flight_stream();
         self.clear_prebuffer();
         // Fresh slots for the new actor: the old, possibly wedged, actor keeps the old Arcs.
-        *self.active_stream_cancel.lock().unwrap_or_else(|e| e.into_inner()) =
-            Arc::new(Mutex::new(None));
+        *self
+            .active_stream_cancel
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Arc::new(Mutex::new(None));
         *self.prebuffer.lock().unwrap_or_else(|e| e.into_inner()) = Arc::new(Mutex::new(None));
 
         let device = self.selected_device_id.read().ok().and_then(|g| g.clone());
@@ -352,11 +373,7 @@ impl DesktopAudioBackend {
     }
 
     fn cancel_in_flight_stream(&self) {
-        let weak = self
-            .cancel_slot()
-            .lock()
-            .ok()
-            .and_then(|mut g| g.take());
+        let weak = self.cancel_slot().lock().ok().and_then(|mut g| g.take());
         if let Some(shared) = weak.and_then(|w| w.upgrade()) {
             shared.cancel.store(true, Ordering::Relaxed);
             shared.cvar.notify_all();
@@ -385,7 +402,14 @@ impl DesktopAudioBackend {
     }
 
     /// No-op compatibility hook for IPC calls; native timing comes directly from `rodio::Sink`.
-    pub fn report_state(&self, _position_ms: u64, _duration_ms: u64, _is_playing: bool, _ended: bool) {}
+    pub fn report_state(
+        &self,
+        _position_ms: u64,
+        _duration_ms: u64,
+        _is_playing: bool,
+        _ended: bool,
+    ) {
+    }
 
     async fn send_cmd<T>(
         &self,
@@ -396,7 +420,9 @@ impl DesktopAudioBackend {
             .send(make(reply_tx))
             .map_err(|_| AppError::Audio("desktop audio actor thread stopped".into()))?;
         match tokio::time::timeout(ACTOR_REPLY_TIMEOUT, reply_rx).await {
-            Ok(res) => res.map_err(|_| AppError::Audio("desktop audio actor dropped reply".into()))?,
+            Ok(res) => {
+                res.map_err(|_| AppError::Audio("desktop audio actor dropped reply".into()))?
+            }
             Err(_) => Err(AppError::Audio(
                 "desktop audio engine is not responding".into(),
             )),
@@ -407,7 +433,11 @@ impl DesktopAudioBackend {
 #[async_trait]
 impl AudioBackend for DesktopAudioBackend {
     async fn load_and_play(&self, track: &Track, stream: &AudioStream) -> AppResult<()> {
-        self.cancel_in_flight_stream();
+        // With crossfade enabled the outgoing stream must keep playing: handle_load retires its
+        // sink into the fade-out slot (and cancels its stream via stop_active_sink when no fade applies).
+        if self.crossfade_secs.load(Ordering::Relaxed) == 0 {
+            self.cancel_in_flight_stream();
+        }
         let t = track.clone();
         let s = stream.clone();
         self.send_cmd(|reply| AudioActorCmd::Load {
@@ -454,7 +484,10 @@ impl AudioBackend for DesktopAudioBackend {
         {
             return None;
         }
-        reply_rx.await.ok()
+        match tokio::time::timeout(Duration::from_secs(2), reply_rx).await {
+            Ok(Ok(snap)) => Some(snap),
+            _ => None,
+        }
     }
 
     async fn set_playback_speed(&self, speed: f32) -> AppResult<()> {
@@ -481,16 +514,10 @@ impl AudioBackend for DesktopAudioBackend {
     }
 
     async fn list_output_devices(&self) -> AppResult<Vec<AudioOutputDevice>> {
-        let selected = self
-            .selected_device_id
-            .read()
-            .ok()
-            .and_then(|g| g.clone());
+        let selected = self.selected_device_id.read().ok().and_then(|g| g.clone());
         tokio::task::spawn_blocking(move || {
             let host = rodio::cpal::default_host();
-            let default_name = host
-                .default_output_device()
-                .and_then(|d| d.name().ok());
+            let default_name = host.default_output_device().and_then(|d| d.name().ok());
             let Ok(devices) = host.output_devices() else {
                 return Ok(Vec::new());
             };
@@ -551,9 +578,16 @@ impl AudioBackend for DesktopAudioBackend {
         )
         .await;
         let (device_name, sample_rate, channels, note) = match probe {
-            Ok(Ok(Ok((name, rate, ch)))) => (Some(name), Some(rate), Some(ch), None),
+            Ok(Ok(Ok((name, rate, ch, fallback_note)))) => {
+                (Some(name), Some(rate), Some(ch), fallback_note)
+            }
             Ok(Ok(Err(msg))) => (None, None, None, Some(msg)),
-            Ok(Err(err)) => (None, None, None, Some(format!("device probe failed: {err}"))),
+            Ok(Err(err)) => (
+                None,
+                None,
+                None,
+                Some(format!("device probe failed: {err}")),
+            ),
             Err(_) => (None, None, None, Some("device probe timed out".to_string())),
         };
         AudioOutputDiagnostics {
@@ -619,28 +653,58 @@ fn guard_actor_op(op: impl FnOnce() -> AppResult<()>) -> AppResult<()> {
             } else {
                 "unexpected panic in desktop audio engine".to_string()
             };
-            Err(AppError::Audio(format!("desktop audio panic prevented: {msg}")))
+            Err(AppError::Audio(format!(
+                "desktop audio panic prevented: {msg}"
+            )))
         }
     }
 }
 
 /// Reports the (selected or default) output device name and its default sample rate/channels.
-fn probe_output_device(device_id: Option<&str>) -> Result<(String, u32, u16), String> {
+/// Returns `(name, sample_rate, channels, note)`; `note` explains a fallback to the default device.
+fn probe_output_device(
+    device_id: Option<&str>,
+) -> Result<(String, u32, u16, Option<String>), String> {
     let host = rodio::cpal::default_host();
+    let mut note = None;
     let device = match device_id {
-        Some(id) => host
-            .output_devices()
-            .map_err(|e| format!("cannot enumerate output devices: {e}"))?
-            .find(|d| d.name().ok().as_deref() == Some(id))
-            .or_else(|| host.default_output_device()),
+        Some(id) => {
+            let found = host
+                .output_devices()
+                .map_err(|e| format!("cannot enumerate output devices: {e}"))?
+                .find(|d| d.name().ok().as_deref() == Some(id));
+            match found {
+                Some(dev) => Some(dev),
+                None => {
+                    note = Some(format!(
+                        "selected output device '{id}' not found; reporting the default device"
+                    ));
+                    host.default_output_device()
+                }
+            }
+        }
         None => host.default_output_device(),
     }
     .ok_or_else(|| "no audio output device available".to_string())?;
-    let name = device.name().unwrap_or_else(|_| "unknown".into());
+    let name = device
+        .name()
+        .ok()
+        .or_else(|| host.default_output_device().and_then(|d| d.name().ok()))
+        .unwrap_or_else(|| "unknown".into());
     let cfg = device
         .default_output_config()
         .map_err(|e| format!("cannot read default output config for '{name}': {e}"))?;
-    Ok((name, cfg.sample_rate().0, cfg.channels()))
+    Ok((name, cfg.sample_rate().0, cfg.channels(), note))
+}
+
+/// Name used to match an opened output device: the selected id, or the default device's name.
+fn opened_device_name_for(selected: Option<&str>) -> Option<String> {
+    match selected {
+        Some(id) => Some(id.to_string()),
+        None => rodio::cpal::default_host()
+            .default_output_device()
+            .and_then(|d| d.name().ok()),
+    }
 }
 
 fn classify_desktop_device_kind(name: &str) -> String {
@@ -683,7 +747,9 @@ fn open_output_stream_pair(
         )));
     }
     OutputStream::try_default().map_err(|err| {
-        AppError::Audio(format!("failed to initialize desktop audio output device: {err}"))
+        AppError::Audio(format!(
+            "failed to initialize desktop audio output device: {err}"
+        ))
     })
 }
 
@@ -886,8 +952,11 @@ fn run_audio_actor(
                 let _ = reply.send(res);
             }
             AudioActorCmd::Snapshot { reply } => {
-                let snap = catch_unwind(AssertUnwindSafe(|| build_snapshot(&actor)))
-                    .unwrap_or_default();
+                let snap = catch_unwind(AssertUnwindSafe(|| {
+                    check_output_device_health(&mut actor);
+                    build_snapshot(&actor)
+                }))
+                .unwrap_or_default();
                 let _ = reply.send(snap);
             }
         }
@@ -906,6 +975,14 @@ fn stop_active_sink(actor: &mut AudioActorState) {
     actor.paused = false;
     actor.stopped = true;
     actor.duration_ms = 0;
+    set_slot_error(&actor.stream_error, None);
+}
+
+/// Writes (or clears) a stream error slot, ignoring a poisoned lock.
+fn set_slot_error(slot: &StreamErrorSlot, msg: Option<String>) {
+    if let Ok(mut g) = slot.lock() {
+        *g = msg;
+    }
 }
 
 fn build_snapshot(actor: &AudioActorState) -> BackendPlaybackSnapshot {
@@ -914,7 +991,10 @@ fn build_snapshot(actor: &AudioActorState) -> BackendPlaybackSnapshot {
     };
     let pos_ms = sink.get_pos().as_millis() as u64;
     let empty = sink.empty();
-    let ended = actor.has_track && !actor.stopped && !actor.paused && empty;
+    let error = actor.stream_error.lock().ok().and_then(|g| g.clone());
+    // A failed stream is not a clean end: `ended` stays false so the controller recovers the track
+    // (re-resolve and resume at position) instead of advancing to the next one.
+    let ended = actor.has_track && !actor.stopped && !actor.paused && empty && error.is_none();
     let is_playing = actor.has_track && !actor.stopped && !actor.paused && !empty;
 
     BackendPlaybackSnapshot {
@@ -923,7 +1003,51 @@ fn build_snapshot(actor: &AudioActorState) -> BackendPlaybackSnapshot {
         is_playing,
         ended,
         pending_action: None,
+        error,
     }
+}
+
+/// Detects an output device that disappeared (unplugged, Bluetooth dropped) while a track is
+/// loaded. Drops the dead stream, reopens the default device and reports an error so the
+/// controller reloads the track at its position. Checked at most every [`OUTPUT_HEALTH_CHECK_INTERVAL`].
+fn check_output_device_health(actor: &mut AudioActorState) {
+    if actor.stream_pair.is_none() || !actor.has_track || actor.stopped {
+        return;
+    }
+    let Some(opened) = actor.opened_device_name.clone() else {
+        return;
+    };
+    if actor
+        .last_device_check
+        .is_some_and(|t| t.elapsed() < OUTPUT_HEALTH_CHECK_INTERVAL)
+    {
+        return;
+    }
+    actor.last_device_check = Some(Instant::now());
+
+    let present = match rodio::cpal::default_host().output_devices() {
+        Ok(devices) => devices
+            .into_iter()
+            .any(|d| d.name().ok().as_deref() == Some(opened.as_str())),
+        // Enumeration itself failing is not proof the device is gone.
+        Err(_) => true,
+    };
+    if present {
+        return;
+    }
+
+    warn!(device = %opened, "output device disappeared; reopening default output");
+    actor.stream_pair = None;
+    actor.selected_device_id = None;
+    actor.opened_device_name = None;
+    if let Ok(pair) = open_output_stream_pair(None) {
+        actor.opened_device_name = opened_device_name_for(None);
+        actor.stream_pair = Some(pair);
+    }
+    set_slot_error(
+        &actor.stream_error,
+        Some("output device disconnected".to_string()),
+    );
 }
 
 fn ensure_output_handle(actor: &mut AudioActorState) -> AppResult<OutputStreamHandle> {
@@ -938,6 +1062,7 @@ fn ensure_output_handle(actor: &mut AudioActorState) -> AppResult<OutputStreamHa
         }
         Err(err) => return Err(err),
     };
+    actor.opened_device_name = opened_device_name_for(actor.selected_device_id.as_deref());
     actor.stream_pair = Some((stream, handle.clone()));
     Ok(handle)
 }
@@ -1004,7 +1129,9 @@ fn handle_load(
         Ok(s) => s,
         Err(err) => {
             stop_active_sink(actor);
-            return Err(AppError::Audio(format!("failed to create audio sink: {err}")));
+            return Err(AppError::Audio(format!(
+                "failed to create audio sink: {err}"
+            )));
         }
     };
     if can_crossfade {
@@ -1023,7 +1150,10 @@ fn handle_load(
             let path = parsed.to_file_path().map_err(|_| {
                 AppError::Audio(format!("invalid local file path in '{}'", stream.url))
             })?;
-            let ext = path.extension().and_then(|e| e.to_str()).map(str::to_string);
+            let ext = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(str::to_string);
             let file = File::open(&path).map_err(|err| {
                 AppError::Audio(format!(
                     "failed to open local audio file '{}': {err}",
@@ -1058,7 +1188,10 @@ fn handle_load(
         };
         reader_res.and_then(|reader| {
             let hint = extension_hint_from_stream(stream, None);
+            // The reader's error slot receives its download/read failures, so it is the track's slot.
+            let slot = Arc::clone(&reader.shared.error_slot);
             SymphoniaSource::new(Box::new(reader), hint.as_deref())
+                .map(|src| src.with_stream_error(slot))
         })
     };
 
@@ -1069,10 +1202,11 @@ fn handle_load(
             return Err(err);
         }
     };
+    // New track, new error slot: nothing from the previous track can leak into this one.
+    actor.stream_error = Arc::clone(&symphonia_src.stream_error);
+    set_slot_error(&actor.stream_error, None);
 
-    let decoded_total_ms = symphonia_src
-        .total_duration()
-        .map(|d| d.as_millis() as u64);
+    let decoded_total_ms = symphonia_src.total_duration().map(|d| d.as_millis() as u64);
     let processed_source = EqNormalizerSource::new(
         symphonia_src,
         Arc::clone(eq_bands),
@@ -1098,7 +1232,9 @@ fn handle_load(
     actor.has_track = true;
     actor.paused = false;
     actor.stopped = false;
-    actor.duration_ms = decoded_total_ms.filter(|&d| d > 0).unwrap_or(track.duration_ms);
+    actor.duration_ms = decoded_total_ms
+        .filter(|&d| d > 0)
+        .unwrap_or(track.duration_ms);
     Ok(())
 }
 
@@ -1111,9 +1247,36 @@ pub struct SymphoniaSource {
     buffer: Vec<f32>,
     offset: usize,
     total_duration: Option<Duration>,
+    /// Consecutive recoverable decode errors; persists across calls and resets on a good packet.
+    decode_errs: usize,
+    /// Set when the source ends because of a failure (not a clean end of stream).
+    stream_error: StreamErrorSlot,
 }
 
 impl SymphoniaSource {
+    /// Routes this source's failures into `slot` (the owning track's error slot).
+    fn with_stream_error(mut self, slot: StreamErrorSlot) -> Self {
+        self.stream_error = slot;
+        self
+    }
+
+    fn record_stream_error(&self, msg: String) {
+        if let Ok(mut g) = self.stream_error.lock() {
+            if g.is_none() {
+                *g = Some(msg);
+            }
+        }
+    }
+
+    /// Records a non-EOF demux/decode failure. Clean EOF and deliberate cancellation are not errors.
+    fn fail_source(&self, err: SymphError) {
+        match err {
+            SymphError::IoError(ref io) if io.kind() == std::io::ErrorKind::UnexpectedEof => {}
+            SymphError::IoError(ref io) if io.kind() == STREAM_CANCELLED_KIND => {}
+            other => self.record_stream_error(format!("audio stream failed: {other}")),
+        }
+    }
+
     /// Probes and opens `media` as a float-32 `rodio::Source` using `symphonia`.
     pub fn new(media: Box<dyn MediaSource>, ext_hint: Option<&str>) -> AppResult<Self> {
         let mut hint = Hint::new();
@@ -1161,7 +1324,9 @@ impl SymphoniaSource {
                     ));
                 }
                 Err(err) => {
-                    return Err(AppError::Audio(format!("failed reading audio packet: {err}")));
+                    return Err(AppError::Audio(format!(
+                        "failed reading audio packet: {err}"
+                    )));
                 }
             };
             if packet.track_id != track_id {
@@ -1195,15 +1360,26 @@ impl SymphoniaSource {
             buffer,
             offset: 0,
             total_duration,
+            decode_errs: 0,
+            stream_error: Arc::new(Mutex::new(None)),
         })
     }
 
+    /// Decodes the next packet into `buffer`. Returns false when the source must end; the reason is
+    /// recorded in `stream_error` unless it was a clean end of stream.
     fn decode_next_packet(&mut self) -> bool {
-        let mut errs = 0usize;
         loop {
             let packet = match self.format.next_packet() {
                 Ok(Some(pkt)) => pkt,
-                Ok(None) | Err(_) => return false,
+                Ok(None) => return false,
+                Err(SymphError::ResetRequired) => {
+                    self.decoder.reset();
+                    continue;
+                }
+                Err(err) => {
+                    self.fail_source(err);
+                    return false;
+                }
             };
             if packet.track_id != self.track_id {
                 continue;
@@ -1214,16 +1390,24 @@ impl SymphoniaSource {
                     self.buffer.clear();
                     decoded.copy_to_vec_interleaved::<f32>(&mut self.buffer);
                     self.offset = 0;
+                    self.decode_errs = 0;
                     return true;
                 }
                 Ok(_) => continue,
                 Err(SymphError::DecodeError(_)) => {
-                    errs += 1;
-                    if errs > MAX_DECODE_ERRORS {
+                    self.decode_errs += 1;
+                    if self.decode_errs > MAX_DECODE_ERRORS {
+                        self.record_stream_error(
+                            "audio decode failed: too many decode errors".into(),
+                        );
                         return false;
                     }
                 }
-                Err(_) => return false,
+                Err(SymphError::ResetRequired) => self.decoder.reset(),
+                Err(err) => {
+                    self.fail_source(err);
+                    return false;
+                }
             }
         }
     }
@@ -1294,6 +1478,8 @@ struct StreamShared {
     cvar: Condvar,
     cancel: Arc<AtomicBool>,
     temp_path: PathBuf,
+    /// Mirrors every failure of this stream into the owning track's error slot (see `mark_stream_error`).
+    error_slot: StreamErrorSlot,
 }
 
 impl Drop for StreamShared {
@@ -1337,10 +1523,8 @@ impl ProgressiveHttpReader {
         if self.shared.cancel.load(Ordering::Relaxed) {
             return false;
         }
-        self.shared
-            .lock
-            .lock()
-            .is_ok_and(|g| !(g.finished && g.written == 0 && g.error.is_some()))
+        // A reader that already failed (even after some bytes) must not be reused for a new load.
+        self.shared.lock.lock().is_ok_and(|g| g.error.is_none())
     }
 
     /// Starts streaming `url` with custom request headers into a temp file and blocks until buffered.
@@ -1363,8 +1547,7 @@ impl ProgressiveHttpReader {
         rt_handle: Option<&tokio::runtime::Handle>,
         cancel_slot: Option<&ActiveStreamCancelSlot>,
     ) -> AppResult<Self> {
-        let temp_path =
-            std::env::temp_dir().join(format!("agmusic-stream-{}.tmp", Uuid::new_v4()));
+        let temp_path = std::env::temp_dir().join(format!("agmusic-stream-{}.tmp", Uuid::new_v4()));
         let writer = OpenOptions::new()
             .create(true)
             .write(true)
@@ -1387,6 +1570,7 @@ impl ProgressiveHttpReader {
             cvar: Condvar::new(),
             cancel,
             temp_path,
+            error_slot: Arc::new(Mutex::new(None)),
         });
 
         if let Some(slot) = cancel_slot {
@@ -1398,24 +1582,10 @@ impl ProgressiveHttpReader {
         let shared_bg = Arc::clone(&shared);
         let task = async move {
             if let Some((base_url, clen)) = googlevideo_clen {
-                stream_googlevideo_chunked(
-                    &client,
-                    &base_url,
-                    clen,
-                    &headers,
-                    writer,
-                    &shared_bg,
-                )
-                .await;
+                stream_googlevideo_chunked(&client, &base_url, clen, &headers, writer, &shared_bg)
+                    .await;
             } else {
-                stream_single_http_response(
-                    &client,
-                    &url,
-                    &headers,
-                    writer,
-                    &shared_bg,
-                )
-                .await;
+                stream_single_http_response(&client, &url, &headers, writer, &shared_bg).await;
             }
         };
 
@@ -1492,6 +1662,16 @@ pub(crate) fn parse_googlevideo_clen(raw_url: &str) -> Option<(Url, u64)> {
     Some((url, clen))
 }
 
+/// 401/403/410 from a media URL mean the signed URL expired; the message makes the controller
+/// re-resolve a fresh URL and resume at the current position.
+fn expired_stream_error(status: StatusCode) -> Option<String> {
+    matches!(
+        status,
+        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN | StatusCode::GONE
+    )
+    .then(|| format!("stream expired (HTTP {})", status.as_u16()))
+}
+
 fn apply_stream_headers(
     mut req: reqwest::RequestBuilder,
     headers: &HashMap<String, String>,
@@ -1531,21 +1711,20 @@ async fn fetch_googlevideo_stream_chunk(
             Err(err) => {
                 last_retry_err = Some(format!("HTTP stream chunk request failed: {err}"));
                 if attempt + 1 < STREAM_CHUNK_MAX_ATTEMPTS {
-                    tokio::time::sleep(Duration::from_millis(STREAM_CHUNK_RETRY_BACKOFFS_MS[attempt]))
-                        .await;
+                    tokio::time::sleep(Duration::from_millis(
+                        STREAM_CHUNK_RETRY_BACKOFFS_MS[attempt],
+                    ))
+                    .await;
                 }
                 continue;
             }
         };
 
         let status = resp.status();
-        if matches!(
-            status,
-            StatusCode::FORBIDDEN
-                | StatusCode::UNAUTHORIZED
-                | StatusCode::NOT_FOUND
-                | StatusCode::GONE
-        ) {
+        if let Some(err) = expired_stream_error(status) {
+            return Err(err);
+        }
+        if status == StatusCode::NOT_FOUND {
             return Err(format!("HTTP stream returned status {status}"));
         }
         if status.is_server_error() || status == StatusCode::TOO_MANY_REQUESTS {
@@ -1553,8 +1732,10 @@ async fn fetch_googlevideo_stream_chunk(
                 "HTTP stream returned status {status} for range {offset}-{end}"
             ));
             if attempt + 1 < STREAM_CHUNK_MAX_ATTEMPTS {
-                tokio::time::sleep(Duration::from_millis(STREAM_CHUNK_RETRY_BACKOFFS_MS[attempt]))
-                    .await;
+                tokio::time::sleep(Duration::from_millis(
+                    STREAM_CHUNK_RETRY_BACKOFFS_MS[attempt],
+                ))
+                .await;
             }
             continue;
         }
@@ -1576,7 +1757,10 @@ async fn fetch_googlevideo_stream_chunk(
         }
 
         if attempt + 1 < STREAM_CHUNK_MAX_ATTEMPTS {
-            tokio::time::sleep(Duration::from_millis(STREAM_CHUNK_RETRY_BACKOFFS_MS[attempt])).await;
+            tokio::time::sleep(Duration::from_millis(
+                STREAM_CHUNK_RETRY_BACKOFFS_MS[attempt],
+            ))
+            .await;
         }
     }
 
@@ -1670,11 +1854,41 @@ async fn stream_googlevideo_chunked(
     }
 
     let _ = writer.flush();
+    if mark_if_truncated(shared_bg) {
+        return;
+    }
     if let Ok(mut g) = shared_bg.lock.lock() {
         g.total_len = Some(g.written.max(clen));
         g.finished = true;
         shared_bg.cvar.notify_all();
     }
+}
+
+/// Marks the stream failed if the body ended before the advertised length. Returns true if marked.
+fn mark_if_truncated(shared: &StreamShared) -> bool {
+    let truncated = shared
+        .lock
+        .lock()
+        .map(|g| g.total_len.is_some_and(|t| g.written < t))
+        .unwrap_or(false);
+    if truncated {
+        mark_stream_error(shared, "truncated stream".to_string());
+    }
+    truncated
+}
+
+/// Waits out the next resume backoff. Returns false once the retry budget is spent.
+async fn wait_stream_resume_backoff(retries: &mut usize) -> bool {
+    let Some(&delay_ms) = STREAM_RESUME_BACKOFFS_MS.get(*retries) else {
+        return false;
+    };
+    *retries += 1;
+    warn!(
+        attempt = *retries,
+        delay_ms, "HTTP stream interrupted; resuming with Range"
+    );
+    tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+    true
 }
 
 async fn stream_single_http_response(
@@ -1684,63 +1898,110 @@ async fn stream_single_http_response(
     mut writer: File,
     shared_bg: &Arc<StreamShared>,
 ) {
-    let req = apply_stream_headers(client.get(url), headers, false);
-    let resp = match tokio::time::timeout(STREAM_CHUNK_TIMEOUT, req.send()).await {
-        Ok(Ok(r)) => r,
-        Ok(Err(err)) => {
-            mark_stream_error(shared_bg, format!("HTTP stream request failed: {err}"));
-            return;
+    // Consecutive interrupted attempts; reset whenever an attempt delivered new bytes.
+    let mut retries = 0usize;
+    loop {
+        if shared_bg.cancel.load(Ordering::Relaxed) {
+            break;
         }
-        Err(_) => {
-            mark_stream_error(shared_bg, "HTTP stream request timed out".to_string());
-            return;
+        // Bytes already buffered; a non-zero value means this attempt resumes with a Range request.
+        let resume_from = shared_bg.lock.lock().map(|g| g.written).unwrap_or(0);
+        let mut req = apply_stream_headers(client.get(url), headers, resume_from > 0);
+        if resume_from > 0 {
+            req = req.header("Range", format!("bytes={resume_from}-"));
         }
-    };
 
-    if !resp.status().is_success() {
-        mark_stream_error(
-            shared_bg,
-            format!("HTTP stream returned status {}", resp.status()),
-        );
-        return;
-    }
-
-    if let Some(len) = resp.content_length() {
-        if let Ok(mut g) = shared_bg.lock.lock() {
-            g.total_len = Some(len);
-            shared_bg.cvar.notify_all();
-        }
-    }
-
-    let mut resp = resp;
-    while !shared_bg.cancel.load(Ordering::Relaxed) {
-        match tokio::time::timeout(STREAM_CHUNK_TIMEOUT, resp.chunk()).await {
-            Ok(Ok(Some(chunk))) => {
-                if let Err(err) = writer.write_all(&chunk) {
-                    mark_stream_error(
-                        shared_bg,
-                        format!("failed writing stream buffer: {err}"),
-                    );
-                    return;
-                }
-                if let Ok(mut g) = shared_bg.lock.lock() {
-                    g.written += chunk.len() as u64;
-                    shared_bg.cvar.notify_all();
-                }
-            }
-            Ok(Ok(None)) => break,
+        let resp = match tokio::time::timeout(STREAM_CHUNK_TIMEOUT, req.send()).await {
+            Ok(Ok(r)) => r,
             Ok(Err(err)) => {
-                mark_stream_error(shared_bg, format!("stream download error: {err}"));
+                if wait_stream_resume_backoff(&mut retries).await {
+                    continue;
+                }
+                mark_stream_error(shared_bg, format!("HTTP stream request failed: {err}"));
                 return;
             }
             Err(_) => {
-                mark_stream_error(shared_bg, "timed out reading stream body".to_string());
+                if wait_stream_resume_backoff(&mut retries).await {
+                    continue;
+                }
+                mark_stream_error(shared_bg, "HTTP stream request timed out".to_string());
                 return;
             }
+        };
+
+        if !resp.status().is_success() {
+            let msg = expired_stream_error(resp.status())
+                .unwrap_or_else(|| format!("HTTP stream returned status {}", resp.status()));
+            mark_stream_error(shared_bg, msg);
+            return;
         }
+        if resume_from > 0 && resp.status() != StatusCode::PARTIAL_CONTENT {
+            mark_stream_error(
+                shared_bg,
+                "HTTP stream ignored Range request while resuming".to_string(),
+            );
+            return;
+        }
+        if resume_from == 0 {
+            if let Some(len) = resp.content_length() {
+                if let Ok(mut g) = shared_bg.lock.lock() {
+                    g.total_len = Some(len);
+                    shared_bg.cvar.notify_all();
+                }
+            }
+        }
+
+        let mut resp = resp;
+        let mut body_err: Option<String> = None;
+        while !shared_bg.cancel.load(Ordering::Relaxed) {
+            match tokio::time::timeout(STREAM_CHUNK_TIMEOUT, resp.chunk()).await {
+                Ok(Ok(Some(chunk))) => {
+                    if let Err(err) = writer.write_all(&chunk) {
+                        mark_stream_error(
+                            shared_bg,
+                            format!("failed writing stream buffer: {err}"),
+                        );
+                        return;
+                    }
+                    if let Ok(mut g) = shared_bg.lock.lock() {
+                        g.written += chunk.len() as u64;
+                        shared_bg.cvar.notify_all();
+                    }
+                }
+                Ok(Ok(None)) => break,
+                Ok(Err(err)) => {
+                    body_err = Some(format!("stream download error: {err}"));
+                    break;
+                }
+                Err(_) => {
+                    body_err = Some("timed out reading stream body".to_string());
+                    break;
+                }
+            }
+        }
+
+        let Some(msg) = body_err else {
+            break;
+        };
+        let written_now = shared_bg.lock.lock().map(|g| g.written).unwrap_or(0);
+        if written_now > resume_from {
+            retries = 0;
+        }
+        if wait_stream_resume_backoff(&mut retries).await {
+            continue;
+        }
+        mark_stream_error(shared_bg, msg);
+        return;
     }
 
     let _ = writer.flush();
+    if shared_bg.cancel.load(Ordering::Relaxed) {
+        mark_stream_cancelled(shared_bg);
+        return;
+    }
+    if mark_if_truncated(shared_bg) {
+        return;
+    }
     if let Ok(mut g) = shared_bg.lock.lock() {
         if g.total_len.is_none() {
             g.total_len = Some(g.written);
@@ -1758,10 +2019,20 @@ fn mark_stream_cancelled(shared: &StreamShared) {
 }
 
 fn mark_stream_error(shared: &StreamShared, msg: String) {
+    report_stream_error(&shared.error_slot, &msg);
     if let Ok(mut g) = shared.lock.lock() {
         g.error = Some(msg);
         g.finished = true;
         shared.cvar.notify_all();
+    }
+}
+
+/// Publishes a failure to the owning track's slot (first error wins).
+fn report_stream_error(slot: &StreamErrorSlot, msg: &str) {
+    if let Ok(mut g) = slot.lock() {
+        if g.is_none() {
+            *g = Some(msg.to_string());
+        }
     }
 }
 
@@ -1784,6 +2055,10 @@ impl Read for ProgressiveHttpReader {
         {
             let now = Instant::now();
             if now >= deadline {
+                report_stream_error(
+                    &self.shared.error_slot,
+                    "timed out waiting for audio stream data",
+                );
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::TimedOut,
                     "timed out waiting for audio stream data",
@@ -1844,6 +2119,10 @@ impl Seek for ProgressiveHttpReader {
                 {
                     let now = Instant::now();
                     if now >= deadline {
+                        report_stream_error(
+                            &self.shared.error_slot,
+                            "timed out waiting for stream length",
+                        );
                         return Err(std::io::Error::new(
                             std::io::ErrorKind::TimedOut,
                             "timed out waiting for stream length",
@@ -1882,6 +2161,10 @@ impl Seek for ProgressiveHttpReader {
         {
             let now = Instant::now();
             if now >= forward_deadline {
+                report_stream_error(
+                    &self.shared.error_slot,
+                    "timed out waiting to seek audio stream",
+                );
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::TimedOut,
                     "timed out waiting to seek audio stream",
@@ -1938,7 +2221,12 @@ impl BiquadState {
     }
 }
 
-fn compute_biquad_coeffs(band_idx: usize, freq_hz: f32, gain_db: f32, sample_rate: f32) -> BiquadCoeffs {
+fn compute_biquad_coeffs(
+    band_idx: usize,
+    freq_hz: f32,
+    gain_db: f32,
+    sample_rate: f32,
+) -> BiquadCoeffs {
     if gain_db.abs() < 0.01 || sample_rate <= 0.0 || freq_hz >= sample_rate * 0.48 {
         return BiquadCoeffs {
             b0: 1.0,
@@ -2016,11 +2304,7 @@ pub struct EqNormalizerSource<S> {
 
 impl<S: Source<Item = f32>> EqNormalizerSource<S> {
     /// Creates an equalizer + normalizer source adapter reading live EQ/normalization controls.
-    pub fn new(
-        inner: S,
-        eq_bands: Arc<RwLock<[f32; 5]>>,
-        normalization: Arc<AtomicBool>,
-    ) -> Self {
+    pub fn new(inner: S, eq_bands: Arc<RwLock<[f32; 5]>>, normalization: Arc<AtomicBool>) -> Self {
         let channels = inner.channels().max(1) as usize;
         let rate = inner.sample_rate().max(1);
         let initial_gains = eq_bands.read().map(|g| *g).unwrap_or([0.0; 5]);
@@ -2053,7 +2337,11 @@ impl<S: Source<Item = f32>> EqNormalizerSource<S> {
     }
 
     fn refresh_coeffs_if_needed(&mut self, rate: u32) {
-        let gains = self.eq_bands.read().map(|g| *g).unwrap_or(self.cached_gains);
+        let gains = self
+            .eq_bands
+            .read()
+            .map(|g| *g)
+            .unwrap_or(self.cached_gains);
         if rate != self.cached_rate || gains != self.cached_gains {
             self.cached_rate = rate;
             self.cached_gains = gains;
@@ -2142,7 +2430,8 @@ impl<S: Source<Item = f32>> Iterator for EqNormalizerSource<S> {
     fn next(&mut self) -> Option<f32> {
         let channels = self.inner.channels().max(1) as usize;
         if self.channel_states.len() != channels {
-            self.channel_states.resize(channels, [BiquadState::default(); 5]);
+            self.channel_states
+                .resize(channels, [BiquadState::default(); 5]);
         }
 
         let rate = self.inner.sample_rate().max(1);
@@ -2235,7 +2524,10 @@ mod tests {
 
         step_crossfade(&mut actor);
         assert!(actor.fade_out_sink.is_none());
-        assert!(actor.fade_in.is_some(), "fade-in must outlive the outgoing sink");
+        assert!(
+            actor.fade_in.is_some(),
+            "fade-in must outlive the outgoing sink"
+        );
 
         std::thread::sleep(dur + Duration::from_millis(50));
         step_crossfade(&mut actor);
@@ -2298,7 +2590,9 @@ mod tests {
             self.sample_rate
         }
         fn total_duration(&self) -> Option<Duration> {
-            Some(Duration::from_secs_f32(self.len as f32 / self.sample_rate as f32))
+            Some(Duration::from_secs_f32(
+                self.len as f32 / self.sample_rate as f32,
+            ))
         }
     }
 
@@ -2355,7 +2649,10 @@ mod tests {
         impl Read for CancelAfter {
             fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
                 if self.budget == 0 {
-                    return Err(std::io::Error::new(STREAM_CANCELLED_KIND, "audio stream cancelled"));
+                    return Err(std::io::Error::new(
+                        STREAM_CANCELLED_KIND,
+                        "audio stream cancelled",
+                    ));
                 }
                 let n = buf.len().min(self.budget);
                 let n = std::io::Read::read(&mut self.inner, &mut buf[..n])?;
@@ -2376,10 +2673,15 @@ mod tests {
                 None
             }
         }
-        let pcm: Vec<i16> = (0..48000).map(|i| ((i as f32 * 0.05).sin() * 9000.0) as i16).collect();
+        let pcm: Vec<i16> = (0..48000)
+            .map(|i| ((i as f32 * 0.05).sin() * 9000.0) as i16)
+            .collect();
         let bytes = build_test_wav_bytes(44100, &pcm);
         let src = SymphoniaSource::new(
-            Box::new(CancelAfter { inner: std::io::Cursor::new(bytes), budget: 20_000 }),
+            Box::new(CancelAfter {
+                inner: std::io::Cursor::new(bytes),
+                budget: 20_000,
+            }),
             Some("wav"),
         )
         .unwrap();
@@ -2395,7 +2697,10 @@ mod tests {
         struct Cancelled;
         impl Read for Cancelled {
             fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
-                Err(std::io::Error::new(STREAM_CANCELLED_KIND, "audio stream cancelled"))
+                Err(std::io::Error::new(
+                    STREAM_CANCELLED_KIND,
+                    "audio stream cancelled",
+                ))
             }
         }
         impl Seek for Cancelled {
@@ -2460,13 +2765,18 @@ mod tests {
             }),
             cvar: Condvar::new(),
             cancel: Arc::new(AtomicBool::new(false)),
-            temp_path: std::env::temp_dir().join(format!("agmusic-respawn-test-{}", Uuid::new_v4())),
+            temp_path: std::env::temp_dir()
+                .join(format!("agmusic-respawn-test-{}", Uuid::new_v4())),
+            error_slot: Arc::new(Mutex::new(None)),
         });
         *old_cancel.lock().unwrap() = Some(Arc::downgrade(&flag));
 
         backend.reset_output().await.unwrap();
 
-        assert!(flag.cancel.load(Ordering::Relaxed), "old stream must be cancelled");
+        assert!(
+            flag.cancel.load(Ordering::Relaxed),
+            "old stream must be cancelled"
+        );
         assert!(!Arc::ptr_eq(&old_cancel, &backend.cancel_slot()));
         assert!(!Arc::ptr_eq(&old_prebuffer, &backend.prebuffer_slot()));
         // A late write by the old actor lands in its orphaned slot only.
@@ -2618,14 +2928,9 @@ mod tests {
         let url = format!("http://{addr}/audio.m4a");
 
         tokio::task::spawn_blocking(move || {
-            let mut reader = ProgressiveHttpReader::open(
-                client,
-                url,
-                HashMap::new(),
-                cancel,
-                Some(&handle),
-            )
-            .unwrap();
+            let mut reader =
+                ProgressiveHttpReader::open(client, url, HashMap::new(), cancel, Some(&handle))
+                    .unwrap();
 
             let temp_path = reader.shared.temp_path.clone();
             assert!(temp_path.exists());
@@ -2730,6 +3035,89 @@ mod tests {
             .unwrap_err();
         assert_eq!(err.kind(), STREAM_CANCELLED_KIND);
         assert_ne!(err.kind(), std::io::ErrorKind::Interrupted);
+    }
+
+    fn test_stream_shared(
+        written: u64,
+        total_len: Option<u64>,
+        error: Option<&str>,
+    ) -> Arc<StreamShared> {
+        let temp_path =
+            std::env::temp_dir().join(format!("agmusic-stream-test-{}.tmp", Uuid::new_v4()));
+        File::create(&temp_path).unwrap();
+        Arc::new(StreamShared {
+            lock: Mutex::new(StreamBufState {
+                written,
+                total_len,
+                finished: true,
+                error: error.map(str::to_string),
+            }),
+            cvar: Condvar::new(),
+            cancel: Arc::new(AtomicBool::new(false)),
+            temp_path,
+            error_slot: Arc::new(Mutex::new(None)),
+        })
+    }
+
+    fn test_reader(shared: Arc<StreamShared>) -> ProgressiveHttpReader {
+        let file = File::open(&shared.temp_path).unwrap();
+        ProgressiveHttpReader {
+            file,
+            pos: 0,
+            shared,
+        }
+    }
+
+    #[test]
+    fn truncated_stream_marks_error_in_buffer_and_slot() {
+        // 40 of an advertised 100 bytes arrived and the body ended: that is a failure, not EOF.
+        let shared = test_stream_shared(40, Some(100), None);
+        assert!(mark_if_truncated(&shared));
+        assert_eq!(
+            shared.lock.lock().unwrap().error.as_deref(),
+            Some("truncated stream")
+        );
+        assert_eq!(
+            shared.error_slot.lock().unwrap().as_deref(),
+            Some("truncated stream")
+        );
+
+        // A complete body is not flagged.
+        let complete = test_stream_shared(100, Some(100), None);
+        assert!(!mark_if_truncated(&complete));
+        assert!(complete.error_slot.lock().unwrap().is_none());
+    }
+
+    #[test]
+    fn reuse_rejects_reader_that_recorded_an_error() {
+        let healthy = test_reader(test_stream_shared(10, Some(10), None));
+        assert!(healthy.is_ready_for_reuse());
+
+        // Errored after some bytes were buffered: still not reusable.
+        let errored = test_reader(test_stream_shared(
+            10,
+            Some(100),
+            Some("stream download error"),
+        ));
+        assert!(!errored.is_ready_for_reuse());
+    }
+
+    #[test]
+    fn clean_eof_is_not_recorded_as_stream_error() {
+        let dir = std::env::temp_dir().join(format!("agmusic-eof-test-{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let wav_path = dir.join("short.wav");
+        let pcm: Vec<i16> = (0..2000)
+            .map(|i| ((i as f32 * 0.05).sin() * 9000.0) as i16)
+            .collect();
+        fs::write(&wav_path, build_test_wav_bytes(16000, &pcm)).unwrap();
+
+        let mut src =
+            SymphoniaSource::new(Box::new(File::open(&wav_path).unwrap()), Some("wav")).unwrap();
+        while src.next().is_some() {}
+        assert!(src.stream_error.lock().unwrap().is_none());
+
+        let _ = fs::remove_dir_all(&dir);
     }
 
     struct VecSource {

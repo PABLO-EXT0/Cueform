@@ -57,6 +57,12 @@ const REPEAT_CYCLE: Record<RepeatMode, RepeatMode> = {
 
 let activePlayRequestId = 0;
 let activeVideoRequestId = 0;
+/** Monotonic counter bumped by every mutating action; lets an in-flight `refreshState` poll detect that it is stale. */
+let playbackMutationSeq = 0;
+
+function markPlaybackMutation(): void {
+  playbackMutationSeq += 1;
+}
 
 function isSameTrack(a?: Track, b?: Track): boolean {
   if (!a || !b) {
@@ -163,9 +169,11 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
     rethrow = false,
   ): Promise<void> {
     const prevTrack = get().playback.currentTrack;
+    markPlaybackMutation();
     set({ loading: true, error: null });
     try {
       const playback = await action();
+      markPlaybackMutation();
       set({ playback, loading: false, error: playback.error ?? null });
       syncVideoOnTrackChange(
         prevTrack,
@@ -202,10 +210,15 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
       try {
         const prevTrack = get().playback.currentTrack;
         const shouldRefreshTimer = get().sleepTimer.mode !== 'off';
+        // Capture the mutation counter before awaiting so a newer local action invalidates this poll.
+        const seqAtStart = playbackMutationSeq;
         const playback = await getPlaybackState();
         const sleepTimer = shouldRefreshTimer
           ? await getSleepTimer()
           : get().sleepTimer;
+        if (seqAtStart !== playbackMutationSeq) {
+          return;
+        }
         set((state) => {
           const prev = state.playback;
           const nextError = playback.error ?? state.error;
@@ -246,6 +259,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
 
     play: async (track, queue, quality) => {
       const requestId = ++activePlayRequestId;
+      markPlaybackMutation();
       const prevTrack = get().playback.currentTrack;
       const effectiveQuality =
         quality ?? useSettingsStore.getState().getEffectiveStreamQuality();
@@ -281,6 +295,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
         if (requestId !== activePlayRequestId) {
           return;
         }
+        markPlaybackMutation();
         set({ playback, loading: false, error: playback.error ?? null });
         if (get().mediaMode === 'video' && playback.currentTrack) {
           void resolveVideoForTrack(playback.currentTrack, playback.positionMs);
@@ -303,6 +318,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
 
     next: async () => {
       const requestId = ++activePlayRequestId;
+      markPlaybackMutation();
       const previousTrack = get().playback.currentTrack;
       set((state) => ({
         playback: { ...state.playback, status: 'loading', error: undefined },
@@ -314,6 +330,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
         if (requestId !== activePlayRequestId) {
           return;
         }
+        markPlaybackMutation();
         set({ playback, loading: false, error: playback.error ?? null });
         syncVideoOnTrackChange(
           previousTrack,
@@ -334,6 +351,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
 
     prev: async () => {
       const requestId = ++activePlayRequestId;
+      markPlaybackMutation();
       const previousTrack = get().playback.currentTrack;
       set((state) => ({
         playback: { ...state.playback, status: 'loading', error: undefined },
@@ -345,6 +363,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
         if (requestId !== activePlayRequestId) {
           return;
         }
+        markPlaybackMutation();
         set({ playback, loading: false, error: playback.error ?? null });
         syncVideoOnTrackChange(
           previousTrack,
@@ -395,6 +414,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
       runPlaybackAction(async () => {
         activeVideoRequestId += 1;
         const nextState = await clearQueueIpc();
+        markPlaybackMutation();
         set({ videoInfo: null, videoLoading: false, videoError: null });
         return nextState;
       }),
@@ -428,9 +448,11 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
     },
 
     setSleepTimer: async (mode) => {
+      markPlaybackMutation();
       set({ error: null });
       try {
         const sleepTimer = await setSleepTimerIpc(mode);
+        markPlaybackMutation();
         set({ sleepTimer });
       } catch (err) {
         set({ error: toErrorMessage(err) });

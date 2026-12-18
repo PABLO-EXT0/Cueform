@@ -12,7 +12,24 @@ const DIAGNOSTICS_DEADLINE: std::time::Duration = std::time::Duration::from_secs
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn probe_bin_present(specs: &[(String, Option<std::path::PathBuf>)]) -> bool {
     specs.first().is_some_and(|(_, p)| p.is_some())
-        || specs.iter().any(|(n, p)| n == "yt-dlp (managed)" && p.is_some())
+        || specs
+            .iter()
+            .any(|(n, p)| n == "yt-dlp (managed)" && p.is_some())
+}
+
+/// One compact row: which client table is active and which clients are usable without a PO token.
+fn config_row(source: &str, usable: &[String]) -> CheckResult {
+    let list = if usable.is_empty() {
+        "none".to_string()
+    } else {
+        usable.join(", ")
+    };
+    CheckResult::new(
+        "resolver config",
+        !usable.is_empty(),
+        None,
+        Some(format!("source: {source}; usable: {list}")),
+    )
 }
 
 /// Runs all diagnostics checks (tools, resolvers, audio output, recent errors) and returns the
@@ -74,18 +91,20 @@ pub async fn run_diagnostics(
                 }
             };
             let clients_fut = async {
-                let clients = state.ytmusic.probe_player_clients(DIAGNOSTICS_TEST_VIDEO_ID).await;
-                let rows = clients
-                    .into_iter()
-                    .map(|c| {
-                        CheckResult::new(
-                            format!("resolver: {}", c.client),
-                            c.ok,
-                            Some(c.elapsed_ms),
-                            c.detail,
-                        )
-                    })
-                    .collect();
+                let (source, usable) = state.ytmusic.client_config_summary().await;
+                let clients = state
+                    .ytmusic
+                    .probe_player_clients(DIAGNOSTICS_TEST_VIDEO_ID)
+                    .await;
+                let mut rows = vec![config_row(&source, &usable)];
+                rows.extend(clients.into_iter().map(|c| {
+                    CheckResult::new(
+                        format!("resolver: {}", c.client),
+                        c.ok,
+                        Some(c.elapsed_ms),
+                        c.detail,
+                    )
+                }));
                 *client_slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(rows);
             };
             tokio::join!(tools_fut, ytdlp_fut, clients_fut);
@@ -114,7 +133,10 @@ pub async fn run_diagnostics(
         let client_rows = client_slot.lock().unwrap_or_else(|e| e.into_inner()).take();
         match client_rows {
             Some(rows) => resolvers.extend(rows),
-            None => resolvers.push(CheckResult::timed_out("resolver: InnerTube clients", deadline)),
+            None => resolvers.push(CheckResult::timed_out(
+                "resolver: InnerTube clients",
+                deadline,
+            )),
         }
         let ytdlp_row = ytdlp_slot.lock().unwrap_or_else(|e| e.into_inner()).take();
         match ytdlp_row {
@@ -131,11 +153,15 @@ pub async fn run_diagnostics(
         let started = std::time::Instant::now();
         let res = tokio::time::timeout(
             deadline,
-            state.ytmusic.probe_player_clients(DIAGNOSTICS_TEST_VIDEO_ID),
+            state
+                .ytmusic
+                .probe_player_clients(DIAGNOSTICS_TEST_VIDEO_ID),
         )
         .await;
         match res {
             Ok(clients) => {
+                let (source, usable) = state.ytmusic.client_config_summary().await;
+                resolvers.push(config_row(&source, &usable));
                 for c in clients {
                     resolvers.push(CheckResult::new(
                         format!("resolver: {}", c.client),
@@ -147,7 +173,10 @@ pub async fn run_diagnostics(
             }
             Err(_) => {
                 timed_out = true;
-                resolvers.push(CheckResult::timed_out("resolver: InnerTube clients", deadline));
+                resolvers.push(CheckResult::timed_out(
+                    "resolver: InnerTube clients",
+                    deadline,
+                ));
             }
         }
         tools.push(CheckResult::new(
@@ -179,7 +208,10 @@ pub async fn run_diagnostics(
             "audio engine thread responds",
             resp,
             out.engine_response_ms,
-            Some(format!("engine restarts this session: {}", out.engine_generation.saturating_sub(1))),
+            Some(format!(
+                "engine restarts this session: {}",
+                out.engine_generation.saturating_sub(1)
+            )),
         ));
     }
 

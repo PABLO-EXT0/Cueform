@@ -10,6 +10,54 @@ use crate::plugins::PluginHost;
 
 pub const SECRET_YTMUSIC_COOKIE: &str = "ytmusic_cookie";
 
+/// Reads the `expire=` query parameter (unix seconds) from a googlevideo stream URL.
+///
+/// Returns `None` when the URL has no parsable `expire` parameter.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+fn expires_at_from_stream_url(url: &str) -> Option<i64> {
+    let query = url.split_once('?')?.1;
+    query.split('&').find_map(|pair| {
+        let (key, value) = pair.split_once('=')?;
+        if key == "expire" {
+            value.parse::<i64>().ok()
+        } else {
+            None
+        }
+    })
+}
+
+/// Maps an Android yt-dlp bridge failure to a [`agmusic_plugin_api::PluginError`].
+///
+/// Timeouts map to `Timeout` so callers can tell them apart from other network failures.
+#[cfg(target_os = "android")]
+fn classify_ytdlp_error(
+    err: &tauri_plugin_android_audio::Error,
+) -> agmusic_plugin_api::PluginError {
+    let msg = err.to_string();
+    let lower = msg.to_ascii_lowercase();
+    if lower.contains("timed out") || lower.contains("timeout") {
+        agmusic_plugin_api::PluginError::Timeout(format!("yt-dlp fallback timed out: {msg}"))
+    } else {
+        agmusic_plugin_api::PluginError::Network(format!("yt-dlp fallback failed: {msg}"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::expires_at_from_stream_url;
+
+    #[test]
+    fn parses_expire_query_param() {
+        let url = "https://rr1.googlevideo.com/videoplayback?id=abc&expire=1800000000&ip=1.2.3.4";
+        assert_eq!(expires_at_from_stream_url(url), Some(1_800_000_000));
+        assert_eq!(
+            expires_at_from_stream_url("https://example.com/a?b=c"),
+            None
+        );
+        assert_eq!(expires_at_from_stream_url("https://example.com/a"), None);
+    }
+}
+
 /// Registers all built-in first-party plugins (`ytmusic`, `lrclib`, `mock`) with [`PluginHost`],
 /// attaches Android `yt-dlp` stream fallback when available, restores any saved YouTube Music
 /// session cookie, and returns the [`YtMusicPlugin`] handle for live runtime cookie updates.
@@ -56,13 +104,14 @@ pub fn register_builtin_plugins(
                 .map_err(|err| {
                     PluginError::Internal(format!("yt-dlp fallback task failed: {err}"))
                 })?
-                .map_err(|err| PluginError::Network(format!("yt-dlp fallback failed: {err}")))?;
+                .map_err(|err| classify_ytdlp_error(&err))?;
 
+                let expires_at = expires_at_from_stream_url(&res.url);
                 Ok(AudioStream {
                     url: res.url,
                     mime_type: res.mime_type,
                     bitrate: res.bitrate,
-                    expires_at: None,
+                    expires_at,
                     headers: res.headers,
                     resolver_plugin_id: "ytmusic".to_string(),
                     resolved_track_id: None,
@@ -160,7 +209,12 @@ pub fn register_installed_plugins_with_backend(
     let Some(backend) = backend else {
         return Vec::new();
     };
-    crate::plugins::js::load_installed_plugins(host, plugins_dir, env!("CARGO_PKG_VERSION"), backend)
+    crate::plugins::js::load_installed_plugins(
+        host,
+        plugins_dir,
+        env!("CARGO_PKG_VERSION"),
+        backend,
+    )
 }
 
 /// Loads sandboxed JS plugins installed under `<app data>/plugins/<id>/` (API v2/v3) and registers

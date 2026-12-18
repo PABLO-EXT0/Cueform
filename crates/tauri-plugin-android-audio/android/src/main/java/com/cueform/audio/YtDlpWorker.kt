@@ -36,6 +36,10 @@ internal class YtDlpWorker(
     private val ioExecutor = Executors.newSingleThreadExecutor()
     private val inFlight = AtomicBoolean(false)
 
+    /** The response future of the request currently waiting on the worker's stdout, if any. */
+    @Volatile
+    private var pendingResponse: java.util.concurrent.Future<JSONObject>? = null
+
     @Volatile
     private var process: Process? = null
     private var stdinWriter: BufferedWriter? = null
@@ -60,8 +64,12 @@ internal class YtDlpWorker(
      * Aborts only if a resolution request is currently in flight, leaving idle warm workers intact.
      */
     fun abortIfBusy() {
-        if (inFlight.get()) {
+        // Also treat an unfinished stdout read as busy, so a stale or missing `inFlight` flag
+        // cannot leave a hung request alive.
+        val pending = pendingResponse
+        if (inFlight.get() || (pending != null && !pending.isDone)) {
             Log.d(WORKER_TAG, "[$name] aborting in-flight resolution")
+            pending?.cancel(true)
             destroyProcess()
         }
     }
@@ -104,6 +112,7 @@ internal class YtDlpWorker(
                 readProtocolLine(reader, "resolve($name)")
             })
 
+            pendingResponse = responseFuture
             val response = try {
                 responseFuture.get(timeoutMs, TimeUnit.MILLISECONDS)
             } catch (e: TimeoutException) {
@@ -122,6 +131,7 @@ internal class YtDlpWorker(
             }
             return response
         } finally {
+            pendingResponse = null
             inFlight.set(false)
         }
     }
@@ -255,11 +265,14 @@ internal class YtDlpWorker(
     }
 
     private fun destroyProcessLocked() {
-        runCatching { stdinWriter?.close() }
-        runCatching { stdoutReader?.close() }
+        // Kill first: closing a BufferedReader while another thread is blocked in readLine()
+        // waits on that reader's lock, which would deadlock while holding processLock.
+        // Killing the process makes the blocked readLine() return EOF and release the lock.
         process?.let { proc ->
             runCatching { proc.destroyForcibly() }
         }
+        runCatching { stdinWriter?.close() }
+        runCatching { stdoutReader?.close() }
         stdinWriter = null
         stdoutReader = null
         process = null
@@ -297,6 +310,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import urllib.parse
 
 # Redirect accidental library prints to stderr; only write protocol frames to _proto_out.
@@ -394,6 +408,30 @@ def _pdeathsig():
 _qjs_proc = None
 _qjs_loaded_players = set()
 
+_QJS_IO_TIMEOUT_S = 30
+
+def _qjs_readline(proc, timeout=_QJS_IO_TIMEOUT_S):
+    # A hung QuickJS solver would block readline() forever. Read on a helper thread, and if no
+    # line arrives within `timeout` seconds kill the daemon and raise instead of blocking.
+    box = {}
+    def _read():
+        try:
+            box["line"] = proc.stdout.readline()
+        except Exception as exc:
+            box["error"] = exc
+    _reader_thread = threading.Thread(target=_read, daemon=True)
+    _reader_thread.start()
+    _reader_thread.join(timeout)
+    if _reader_thread.is_alive():
+        try:
+            proc.kill()
+        except Exception:
+            pass
+        raise JsChallengeProviderError(f"QuickJS daemon did not answer within {timeout}s")
+    if "error" in box:
+        raise box["error"]
+    return box.get("line") or ""
+
 def _ensure_qjs_proc():
     global _qjs_proc, _qjs_loaded_players
     if _qjs_proc is not None and _qjs_proc.poll() is None:
@@ -412,7 +450,7 @@ def _ensure_qjs_proc():
         text=True,
         preexec_fn=_pdeathsig,
     )
-    ready = proc.stdout.readline().strip()
+    ready = _qjs_readline(proc, 20).strip()
     if ready != "READY":
         try:
             proc.kill()
@@ -502,7 +540,10 @@ def _fast_bulk_solve(self, requests):
         try:
             proc.stdin.write(json.dumps(payload) + "\n")
             proc.stdin.flush()
-            raw_line = proc.stdout.readline()
+            raw_line = _qjs_readline(proc)
+        except JsChallengeProviderError:
+            # Timed out waiting on the daemon: do not retry, surface the error.
+            raise
         except Exception:
             raw_line = None
 
@@ -523,7 +564,7 @@ def _fast_bulk_solve(self, requests):
                     payload["player"] = self._get_player(vid, player_url)
             proc.stdin.write(json.dumps(payload) + "\n")
             proc.stdin.flush()
-            raw_line = proc.stdout.readline()
+            raw_line = _qjs_readline(proc)
 
         if not raw_line:
             raise JsChallengeProviderError("QuickJS daemon returned empty response")
@@ -694,7 +735,7 @@ for raw_req_line in sys.stdin:
             continue
 
         selected_info = None
-        last_err = None
+        errors = []
 
         for mode in ("fast", "default"):
             try:
@@ -704,15 +745,19 @@ for raw_req_line in sys.stdin:
                     if _has_playable_audio(info):
                         selected_info = info
                         break
+                    errors.append("fast: no playable audio format")
                 else:
                     if isinstance(info, dict) and (info.get("url") or "").strip():
                         selected_info = info
                         break
+                    errors.append("default: no playable audio format")
             except Exception as exc:
-                last_err = str(exc)
+                # Keep both attempts' errors: the default client's error is often the real reason
+                # (e.g. the InnerTube HTTP 400 message) and must not be overwritten by the fast one.
+                errors.append(f"{mode}: {exc}")
 
         if selected_info is None:
-            _emit({"ok": False, "error": last_err or "yt-dlp returned no playable stream"})
+            _emit({"ok": False, "error": " | ".join(errors) or "yt-dlp returned no playable stream"})
         else:
             _emit(_extract_result(selected_info))
     except Exception as outer_exc:
