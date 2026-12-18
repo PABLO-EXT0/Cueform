@@ -6,6 +6,8 @@ const COMMANDS: &[&str] = &[
     "setVolume",
     "stop",
     "getPosition",
+    "isPackageInstalled",
+    "openApp",
 ];
 
 fn main() {

@@ -5,6 +5,7 @@ pub mod discord;
 pub mod downloads;
 pub mod secrets;
 pub mod sync;
+pub mod vesper_migration;
 
 pub use cache::{CacheManager, CacheStats};
 pub use db::{

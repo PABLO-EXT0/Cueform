@@ -1,6 +1,4 @@
-import { loadSavedEqBands, restoreEqBands } from '../../services/desktopAudio';
-import { getSetting as readTransferredSetting } from '../../services/tauri';
-import { invoke } from '@tauri-apps/api/core';
+import { exportTransferArchive, importTransferArchive } from '../../services/vesperMigration';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   ArrowUpCircle,
@@ -564,12 +562,8 @@ export function SettingsView() {
     setBackupBusy(true);
     setTransferReport('');
     try {
-      const result = await invoke<string>('transfer_library', { exportArchive, eqBands: exportArchive ? loadSavedEqBands() : null });
+      const result = exportArchive ? await exportTransferArchive() : await importTransferArchive();
       setTransferReport(result);
-      if (!exportArchive) {
-        restoreEqBands(await readTransferredSetting('desktop_eq_bands'));
-        await useLibraryStore.getState().loadLibrary();
-      }
     } catch (error) {
       setTransferReport(String(error));
     } finally {
@@ -1768,10 +1762,18 @@ export function SettingsView() {
             <div className={`${GLASS_SUBCARD_CLASS} space-y-2 p-4`}>
               <h2 className="text-base font-semibold">Import library archive</h2>
               <p className="text-xs text-[#A09A8E]">Choose the ZIP saved with Export for Cueform in the old app. This merges playlists, likes, history and available audio, and fills missing preferences. Keep the old app and review any skipped items.</p>
-              <button type="button" className={`${GLASS_BTN_SECONDARY_CLASS} rounded-full px-4 py-2`}
-                disabled={!inTauri || backupBusy || importingFolder} onClick={() => void transferLibrary(false)}>
-                Choose transfer archive
-              </button>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className={`${GLASS_BTN_SECONDARY_CLASS} rounded-full px-4 py-2`}
+                  disabled={!inTauri || backupBusy || importingFolder} onClick={() => void transferLibrary(false)}>
+                  Choose transfer archive
+                </button>
+                {isAndroid && (
+                  <button type="button" className={`${GLASS_BTN_SECONDARY_CLASS} rounded-full px-4 py-2`}
+                    disabled={!inTauri || backupBusy || importingFolder} onClick={() => void transferLibrary(false)}>
+                    Import from Vesper
+                  </button>
+                )}
+              </div>
               {transferReport && <p role="status" className="whitespace-pre-wrap text-sm">{transferReport}</p>}
             </div>
             {/* Library Backup & Restore (JSON) */}

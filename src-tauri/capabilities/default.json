@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "Default capability for the main Cueform window",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "android-audio:allow-isPackageInstalled", "android-audio:allow-openApp"]
 }

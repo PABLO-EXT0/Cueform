@@ -1,4 +1,21 @@
-# Cueform compatibility rollout (staging, not published)
+# Cueform release feed
+
+## Current setup (single feed)
+
+- Decision: there is one Cueform update feed. Vesper is discontinued; nothing is published under the Vesper name. The `legacy-install` feature and `scripts/prepare-legacy-install.py` are not used.
+- Both feed URLs serve the same manifest:
+  - `https://github.com/PABLO-EXT0/Cueform/releases/latest/download/latest.json` (old Vesper installs, identity `com.agmusic.app`)
+  - `https://github.com/PABLO-EXT0/Cueform/releases/download/cueform-channel/latest.json` (current Cueform installs, identity `com.cueform`)
+- Each release is tagged `cueform-v<version>` and marked latest. The publish job uploads the same `latest.json` to the `cueform-channel` prerelease.
+- Identity is `com.cueform` everywhere (Android application ID, Tauri identifier, desktop keyring service).
+- Old Vesper installs update to Cueform side by side (Android installs a second app next to Vesper).
+- Library migration from Vesper:
+  - Desktop: Cueform imports Vesper data automatically on first launch.
+  - Android: a guided flow exports from Vesper and imports into Cueform. Android sandboxing blocks reading another app's storage, so this cannot be automatic.
+- The publish job fails if any asset name contains `vesper`, or if the AppImage, Windows setup.exe or Android APK is missing. After publishing it fetches both feed URLs and checks the version and Android URL.
+
+## History: two-variant compatibility rollout (superseded)
+
 
 The product is Cueform in both variants. Installation identities are permanent
 compatibility keys, not stale branding. Never uninstall an existing player to
@@ -19,7 +36,7 @@ SQLite schema, settings keys, private sync Gist filename, download/plugin folder
 merging of installations is introduced. Account tokens never belong in logs or
 release artifacts. Archive transfer remains optional and excludes credentials.
 
-## Prepare and validate
+### Prepare and validate
 
 Use a disposable checkout of main at `cae70a8d47da5f4e7b5834a7250189a8d9ee6210`
 or newer. Run `python scripts/test-installation-identities.py` first.
@@ -46,7 +63,7 @@ certificate equality against the public v0.1.71 APK. Existing `release.yml` and 
 Cueform channel remain unchanged. Workflow dispatch on a staging branch may need
 the workflow to exist on the default branch first; do not bypass repository rules.
 
-## Required release gates
+### Required release gates
 
 1. Build signed staging artifacts with the existing protected signing credentials.
    Verify signatures with the updater public key embedded in released clients.
@@ -84,7 +101,7 @@ the workflow to exist on the default branch first; do not bypass repository rule
    that legacy feed. Preserve the existing Cueform manifest and all old assets.
    Fetch both public feeds again and verify identities and URLs after publishing.
 
-## Evidence and limits of this preparation
+### Evidence and limits of this preparation
 
 Main was verified identical to the commit above. Public feeds returned legacy
 0.1.71 and Cueform 0.1.72 at inspection. Both APKs contain signer certificate

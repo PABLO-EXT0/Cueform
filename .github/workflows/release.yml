@@ -1,4 +1,4 @@
-name: Cueform Build & Separate Update Feed
+name: Cueform Build & Release
 
 on:
   push:
@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish to the Cueform channel (never updates Vesper)
+        description: Publish to the Cueform update feed
         type: boolean
         default: false
 
@@ -20,8 +20,6 @@ concurrency:
 
 jobs:
   prepare:
-    # The protected legacy staging push must not build or publish a modern update.
-    if: github.event_name != 'push' || (github.event.head_commit.message != 'Promote Cueform 0.1.73 using its verified draft ID' && github.event.head_commit.message != 'Merge tested Cueform 0.1.73 compatibility source')
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.meta.outputs.version }}
@@ -36,6 +34,16 @@ jobs:
         run: |
           VERSION="0.1.${GITHUB_RUN_NUMBER}"
           TAG="cueform-v${VERSION}"
+          python3 -I - "$VERSION" <<'PY'
+          import sys
+          version = sys.argv[1]
+          parts = version.split(".")
+          if len(parts) != 3 or not all(p.isdigit() for p in parts):
+              sys.exit(f"Version {version!r} is not a numeric triplet")
+          if tuple(int(p) for p in parts) <= (0, 1, 74):
+              sys.exit(f"Version {version} must be greater than 0.1.74")
+          print(f"Version {version} is valid")
+          PY
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
 
@@ -356,6 +364,18 @@ jobs:
           APK_PATH=$(find final-release -maxdepth 1 -name '*-android-arm64.apk' | head -n1)
           APK_SHA_PATH="${APK_PATH}.sha256"
 
+          if find final-release -type f -iname '*vesper*' | grep -q .; then
+            echo "Refusing to publish: asset names must not contain 'vesper':" >&2
+            find final-release -type f -iname '*vesper*' >&2
+            exit 1
+          fi
+          for found in "$APPIMAGE_PATH" "$EXE_PATH" "$APK_PATH"; do
+            if [ -z "$found" ]; then
+              echo "Refusing to publish: AppImage, setup.exe and APK must all be present" >&2
+              exit 1
+            fi
+          done
+
           APPIMAGE_NAME=$(basename "$APPIMAGE_PATH")
           EXE_NAME=$(basename "$EXE_PATH")
           APK_NAME=$(basename "$APK_PATH")
@@ -405,9 +425,9 @@ jobs:
           gh release create "$RELEASE_TAG" final-release/* \
             --repo "$REPO" \
             --target "$GITHUB_SHA" \
-            --title "Cueform ${RELEASE_TAG}" \
+            --title "Cueform ${RELEASE_VERSION}" \
             --notes-file "$RUNNER_TEMP/notes.md" \
-            --prerelease --latest=false
+            --latest
 
           CHANNEL_TAG=cueform-channel
           if gh release view "$CHANNEL_TAG" --repo "$REPO" >/dev/null 2>&1; then
@@ -421,3 +441,36 @@ jobs:
               --notes "Updater metadata only. Download installers from a versioned Cueform release." \
               --prerelease --latest=false
           fi
+
+      - name: Verify both update feeds serve this release
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          REPO: ${{ github.repository }}
+        run: |
+          check_feed() {
+            local url="$1"
+            local out="$RUNNER_TEMP/feed.json"
+            for attempt in 1 2 3 4 5; do
+              if curl -fsSL "$url" -o "$out" && python3 -I - "$out" "$RELEASE_VERSION" "$url" <<'PY'
+          import json, sys
+          path, version, url = sys.argv[1:4]
+          with open(path, encoding="utf-8") as fh:
+              data = json.load(fh)
+          if data.get("version") != version:
+              sys.exit(f"{url}: version {data.get('version')!r} != {version!r}")
+          android = data["platforms"]["android-aarch64"]["url"]
+          if f"/cueform-v{version}/" not in android:
+              sys.exit(f"{url}: android-aarch64 url lacks /cueform-v{version}/: {android}")
+          print(f"OK {url} serves {version}")
+          PY
+              then
+                return 0
+              fi
+              echo "Attempt $attempt failed for $url; retrying in 10s" >&2
+              sleep 10
+            done
+            echo "Feed check failed: $url" >&2
+            return 1
+          }
+          check_feed "https://github.com/${REPO}/releases/latest/download/latest.json"
+          check_feed "https://github.com/${REPO}/releases/download/cueform-channel/latest.json"

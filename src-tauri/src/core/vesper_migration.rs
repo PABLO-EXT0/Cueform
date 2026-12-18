@@ -1,0 +1,757 @@
+//! One-time, desktop-only import of a Vesper install (`com.agmusic.app`) into Cueform.
+//!
+//! Runs before the Cueform database is opened. The Vesper directory is only ever read: its
+//! database is snapshotted into a scratch copy and nothing inside it is written, renamed or
+//! deleted. The Cueform database is assembled in a staging file and renamed into place only once
+//! it is complete, so a failed or interrupted import never leaves a half-written `cueform.db`.
+
+use std::collections::{BTreeSet, HashMap};
+use std::fmt::Display;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use rusqlite::{params, Connection, OpenFlags};
+use serde::{Deserialize, Serialize};
+use tracing::{info, warn};
+
+use crate::plugins::bootstrap::SECRET_YTMUSIC_COOKIE;
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use crate::installation::KEYRING_SERVICE;
+
+/// Identity of the retired Vesper app. Its Tauri data dir is a sibling of Cueform's.
+pub const LEGACY_IDENTIFIER: &str = "com.agmusic.app";
+/// Keyring service Vesper stored its desktop secrets under.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+const LEGACY_KEYRING_SERVICE: &str = "com.agmusic.app";
+
+const LEGACY_DB_FILENAME: &str = "agmusic.db";
+const TARGET_DB_FILENAME: &str = "cueform.db";
+const SECRETS_FILENAME: &str = ".secrets.json";
+const MARKER_FILENAME: &str = ".vesper-migrated";
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+const KEYRING_MARKER_FILENAME: &str = ".vesper-keyring-migrated";
+const STAGING_DB_FILENAME: &str = "cueform.db.vesper-staging";
+const SCRATCH_DB_FILENAME: &str = "vesper-import-scratch.db";
+const COPIED_DIRS: [&str; 2] = ["plugins", "downloads"];
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+const OAUTH_SECRET_NAMES: [&str; 4] = ["access_token", "refresh_token", "expires_at", "token_host"];
+
+/// Result of a call to [`migrate_if_needed`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MigrationOutcome {
+    /// Nothing to do, or not applicable on this build. The reason is for logs.
+    Skipped(String),
+    /// The Vesper install was imported into a new `cueform.db`.
+    Migrated(MigrationSummary),
+    /// The import failed; nothing was left behind and Cueform starts normally.
+    Failed(String),
+}
+
+/// Counts recorded in the `.vesper-migrated` marker and returned on success.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MigrationSummary {
+    pub migrated_at: String,
+    pub files_copied: u64,
+    pub files_skipped: u64,
+    pub download_paths_rewritten: u64,
+    pub secrets_merged: bool,
+}
+
+/// Import state exposed to the frontend. Desktop only; Android reports `supported: false`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VesperMigrationStatus {
+    pub supported: bool,
+    pub vesper_found: bool,
+    pub migrated: bool,
+    pub message: Option<String>,
+}
+
+static STATUS: Mutex<Option<VesperMigrationStatus>> = Mutex::new(None);
+
+/// Whether this build may import a Vesper install: desktop only, and never the legacy identity.
+pub const fn is_supported_build() -> bool {
+    cfg!(not(any(target_os = "android", target_os = "ios"))) && !cfg!(feature = "legacy-install")
+}
+
+/// Returns the status recorded by the startup import, or a pre-import default when it has not run.
+pub fn status() -> VesperMigrationStatus {
+    STATUS
+        .lock()
+        .ok()
+        .and_then(|guard| guard.clone())
+        .unwrap_or(VesperMigrationStatus {
+            supported: is_supported_build(),
+            vesper_found: false,
+            migrated: false,
+            message: None,
+        })
+}
+
+fn set_status(value: VesperMigrationStatus) {
+    if let Ok(mut guard) = STATUS.lock() {
+        *guard = Some(value);
+    }
+}
+
+/// Returns the Vesper data dir next to `app_data_dir`, if it holds an `agmusic.db`.
+pub fn legacy_dir(app_data_dir: &Path) -> Option<PathBuf> {
+    let candidate = app_data_dir.parent()?.join(LEGACY_IDENTIFIER);
+    if candidate == app_data_dir || !candidate.join(LEGACY_DB_FILENAME).is_file() {
+        return None;
+    }
+    Some(candidate)
+}
+
+/// Imports the Vesper install into `app_data_dir` as `cueform.db` when appropriate.
+///
+/// Only runs on desktop builds without `legacy-install`, when `cueform.db` does not exist yet and
+/// no `.vesper-migrated` marker is present. Never returns an error: failures are logged and
+/// reported as [`MigrationOutcome::Failed`] so the app can still start.
+pub fn migrate_if_needed(app_data_dir: &Path) -> MigrationOutcome {
+    let supported = is_supported_build();
+    let legacy = if supported {
+        legacy_dir(app_data_dir)
+    } else {
+        None
+    };
+
+    let outcome = if !supported {
+        MigrationOutcome::Skipped("Vesper import is desktop-only".to_string())
+    } else if app_data_dir.join(MARKER_FILENAME).is_file() {
+        MigrationOutcome::Skipped("Vesper import already completed".to_string())
+    } else if app_data_dir.join(TARGET_DB_FILENAME).exists() {
+        MigrationOutcome::Skipped("cueform.db already exists".to_string())
+    } else {
+        match legacy.as_deref() {
+            None => MigrationOutcome::Skipped("no Vesper install found".to_string()),
+            Some(legacy) => migrate_into(app_data_dir, legacy),
+        }
+    };
+
+    let (migrated, message) = match &outcome {
+        MigrationOutcome::Migrated(summary) => (
+            true,
+            Some(format!(
+                "Imported Vesper data: {} files copied, {} download paths updated.",
+                summary.files_copied, summary.download_paths_rewritten
+            )),
+        ),
+        MigrationOutcome::Failed(message) => (false, Some(message.clone())),
+        MigrationOutcome::Skipped(_) => (false, None),
+    };
+    set_status(VesperMigrationStatus {
+        supported,
+        vesper_found: legacy.is_some(),
+        migrated: migrated || app_data_dir.join(MARKER_FILENAME).is_file(),
+        message,
+    });
+    outcome
+}
+
+/// Performs the import from `legacy` into `app_data_dir`. Does not check gating or existing state.
+fn migrate_into(app_data_dir: &Path, legacy: &Path) -> MigrationOutcome {
+    let staging = app_data_dir.join(STAGING_DB_FILENAME);
+    let target = app_data_dir.join(TARGET_DB_FILENAME);
+
+    let summary = match build_import(app_data_dir, legacy, &staging) {
+        Ok(summary) => summary,
+        Err(err) => {
+            remove_db_files(&staging);
+            warn!(error = %err, "Vesper import failed; starting with a new Cueform database");
+            return MigrationOutcome::Failed(format!("Vesper import failed: {err}"));
+        }
+    };
+
+    if target.exists() {
+        remove_db_files(&staging);
+        let message = "cueform.db appeared during the Vesper import".to_string();
+        warn!("{message}");
+        return MigrationOutcome::Failed(message);
+    }
+    if let Err(err) = fs::rename(&staging, &target) {
+        remove_db_files(&staging);
+        let message = format!("failed to install imported database: {err}");
+        warn!("{message}");
+        return MigrationOutcome::Failed(format!("Vesper import failed: {message}"));
+    }
+
+    match serde_json::to_string_pretty(&summary) {
+        Ok(json) => {
+            if let Err(err) = fs::write(app_data_dir.join(MARKER_FILENAME), json) {
+                warn!(error = %err, "imported Vesper data but could not write the marker file");
+            }
+        }
+        Err(err) => warn!(error = %err, "could not serialize the Vesper import marker"),
+    }
+
+    info!(
+        files_copied = summary.files_copied,
+        files_skipped = summary.files_skipped,
+        download_paths_rewritten = summary.download_paths_rewritten,
+        secrets_merged = summary.secrets_merged,
+        "imported Vesper install into Cueform"
+    );
+    MigrationOutcome::Migrated(summary)
+}
+
+/// Builds everything except the final rename. Returns the summary; the staging DB is complete on Ok.
+fn build_import(
+    app_data_dir: &Path,
+    legacy: &Path,
+    staging: &Path,
+) -> Result<MigrationSummary, String> {
+    fs::create_dir_all(app_data_dir).map_err(err)?;
+
+    let rewritten = with_source_snapshot(legacy, &app_data_dir.join(SCRATCH_DB_FILENAME), |conn| {
+        remove_db_files(staging);
+        conn.execute("VACUUM INTO ?1", params![path_str(staging)?])
+            .map_err(err)?;
+        Ok(())
+    })
+    .and_then(|()| rewrite_download_paths(staging, legacy, app_data_dir))?;
+
+    let mut files_copied = 0;
+    let mut files_skipped = 0;
+    for dir in COPIED_DIRS {
+        let src = legacy.join(dir);
+        if src.is_dir() {
+            copy_missing(
+                &src,
+                &app_data_dir.join(dir),
+                &mut files_copied,
+                &mut files_skipped,
+            )?;
+        }
+    }
+    let secrets_merged = merge_secrets(legacy, app_data_dir)?;
+
+    Ok(MigrationSummary {
+        migrated_at: chrono::Utc::now().to_rfc3339(),
+        files_copied,
+        files_skipped,
+        download_paths_rewritten: rewritten,
+        secrets_merged,
+    })
+}
+
+/// Runs `f` against a read-only copy of the Vesper database, so SQLite never writes sidecar files
+/// into the Vesper directory. The scratch copy and its sidecars are removed afterwards.
+fn with_source_snapshot<T>(
+    legacy: &Path,
+    scratch: &Path,
+    f: impl FnOnce(&Connection) -> Result<T, String>,
+) -> Result<T, String> {
+    let legacy_db = legacy.join(LEGACY_DB_FILENAME);
+    remove_db_files(scratch);
+    let result = (|| -> Result<T, String> {
+        fs::copy(&legacy_db, scratch)
+            .map_err(|e| format!("failed to read Vesper database: {e}"))?;
+        let wal = with_suffix(&legacy_db, "-wal");
+        if wal.is_file() {
+            fs::copy(&wal, with_suffix(scratch, "-wal"))
+                .map_err(|e| format!("failed to read Vesper database journal: {e}"))?;
+        }
+        let conn = Connection::open_with_flags(
+            scratch,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .map_err(err)?;
+        f(&conn)
+    })();
+    remove_db_files(scratch);
+    result
+}
+
+/// Rewrites `downloaded_tracks.file_path` values under the Vesper root to the Cueform root.
+fn rewrite_download_paths(
+    staging: &Path,
+    legacy: &Path,
+    app_data_dir: &Path,
+) -> Result<u64, String> {
+    let mut conn = Connection::open(staging).map_err(err)?;
+    let rows: Vec<(String, String, String)> = {
+        let mut stmt = conn
+            .prepare("SELECT plugin_id, track_id, file_path FROM downloaded_tracks")
+            .map_err(err)?;
+        let mapped = stmt
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .map_err(err)?;
+        mapped.collect::<Result<_, _>>().map_err(err)?
+    };
+
+    let mut rewritten = 0u64;
+    let tx = conn.transaction().map_err(err)?;
+    for (plugin_id, track_id, file_path) in rows {
+        if let Some(new_path) = rewrite_path(&file_path, legacy, app_data_dir) {
+            tx.execute(
+                "UPDATE downloaded_tracks SET file_path = ?1 WHERE plugin_id = ?2 AND track_id = ?3",
+                params![new_path, plugin_id, track_id],
+            )
+            .map_err(err)?;
+            rewritten += 1;
+        }
+    }
+    tx.commit().map_err(err)?;
+    // Leave a self-contained single-file database for the rename; Database::open re-enables WAL.
+    let _: String = conn
+        .query_row("PRAGMA journal_mode = DELETE", [], |row| row.get(0))
+        .map_err(err)?;
+    Ok(rewritten)
+}
+
+/// Maps a path under `legacy` to the same relative path under `app_data_dir`.
+/// Component-wise, so `com.agmusic.app2/...` is not treated as being under `com.agmusic.app`.
+fn rewrite_path(file_path: &str, legacy: &Path, app_data_dir: &Path) -> Option<String> {
+    let rest = Path::new(file_path).strip_prefix(legacy).ok()?;
+    Some(app_data_dir.join(rest).to_string_lossy().into_owned())
+}
+
+/// Recursively copies regular files from `src` to `dst`, never overwriting existing files.
+fn copy_missing(src: &Path, dst: &Path, copied: &mut u64, skipped: &mut u64) -> Result<(), String> {
+    fs::create_dir_all(dst).map_err(err)?;
+    for entry in fs::read_dir(src).map_err(err)? {
+        let entry = entry.map_err(err)?;
+        let file_type = entry.file_type().map_err(err)?;
+        let from = entry.path();
+        let to = dst.join(entry.file_name());
+        if file_type.is_dir() {
+            copy_missing(&from, &to, copied, skipped)?;
+        } else if file_type.is_file() {
+            if to.exists() {
+                *skipped += 1;
+            } else {
+                fs::copy(&from, &to).map_err(|e| {
+                    format!(
+                        "failed to copy {}: {e}",
+                        entry.file_name().to_string_lossy()
+                    )
+                })?;
+                *copied += 1;
+            }
+        }
+        // Symlinks and special files are intentionally not copied.
+    }
+    Ok(())
+}
+
+/// Copies `.secrets.json` into Cueform, or adds entries missing from an existing file.
+/// Existing Cueform values always win. Returns whether the destination file changed.
+fn merge_secrets(legacy: &Path, app_data_dir: &Path) -> Result<bool, String> {
+    let src = legacy.join(SECRETS_FILENAME);
+    if !src.is_file() {
+        return Ok(false);
+    }
+    let dst = app_data_dir.join(SECRETS_FILENAME);
+    if !dst.exists() {
+        fs::copy(&src, &dst).map_err(err)?;
+        return Ok(true);
+    }
+
+    let incoming = read_secrets_map(&src)?;
+    let mut merged = read_secrets_map(&dst)?;
+    let before = merged.len();
+    for (key, value) in incoming {
+        merged.entry(key).or_insert(value);
+    }
+    if merged.len() == before {
+        return Ok(false);
+    }
+    let json = serde_json::to_string_pretty(&merged).map_err(err)?;
+    fs::write(&dst, json).map_err(err)?;
+    Ok(true)
+}
+
+fn read_secrets_map(path: &Path) -> Result<HashMap<String, String>, String> {
+    let raw = fs::read_to_string(path).map_err(err)?;
+    if raw.trim().is_empty() {
+        return Ok(HashMap::new());
+    }
+    serde_json::from_str(&raw).map_err(err)
+}
+
+/// Removes a database file and its WAL/SHM sidecars, ignoring files that do not exist.
+fn remove_db_files(base: &Path) {
+    for path in [
+        base.to_path_buf(),
+        with_suffix(base, "-wal"),
+        with_suffix(base, "-shm"),
+    ] {
+        let _ = fs::remove_file(path);
+    }
+}
+
+fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut os = path.as_os_str().to_owned();
+    os.push(suffix);
+    PathBuf::from(os)
+}
+
+fn path_str(path: &Path) -> Result<&str, String> {
+    path.to_str()
+        .ok_or_else(|| "database path is not valid UTF-8".to_string())
+}
+
+fn err(e: impl Display) -> String {
+    e.to_string()
+}
+
+/// Best-effort copy of Vesper's OS keyring entries into Cueform's keyring service.
+///
+/// Copies a key only when Vesper has it and Cueform does not; never overwrites or deletes.
+/// Keys come from `.secrets.json`, the ytmusic cookie, and OAuth entries for every plugin id
+/// recorded in the Vesper database. Runs once: a marker is written only when every key was
+/// handled without a keyring error, so a locked or missing keyring is retried on the next start.
+/// Returns the number of entries copied.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub fn migrate_keyring_secrets(app_data_dir: &Path) -> Result<usize, String> {
+    if !is_supported_build() {
+        return Ok(0);
+    }
+    let Some(legacy) = legacy_dir(app_data_dir) else {
+        return Ok(0);
+    };
+    let marker = app_data_dir.join(KEYRING_MARKER_FILENAME);
+    if marker.is_file() {
+        return Ok(0);
+    }
+
+    let mut copied = 0usize;
+    let mut failed = 0usize;
+    for key in legacy_secret_keys(&legacy, app_data_dir) {
+        let source = match keyring::Entry::new(LEGACY_KEYRING_SERVICE, &key)
+            .and_then(|entry| entry.get_password())
+        {
+            Ok(value) => value,
+            Err(keyring::Error::NoEntry) => continue,
+            Err(e) => {
+                warn!(error = %e, "could not read a Vesper keyring entry");
+                failed += 1;
+                continue;
+            }
+        };
+        let dest = match keyring::Entry::new(KEYRING_SERVICE, &key) {
+            Ok(entry) => entry,
+            Err(e) => {
+                warn!(error = %e, "could not open a Cueform keyring entry");
+                failed += 1;
+                continue;
+            }
+        };
+        match dest.get_password() {
+            Ok(_) => continue,
+            Err(keyring::Error::NoEntry) => {}
+            Err(e) => {
+                warn!(error = %e, "could not read a Cueform keyring entry");
+                failed += 1;
+                continue;
+            }
+        }
+        match dest.set_password(&source) {
+            Ok(()) => copied += 1,
+            Err(e) => {
+                warn!(error = %e, "could not copy a Vesper keyring entry");
+                failed += 1;
+            }
+        }
+    }
+
+    if failed > 0 {
+        return Err(format!("{failed} keyring entries could not be copied"));
+    }
+    if let Err(e) = fs::write(&marker, format!("{{\"copied\":{copied}}}")) {
+        warn!(error = %e, "copied Vesper keyring entries but could not write the marker");
+    }
+    if copied > 0 {
+        info!(copied, "copied Vesper keyring entries into Cueform");
+    }
+    Ok(copied)
+}
+
+/// Mobile builds keep secrets in `.secrets.json` only; there is no keyring to copy.
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub fn migrate_keyring_secrets(_app_data_dir: &Path) -> Result<usize, String> {
+    Ok(0)
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn legacy_secret_keys(legacy: &Path, app_data_dir: &Path) -> BTreeSet<String> {
+    let mut keys = BTreeSet::new();
+    keys.insert(SECRET_YTMUSIC_COOKIE.to_string());
+
+    if let Ok(map) = read_secrets_map(&legacy.join(SECRETS_FILENAME)) {
+        keys.extend(map.into_keys());
+    }
+
+    let mut plugin_ids: BTreeSet<String> = BTreeSet::new();
+    plugin_ids.insert("ytmusic".to_string());
+    let scratch = app_data_dir.join(SCRATCH_DB_FILENAME);
+    let ids = with_source_snapshot(legacy, &scratch, |conn| {
+        let mut stmt = conn
+            .prepare("SELECT plugin_id FROM plugin_states")
+            .map_err(err)?;
+        let rows = stmt
+            .query_map([], |row| row.get::<_, String>(0))
+            .map_err(err)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(err)
+    });
+    if let Ok(ids) = ids {
+        plugin_ids.extend(ids);
+    }
+    for plugin_id in plugin_ids {
+        for name in OAUTH_SECRET_NAMES {
+            keys.insert(format!("oauth:{plugin_id}:{name}"));
+        }
+    }
+    keys
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::db::Database;
+
+    /// Temporary directory that is removed on drop.
+    struct TempRoot(PathBuf);
+
+    impl TempRoot {
+        fn new() -> Self {
+            let dir =
+                std::env::temp_dir().join(format!("cueform-vesper-test-{}", uuid::Uuid::new_v4()));
+            fs::create_dir_all(&dir).unwrap();
+            Self(dir)
+        }
+        fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TempRoot {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// Builds a Vesper-style install: a real SQLite DB with two download rows, plus files.
+    fn make_legacy(root: &Path) -> PathBuf {
+        let legacy = root.join(LEGACY_IDENTIFIER);
+        fs::create_dir_all(legacy.join("plugins/lrclib")).unwrap();
+        fs::create_dir_all(legacy.join("downloads")).unwrap();
+        let db_path = legacy.join(LEGACY_DB_FILENAME);
+        drop(Database::open(&db_path).unwrap());
+
+        let conn = Connection::open(&db_path).unwrap();
+        let download_path = legacy.join("downloads").join("t1.m4a");
+        conn.execute(
+            "INSERT INTO downloaded_tracks
+                (plugin_id, track_id, file_path, mime_type, bitrate, bytes_total,
+                 bytes_downloaded, status, downloaded_at)
+             VALUES ('ytmusic', 't1', ?1, 'audio/mp4', 0, 0, 0, 'completed', 0)",
+            params![download_path.to_string_lossy()],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO downloaded_tracks
+                (plugin_id, track_id, file_path, mime_type, bitrate, bytes_total,
+                 bytes_downloaded, status, downloaded_at)
+             VALUES ('ytmusic', 't2', '/music/elsewhere.mp3', 'audio/mpeg', 0, 0, 0, 'completed', 0)",
+            [],
+        )
+        .unwrap();
+        drop(conn);
+
+        fs::write(legacy.join("plugins/lrclib/manifest.json"), b"{}").unwrap();
+        fs::write(&download_path, b"audio-bytes").unwrap();
+        fs::write(
+            legacy.join(SECRETS_FILENAME),
+            br#"{"ytmusic_cookie":"SAPISID=1"}"#,
+        )
+        .unwrap();
+        legacy
+    }
+
+    /// Recursively reads every file under `dir` as (relative path, bytes).
+    fn snapshot(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+        fn walk(base: &Path, dir: &Path, out: &mut Vec<(PathBuf, Vec<u8>)>) {
+            let mut entries: Vec<_> = fs::read_dir(dir).unwrap().map(|e| e.unwrap()).collect();
+            entries.sort_by_key(|e| e.path());
+            for entry in entries {
+                let path = entry.path();
+                if path.is_dir() {
+                    walk(base, &path, out);
+                } else {
+                    out.push((
+                        path.strip_prefix(base).unwrap().to_path_buf(),
+                        fs::read(&path).unwrap(),
+                    ));
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(dir, dir, &mut out);
+        out
+    }
+
+    fn download_paths(db: &Path) -> Vec<(String, String)> {
+        let conn = Connection::open(db).unwrap();
+        let mut stmt = conn
+            .prepare("SELECT track_id, file_path FROM downloaded_tracks ORDER BY track_id")
+            .unwrap();
+        stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn vesper_import_copies_db_files_and_rewrites_download_paths() {
+        let root = TempRoot::new();
+        let legacy = make_legacy(root.path());
+        let app = root.path().join("com.cueform");
+        let before = snapshot(&legacy);
+
+        let summary = match migrate_into(&app, &legacy) {
+            MigrationOutcome::Migrated(summary) => summary,
+            other => panic!("expected migration, got {other:?}"),
+        };
+
+        assert_eq!(summary.download_paths_rewritten, 1);
+        assert_eq!(summary.files_copied, 2);
+        assert!(summary.secrets_merged);
+
+        let db = app.join(TARGET_DB_FILENAME);
+        assert!(db.is_file());
+        let paths = download_paths(&db);
+        assert_eq!(
+            paths[0],
+            (
+                "t1".to_string(),
+                app.join("downloads/t1.m4a").to_string_lossy().into_owned()
+            )
+        );
+        assert_eq!(
+            paths[1],
+            ("t2".to_string(), "/music/elsewhere.mp3".to_string())
+        );
+
+        assert_eq!(
+            fs::read(app.join("downloads/t1.m4a")).unwrap(),
+            b"audio-bytes"
+        );
+        assert!(app.join("plugins/lrclib/manifest.json").is_file());
+        assert_eq!(
+            fs::read_to_string(app.join(SECRETS_FILENAME)).unwrap(),
+            r#"{"ytmusic_cookie":"SAPISID=1"}"#
+        );
+        assert!(app.join(MARKER_FILENAME).is_file());
+        assert!(!app.join(STAGING_DB_FILENAME).exists());
+        assert!(!app.join(SCRATCH_DB_FILENAME).exists());
+
+        assert_eq!(
+            snapshot(&legacy),
+            before,
+            "Vesper directory must be unchanged"
+        );
+    }
+
+    #[test]
+    fn vesper_import_does_nothing_when_cueform_db_exists() {
+        let root = TempRoot::new();
+        let legacy = make_legacy(root.path());
+        let app = root.path().join("com.cueform");
+        fs::create_dir_all(&app).unwrap();
+        fs::write(app.join(TARGET_DB_FILENAME), b"existing cueform data").unwrap();
+        let before = snapshot(&legacy);
+
+        let outcome = migrate_if_needed(&app);
+
+        assert!(!matches!(outcome, MigrationOutcome::Migrated(_)));
+        assert_eq!(
+            fs::read(app.join(TARGET_DB_FILENAME)).unwrap(),
+            b"existing cueform data"
+        );
+        assert!(!app.join("plugins").exists());
+        assert!(!app.join("downloads").exists());
+        assert!(!app.join(MARKER_FILENAME).exists());
+        assert_eq!(snapshot(&legacy), before);
+    }
+
+    #[test]
+    fn vesper_import_does_nothing_without_legacy_dir() {
+        let root = TempRoot::new();
+        let app = root.path().join("com.cueform");
+        fs::create_dir_all(&app).unwrap();
+        // A sibling without agmusic.db is not a Vesper install.
+        fs::create_dir_all(root.path().join(LEGACY_IDENTIFIER)).unwrap();
+
+        assert_eq!(legacy_dir(&app), None);
+        let outcome = migrate_if_needed(&app);
+
+        assert!(!matches!(outcome, MigrationOutcome::Migrated(_)));
+        assert!(!app.join(TARGET_DB_FILENAME).exists());
+        assert!(!app.join(MARKER_FILENAME).exists());
+    }
+
+    #[test]
+    fn vesper_import_marker_prevents_second_run() {
+        let root = TempRoot::new();
+        make_legacy(root.path());
+        let app = root.path().join("com.cueform");
+        fs::create_dir_all(&app).unwrap();
+        fs::write(app.join(MARKER_FILENAME), b"{}").unwrap();
+
+        let outcome = migrate_if_needed(&app);
+
+        assert!(!matches!(outcome, MigrationOutcome::Migrated(_)));
+        assert!(!app.join(TARGET_DB_FILENAME).exists());
+    }
+
+    #[test]
+    fn vesper_import_failure_leaves_no_database_and_source_untouched() {
+        let root = TempRoot::new();
+        let legacy = root.path().join(LEGACY_IDENTIFIER);
+        fs::create_dir_all(&legacy).unwrap();
+        fs::write(legacy.join(LEGACY_DB_FILENAME), b"this is not sqlite").unwrap();
+        let app = root.path().join("com.cueform");
+        let before = snapshot(&legacy);
+
+        let outcome = migrate_into(&app, &legacy);
+
+        assert!(
+            matches!(outcome, MigrationOutcome::Failed(_)),
+            "got {outcome:?}"
+        );
+        assert!(!app.join(TARGET_DB_FILENAME).exists());
+        assert!(!app.join(STAGING_DB_FILENAME).exists());
+        assert!(!app.join(SCRATCH_DB_FILENAME).exists());
+        assert!(!app.join(MARKER_FILENAME).exists());
+        assert_eq!(snapshot(&legacy), before);
+    }
+
+    #[test]
+    fn vesper_rewrite_path_respects_component_boundaries() {
+        let legacy = Path::new("/data/com.agmusic.app");
+        let app = Path::new("/data/com.cueform");
+        assert_eq!(
+            rewrite_path("/data/com.agmusic.app/downloads/x.m4a", legacy, app),
+            Some(app.join("downloads/x.m4a").to_string_lossy().into_owned())
+        );
+        assert_eq!(
+            rewrite_path("/data/com.agmusic.app2/x.m4a", legacy, app),
+            None
+        );
+        assert_eq!(rewrite_path("/music/x.mp3", legacy, app), None);
+    }
+
+    #[test]
+    fn vesper_legacy_dir_requires_agmusic_db() {
+        let root = TempRoot::new();
+        let app = root.path().join("com.cueform");
+        assert_eq!(legacy_dir(&app), None);
+        make_legacy(root.path());
+        assert_eq!(legacy_dir(&app), Some(root.path().join(LEGACY_IDENTIFIER)));
+    }
+}

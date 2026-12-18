@@ -31,6 +31,7 @@ import { LyricsDrawer, SearchView } from './components/shared/SearchView';
 import { SettingsView } from './components/shared/SettingsView';
 import { ToastHost } from './components/shared/ToastHost';
 import { TrackContextMenu } from './components/shared/TrackContextMenu';
+import { VesperMigrationPrompt } from './components/shared/VesperMigrationPrompt';
 import { CueformMark } from './components/shared/CueformMark';
 import { usePlatform } from './hooks/usePlatform';
 import { usePlaybackVolumeEvents } from './hooks/usePlaybackVolumeEvents';
@@ -677,6 +678,7 @@ export function App() {
       <BulkSelectionBar />
       <TrackContextMenu />
       <ToastHost />
+      <VesperMigrationPrompt />
       <DiagnosticsModal
         open={diagnosticsOpen}
         onClose={() => setDiagnosticsOpen(false)}

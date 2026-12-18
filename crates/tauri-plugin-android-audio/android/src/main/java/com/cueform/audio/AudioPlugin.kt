@@ -132,6 +132,14 @@ internal class OpenUrlArgs {
     var url: String? = null
 }
 
+@InvokeArg
+internal class PackageNameArgs {
+    var packageName: String? = null
+}
+
+/** Legacy Vesper app package. Package queries and launches are restricted to this value only. */
+private const val VESPER_PACKAGE_NAME = "com.agmusic.app"
+
 /**
  * Tauri v2 Android plugin bridging Rust playback, audio effect, and yt-dlp commands to
  * [PlaybackService] and the embedded `youtubedl-android` runtime.
@@ -696,6 +704,77 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
             invoke.resolve()
         } catch (e: Exception) {
             invoke.reject("Failed to open external URL: ${e.message}", e)
+        }
+    }
+
+    /** Reports whether the legacy Vesper app (`com.agmusic.app`) is installed. Other packages are rejected. */
+    @Suppress("DEPRECATION")
+    @Command
+    fun isPackageInstalled(invoke: Invoke) {
+        val args = try {
+            invoke.parseArgs(PackageNameArgs::class.java)
+        } catch (e: Exception) {
+            invoke.reject("Invalid isPackageInstalled arguments: ${e.message}", e)
+            return
+        }
+
+        val packageName = args.packageName?.trim().orEmpty()
+        if (packageName != VESPER_PACKAGE_NAME) {
+            invoke.reject("isPackageInstalled is only allowed for $VESPER_PACKAGE_NAME")
+            return
+        }
+
+        try {
+            val packageManager = activity.packageManager
+            val installed = try {
+                if (Build.VERSION.SDK_INT >= 33) {
+                    packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0L))
+                } else {
+                    packageManager.getPackageInfo(packageName, 0)
+                }
+                true
+            } catch (_: PackageManager.NameNotFoundException) {
+                false
+            }
+            val result = JSObject()
+            result.put("installed", installed)
+            invoke.resolve(result)
+        } catch (e: Exception) {
+            invoke.reject("Failed to check installed package: ${e.message}", e)
+        }
+    }
+
+    /** Launches the legacy Vesper app (`com.agmusic.app`) via its launch intent. Other packages are rejected. */
+    @Command
+    fun openApp(invoke: Invoke) {
+        val args = try {
+            invoke.parseArgs(PackageNameArgs::class.java)
+        } catch (e: Exception) {
+            invoke.reject("Invalid openApp arguments: ${e.message}", e)
+            return
+        }
+
+        val packageName = args.packageName?.trim().orEmpty()
+        if (packageName != VESPER_PACKAGE_NAME) {
+            invoke.reject("openApp is only allowed for $VESPER_PACKAGE_NAME")
+            return
+        }
+
+        try {
+            val launchIntent = activity.packageManager.getLaunchIntentForPackage(packageName)
+            if (launchIntent == null) {
+                val result = JSObject()
+                result.put("opened", false)
+                invoke.resolve(result)
+                return
+            }
+            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            activity.startActivity(launchIntent)
+            val result = JSObject()
+            result.put("opened", true)
+            invoke.resolve(result)
+        } catch (e: Exception) {
+            invoke.reject("Failed to open Vesper: ${e.message}", e)
         }
     }
 
