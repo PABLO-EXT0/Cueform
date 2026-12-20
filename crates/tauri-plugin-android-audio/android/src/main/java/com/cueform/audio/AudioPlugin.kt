@@ -7,6 +7,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioDeviceInfo
@@ -17,6 +18,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.provider.Settings
 import android.util.Log
@@ -57,6 +59,7 @@ import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 @InvokeArg
@@ -196,6 +199,11 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
     private val maintenanceExecutor = Executors.newSingleThreadExecutor()
     private val cliFallbackExecutor = Executors.newCachedThreadPool()
     private val ytdlpLock = Any()
+    private val allWorkers = mutableListOf(playbackWorker)
+    private val updateQueued = AtomicBoolean(false)
+
+    @Volatile
+    private var lastUpdateAttemptMs = 0L
 
     @Volatile
     private var ytdlpInitialized: Boolean = false
@@ -207,6 +215,9 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
         backgroundWorkerPool.offer(YtDlpWorker(activity.applicationContext, "bg-1"))
         backgroundWorkerPool.offer(YtDlpWorker(activity.applicationContext, "bg-2"))
         backgroundWorkerPool.offer(YtDlpWorker(activity.applicationContext, "bg-3"))
+        allWorkers.addAll(backgroundWorkerPool)
+        // Keep the bundled yt-dlp current without delaying startup or playback.
+        mainHandler.postDelayed({ scheduleYtDlpUpdate(force = false) }, 30_000L)
 
         mainHandler.post {
             if (!isDestroyed) {
@@ -977,38 +988,57 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
         rawCookie: String?,
         isStillRelevant: () -> Boolean,
     ): JSObject {
-        return try {
-            val workerJson = worker.resolve(url, rawCookie)
-            workerJsonToStreamResult(workerJson)
+        // One budget shared by the worker, the cookie-less retry and the CLI.
+        val deadline = SystemClock.elapsedRealtime() + YtDlpPolicy.TOTAL_BUDGET_MS
+        fun left() = YtDlpPolicy.remainingMs(deadline, SystemClock.elapsedRealtime())
+        var cookie = rawCookie
+        var lastErr: Exception
+        try {
+            return workerJsonToStreamResult(worker.resolve(url, cookie, left()))
         } catch (workerErr: Exception) {
-            // Covers both YtDlpExtractionException and infrastructure failures: either way the CLI
+            lastErr = workerErr
+        }
+        try {
+            // Covers both YtDlpExtractionException and infrastructure failures: either way the next
             // path gets a chance, as long as this request is still the one the user wants.
-            if (!isStillRelevant()) {
-                throw workerErr
+            if (!isStillRelevant()) throw lastErr
+            Log.w("AudioPlugin", "YtDlpWorker[${worker.name}] failed (${lastErr.message}); ${left()}ms left")
+            if (cookie != null && YtDlpPolicy.shouldRetryWithoutCookie(lastErr.message) && left() >= YtDlpPolicy.MIN_ATTEMPT_MS) {
+                Log.w("AudioPlugin", "retrying yt-dlp worker without cookies")
+                cookie = null
+                try {
+                    return workerJsonToStreamResult(worker.resolve(url, null, left()))
+                } catch (retryErr: Exception) {
+                    lastErr = retryErr
+                    if (!isStillRelevant()) throw lastErr
+                }
             }
-            Log.w(
-                "AudioPlugin",
-                "YtDlpWorker[${worker.name}] failed (${workerErr.message}); falling back to CLI"
-            )
-            resolveViaYoutubeDLCliWithTimeout(url, rawCookie)
+            if (left() < YtDlpPolicy.MIN_ATTEMPT_MS) throw lastErr
+            Log.w("AudioPlugin", "falling back to yt-dlp CLI (${left()}ms left)")
+            return resolveViaYoutubeDLCliWithTimeout(url, cookie, left())
+        } catch (e: Exception) {
+            if (YtDlpPolicy.isOutdatedError(e.message) || YtDlpPolicy.isOutdatedError(lastErr.message)) {
+                scheduleYtDlpUpdate(force = true)
+            }
+            throw e
         }
     }
 
     /**
-     * Runs the CLI fallback on a separate executor with a hard 40s limit so a hung yt-dlp process
+     * Runs the CLI fallback on a separate executor with a hard limit so a hung yt-dlp process
      * cannot wedge the single playback executor. On timeout the child process is destroyed.
      */
-    private fun resolveViaYoutubeDLCliWithTimeout(url: String, rawCookie: String?): JSObject {
+    private fun resolveViaYoutubeDLCliWithTimeout(url: String, rawCookie: String?, timeoutMs: Long): JSObject {
         val processId = "cli-fallback-${System.nanoTime()}"
         val future = cliFallbackExecutor.submit(
             Callable { resolveViaYoutubeDLCli(url, rawCookie, processId) }
         )
         try {
-            return future.get(CLI_FALLBACK_TIMEOUT_SEC, TimeUnit.SECONDS)
+            return future.get(timeoutMs, TimeUnit.MILLISECONDS)
         } catch (e: TimeoutException) {
             future.cancel(true)
             runCatching { YoutubeDL.getInstance().destroyProcessById(processId) }
-            throw IllegalStateException("yt-dlp CLI fallback timed out after ${CLI_FALLBACK_TIMEOUT_SEC}s", e)
+            throw IllegalStateException("yt-dlp CLI fallback timed out after ${timeoutMs}ms", e)
         } catch (e: ExecutionException) {
             throw (e.cause as? Exception) ?: e
         }
@@ -1202,7 +1232,8 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
     companion object {
         private const val DOWNLOAD_CHANNEL_ID = "cueform_downloads"
         private const val DOWNLOAD_NOTIFICATION_ID = 2001
-        private const val CLI_FALLBACK_TIMEOUT_SEC = 40L
+        private const val YTDLP_PREFS = "cueform_ytdlp"
+        private const val PREF_UPDATE_OK_MS = "update_ok_ms"
         private const val MAX_ERROR_SUMMARY_CHARS = 400
     }
 
@@ -1743,24 +1774,52 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
+    /** Single path for manual and automatic updates; maintenanceExecutor serializes callers. */
+    private fun runYtDlpUpdate(): String {
+        ensureYtDlpInitialized()
+        lastUpdateAttemptMs = System.currentTimeMillis()
+        val status = YoutubeDL.getInstance().updateYoutubeDL(
+            activity.applicationContext,
+            YoutubeDL.UpdateChannel.STABLE
+        )
+        activity.getSharedPreferences(YTDLP_PREFS, Context.MODE_PRIVATE)
+            .edit().putLong(PREF_UPDATE_OK_MS, System.currentTimeMillis()).apply()
+        if (status == YoutubeDL.UpdateStatus.DONE) {
+            allWorkers.forEach { it.restartWhenIdle() }
+            if (allWorkers.none { it.isBusy }) {
+                runCatching { File(activity.cacheDir, "ytdlp-cache").deleteRecursively() }
+            }
+        }
+        Log.i("AudioPlugin", "yt-dlp update finished: ${status?.name ?: "ALREADY_UP_TO_DATE"}")
+        return status?.name ?: "ALREADY_UP_TO_DATE"
+    }
+
+    /** Background update, rate limited; a failure leaves the current version untouched. */
+    private fun scheduleYtDlpUpdate(force: Boolean) {
+        if (isDestroyed) return
+        val lastOk = activity.getSharedPreferences(YTDLP_PREFS, Context.MODE_PRIVATE).getLong(PREF_UPDATE_OK_MS, 0L)
+        if (!YtDlpPolicy.updateDue(System.currentTimeMillis(), lastOk, lastUpdateAttemptMs, force)) return
+        if (!updateQueued.compareAndSet(false, true)) return
+        runCatching {
+            maintenanceExecutor.execute {
+                try {
+                    runYtDlpUpdate()
+                } catch (e: Exception) {
+                    Log.w("AudioPlugin", "background yt-dlp update failed: ${e.message}")
+                } finally {
+                    updateQueued.set(false)
+                }
+            }
+        }.onFailure { updateQueued.set(false) }
+    }
+
     @Command
     fun updateYtDlp(invoke: Invoke) {
         maintenanceExecutor.execute {
             try {
-                ensureYtDlpInitialized()
-                val status = YoutubeDL.getInstance().updateYoutubeDL(
-                    activity.applicationContext,
-                    YoutubeDL.UpdateChannel.STABLE
-                )
-                if (status == YoutubeDL.UpdateStatus.DONE) {
-                    playbackWorker.restart()
-                    backgroundWorkerPool.forEach { it.restart() }
-                    runCatching {
-                        File(activity.cacheDir, "ytdlp-cache").deleteRecursively()
-                    }
-                }
+                val status = runYtDlpUpdate()
                 val result = JSObject()
-                result.put("status", status?.name ?: "ALREADY_UP_TO_DATE")
+                result.put("status", status)
                 invoke.resolve(result)
             } catch (e: Exception) {
                 invoke.reject("yt-dlp update failed: ${e.message}", e)

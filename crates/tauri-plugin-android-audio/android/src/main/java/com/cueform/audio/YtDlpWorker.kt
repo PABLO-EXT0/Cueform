@@ -18,7 +18,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 private const val WORKER_TAG = "CueformYtDlpWorker"
 private const val PROTO_PREFIX = "__AGYTDLP__:"
 private const val WORKER_READY_TIMEOUT_MS = 20_000L
-private const val DEFAULT_RESOLVE_TIMEOUT_MS = 35_000L
+private const val DEFAULT_RESOLVE_TIMEOUT_MS = YtDlpPolicy.TOTAL_BUDGET_MS
 
 internal class YtDlpExtractionException(message: String) : Exception(message)
 
@@ -47,6 +47,11 @@ internal class YtDlpWorker(
 
     @Volatile
     private var isShutdown = false
+
+    @Volatile
+    private var restartPending = false
+
+    val isBusy: Boolean get() = inFlight.get()
 
     /**
      * Pre-boots the Python + QuickJS daemon so the first stream resolution has no cold-start delay.
@@ -87,6 +92,7 @@ internal class YtDlpWorker(
         }
 
         inFlight.set(true)
+        val startedAt = System.nanoTime()
         try {
             val (writer, reader) = synchronized(processLock) {
                 ensureStartedLocked()
@@ -114,7 +120,9 @@ internal class YtDlpWorker(
 
             pendingResponse = responseFuture
             val response = try {
-                responseFuture.get(timeoutMs, TimeUnit.MILLISECONDS)
+                // A cold start counts against the caller's budget too.
+                val left = timeoutMs - (System.nanoTime() - startedAt) / 1_000_000
+                responseFuture.get(left.coerceAtLeast(1_000L), TimeUnit.MILLISECONDS)
             } catch (e: TimeoutException) {
                 responseFuture.cancel(true)
                 destroyProcess()
@@ -133,7 +141,16 @@ internal class YtDlpWorker(
         } finally {
             pendingResponse = null
             inFlight.set(false)
+            if (restartPending) {
+                restartPending = false
+                destroyProcess()
+            }
         }
+    }
+
+    /** Restarts after a yt-dlp update, but never kills a resolve in progress: that one finishes first. */
+    fun restartWhenIdle() {
+        if (inFlight.get()) restartPending = true else destroyProcess()
     }
 
     /**
@@ -241,7 +258,7 @@ internal class YtDlpWorker(
         process = proc
         stdinWriter = writer
         stdoutReader = reader
-        Log.i(WORKER_TAG, "[$name] persistent yt-dlp worker ready")
+        Log.i(WORKER_TAG, "[$name] persistent yt-dlp worker ready (yt-dlp ${readyObj.optString("version", "?")})")
     }
 
     private fun readProtocolLine(reader: BufferedReader, contextLabel: String): JSONObject {
@@ -715,7 +732,7 @@ def _extract_result(info):
     }
 
 _ensure_qjs_proc()
-_emit({"ready": True})
+_emit({"ready": True, "version": getattr(getattr(yt_dlp, "version", None), "__version__", "?")})
 
 for raw_req_line in sys.stdin:
     raw_req_line = raw_req_line.strip()
