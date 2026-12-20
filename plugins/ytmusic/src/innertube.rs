@@ -585,16 +585,18 @@ impl InnerTubeClient {
         video_id: &str,
         quality: StreamQuality,
     ) -> PluginResult<AudioStream> {
+        let trail = std::sync::Mutex::new(String::new());
         match tokio::time::timeout(
             RESOLVE_DEADLINE,
-            self.resolve_audio_inner(video_id, quality),
+            self.resolve_audio_inner(video_id, quality, &trail),
         )
         .await
         {
             Ok(res) => res,
             Err(_) => Err(PluginError::DeadlineExceeded(format!(
-                "resolving stream for `{video_id}` after {}s",
-                RESOLVE_DEADLINE.as_secs()
+                "resolving stream for `{video_id}` after {}s; {}",
+                RESOLVE_DEADLINE.as_secs(),
+                trail.lock().map(|t| t.clone()).unwrap_or_default()
             ))),
         }
     }
@@ -603,6 +605,7 @@ impl InnerTubeClient {
         &self,
         video_id: &str,
         quality: StreamQuality,
+        trail: &std::sync::Mutex<String>,
     ) -> PluginResult<AudioStream> {
         let excluded_codec = self.rejected_codecs.write().await.remove(video_id);
         let fallback = self.stream_fallback.read().await.clone();
@@ -632,10 +635,11 @@ impl InnerTubeClient {
                 video_id,
                 quality,
                 cookie.as_deref(),
+                INNERTUBE_RACE_DEADLINE,
                 excluded_codec.as_deref(),
             );
-            let mut err = match tokio::time::timeout(INNERTUBE_RACE_DEADLINE, race).await {
-                Ok(Ok(stream)) => {
+            let mut err = match race.await {
+                Ok(stream) => {
                     info!(
                         video_id,
                         via = "innertube",
@@ -644,12 +648,11 @@ impl InnerTubeClient {
                     );
                     return Ok(stream);
                 }
-                Ok(Err(err)) => err,
-                Err(_) => PluginError::Timeout("InnerTube player clients".into()),
+                Err(err) => err,
             };
-            if cookie.is_some() {
-                // Authenticated requests can be rejected where anonymous ones succeed: retry once
-                // anonymously, bounded by what is left of the overall deadline (minus yt-dlp reserve).
+            if cookie.is_some() && profiles.iter().any(|p| p.supports_cookies) {
+                // Only cookie-capable clients ever sent the cookie; retry once anonymously,
+                // bounded by what is left of the overall deadline (minus yt-dlp reserve).
                 let budget = RESOLVE_DEADLINE
                     .saturating_sub(started.elapsed())
                     .saturating_sub(std::time::Duration::from_secs(2))
@@ -662,13 +665,16 @@ impl InnerTubeClient {
                         video_id,
                         quality,
                         None,
+                        budget,
                         excluded_codec.as_deref(),
                     );
-                    match tokio::time::timeout(budget, race).await {
-                        Ok(Ok(stream)) => return Ok(stream),
-                        Ok(Err(anon_err)) => err = anon_err,
-                        Err(_) => {
-                            err = PluginError::Timeout("anonymous InnerTube player clients".into())
+                    match race.await {
+                        Ok(stream) => return Ok(stream),
+                        Err(anon_err) => {
+                            err = remap_error(
+                                &anon_err,
+                                format!("{err}; anonymous retry: {anon_err}"),
+                            )
                         }
                     }
                 }
@@ -676,6 +682,9 @@ impl InnerTubeClient {
             err
         };
         warn!(video_id, error = %err, "InnerTube player clients failed");
+        if let Ok(mut t) = trail.lock() {
+            *t = format!("InnerTube: {err}");
+        }
         *self.visitor_data.write().await = None;
 
         let mut ytdlp_err: Option<PluginError> = None;
@@ -744,7 +753,10 @@ impl InnerTubeClient {
                 total_ms = started.elapsed().as_millis() as u64,
                 "stream fallback finished"
             );
-            return res.map_err(with_note);
+            return res.map_err(|e| {
+                // Show the InnerTube reasons next to the fallback's own error (same error kind).
+                with_note(remap_error(&e, format!("{e}; InnerTube: {err}")))
+            });
         }
         Err(with_note(err))
     }
@@ -772,16 +784,16 @@ impl InnerTubeClient {
                 &profiles,
                 video_id,
                 cookie.as_deref(),
+                INNERTUBE_RACE_DEADLINE,
                 |http_c, vid, profile, ck| async move {
                     fetch_profile_video_stream(&http_c, &vid, &profile, None, ck.as_deref()).await
                 },
             );
-            let mut err = match tokio::time::timeout(INNERTUBE_RACE_DEADLINE, race).await {
-                Ok(Ok(stream)) => return Ok(stream),
-                Ok(Err(err)) => err,
-                Err(_) => PluginError::Timeout("InnerTube video clients".into()),
+            let mut err = match race.await {
+                Ok(stream) => return Ok(stream),
+                Err(err) => err,
             };
-            if cookie.is_some() {
+            if cookie.is_some() && profiles.iter().any(|p| p.supports_cookies) {
                 let budget = RESOLVE_DEADLINE
                     .saturating_sub(started.elapsed())
                     .saturating_sub(std::time::Duration::from_secs(2))
@@ -793,16 +805,19 @@ impl InnerTubeClient {
                         &profiles,
                         video_id,
                         None,
+                        budget,
                         |http_c, vid, profile, ck| async move {
                             fetch_profile_video_stream(&http_c, &vid, &profile, None, ck.as_deref())
                                 .await
                         },
                     );
-                    match tokio::time::timeout(budget, race).await {
-                        Ok(Ok(stream)) => return Ok(stream),
-                        Ok(Err(anon_err)) => err = anon_err,
-                        Err(_) => {
-                            err = PluginError::Timeout("anonymous InnerTube video clients".into())
+                    match race.await {
+                        Ok(stream) => return Ok(stream),
+                        Err(anon_err) => {
+                            err = remap_error(
+                                &anon_err,
+                                format!("{err}; anonymous retry: {anon_err}"),
+                            )
                         }
                     }
                 }
@@ -899,6 +914,7 @@ async fn race_player_clients(
     video_id: &str,
     quality: StreamQuality,
     cookie: Option<&str>,
+    deadline: std::time::Duration,
     excluded_codec: Option<&str>,
 ) -> PluginResult<AudioStream> {
     let excluded = excluded_codec.map(str::to_string);
@@ -907,6 +923,7 @@ async fn race_player_clients(
         profiles,
         video_id,
         cookie,
+        deadline,
         move |http_c, vid, profile, ck| {
             let excluded_inner = excluded.clone();
             async move {
@@ -933,6 +950,7 @@ async fn race_player_clients_with<T, F, Fut>(
     profiles: &[PlayerClientProfile],
     video_id: &str,
     cookie: Option<&str>,
+    deadline: std::time::Duration,
     fetch_fn: F,
 ) -> PluginResult<T>
 where
@@ -957,8 +975,20 @@ where
         });
     }
 
+    // Keep every client's reason (name + error text only) so the final error explains all of them.
     let mut last_err: Option<PluginError> = None;
-    while let Some(joined) = set.join_next().await {
+    let mut reasons: Vec<String> = Vec::new();
+    let end = tokio::time::Instant::now() + deadline;
+    loop {
+        let joined = match tokio::time::timeout_at(end, set.join_next()).await {
+            Ok(Some(joined)) => joined,
+            Ok(None) => break,
+            Err(_) => {
+                reasons.push(format!("no answer within {}s", deadline.as_secs()));
+                last_err = Some(PluginError::Timeout("InnerTube player clients".into()));
+                break;
+            }
+        };
         match joined {
             Ok((name, Ok(stream))) => {
                 debug!(video_id, client = name, "InnerTube client won race");
@@ -967,19 +997,36 @@ where
             }
             Ok((name, Err(err))) => {
                 warn!(video_id, client = name, error = %err, "InnerTube player client failed");
+                reasons.push(format!("{name}: {err}"));
                 last_err = Some(err);
             }
             Err(join_err) => {
+                reasons.push(format!("task join failed: {join_err}"));
                 last_err = Some(PluginError::Internal(format!(
                     "InnerTube task join failed: {join_err}"
                 )));
             }
         }
     }
+    set.abort_all();
 
-    Err(last_err.unwrap_or_else(|| {
-        PluginError::NotFound(format!("no playable stream found for `{video_id}`"))
-    }))
+    Err(match last_err {
+        Some(err) => remap_error(&err, reasons.join("; ")),
+        None => PluginError::NotFound(format!("no playable stream found for `{video_id}`")),
+    })
+}
+
+/// Same error kind (callers classify retries by kind) with a new message.
+fn remap_error(err: &PluginError, msg: String) -> PluginError {
+    match err {
+        PluginError::NotFound(_) => PluginError::NotFound(msg),
+        PluginError::Network(_) => PluginError::Network(msg),
+        PluginError::Timeout(_) => PluginError::Timeout(msg),
+        PluginError::DeadlineExceeded(_) => PluginError::DeadlineExceeded(msg),
+        PluginError::AuthRequired(_) => PluginError::AuthRequired(msg),
+        PluginError::Internal(_) => PluginError::Internal(msg),
+        other => other.clone(),
+    }
 }
 
 async fn send_player_request(
@@ -989,9 +1036,28 @@ async fn send_player_request(
     visitor_data: Option<&str>,
     cookie: Option<&str>,
 ) -> PluginResult<Value> {
+    send_player_request_to(
+        YOUTUBE_PLAYER_URL,
+        http,
+        video_id,
+        profile,
+        visitor_data,
+        cookie,
+    )
+    .await
+}
+
+async fn send_player_request_to(
+    url: &str,
+    http: &Client,
+    video_id: &str,
+    profile: &PlayerClientProfile,
+    visitor_data: Option<&str>,
+    cookie: Option<&str>,
+) -> PluginResult<Value> {
     let body = build_player_request_body(video_id, profile, visitor_data);
     let mut request = http
-        .post(YOUTUBE_PLAYER_URL)
+        .post(url)
         .header("Content-Type", "application/json")
         .header("User-Agent", profile.user_agent.as_str())
         .header("Origin", "https://www.youtube.com")
@@ -1000,6 +1066,8 @@ async fn send_player_request(
     if let Some(vd) = visitor_data {
         request = request.header("X-Goog-Visitor-Id", vd);
     }
+    // Cookie-less clients answer signed-in requests with HTTP 400.
+    let cookie = cookie.filter(|_| profile.supports_cookies);
     request = apply_cookie_auth(request, cookie, "https://www.youtube.com");
 
     let response =
@@ -3579,6 +3647,87 @@ mod tests {
         assert_eq!(parsed[1].name, "B");
         assert!(parse_clients_json("not json").is_err());
         assert!(parse_clients_json(r#"{"clients":[]}"#).is_err());
+        // A list where every client needs a PO token is unusable and must be rejected.
+        let unusable = r#"{"clients":[{"name":"IOS","version":"1","userAgent":"ua","requires_po_token":true}]}"#;
+        assert!(parse_clients_json(unusable).is_err());
+        // supportsCookies is optional (older served JSON) and defaults to false.
+        assert!(!parsed[1].supports_cookies);
+    }
+
+    /// Answers `{}` and forwards the raw request text of each connection.
+    async fn capture_server() -> (String, tokio::sync::mpsc::UnboundedReceiver<String>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            while let Ok((mut sock, _)) = listener.accept().await {
+                let mut buf = [0u8; 8192];
+                let n = sock.read(&mut buf).await.unwrap_or(0);
+                let _ = tx.send(String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase());
+                let _ = sock
+                    .write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
+                    )
+                    .await;
+                let _ = sock.shutdown().await;
+            }
+        });
+        (format!("http://{addr}/player"), rx)
+    }
+
+    #[tokio::test]
+    async fn cookie_is_sent_only_to_clients_that_support_it() {
+        let (url, mut rx) = capture_server().await;
+        let http = Client::new();
+        let cookie = Some("SID=abc; SAPISID=xyz");
+        let vision = client_named("VISIONOS");
+        assert!(!vision.supports_cookies);
+        send_player_request_to(&url, &http, "v", &vision, None, cookie)
+            .await
+            .unwrap();
+        let req = rx.recv().await.unwrap();
+        assert!(!req.contains("cookie:") && !req.contains("authorization:"));
+
+        let tv = client_named("TVHTML5_SIMPLY");
+        assert!(tv.supports_cookies);
+        send_player_request_to(&url, &http, "v", &tv, None, cookie)
+            .await
+            .unwrap();
+        let req = rx.recv().await.unwrap();
+        assert!(req.contains("cookie: sid=abc") && req.contains("authorization: sapisidhash"));
+    }
+
+    #[tokio::test]
+    async fn combined_error_lists_every_client_reason_and_keeps_kind() {
+        let url = mock_server(HTTP_400).await;
+        let http = Client::new();
+        let err = race_player_clients_with(
+            &http,
+            &builtin_clients()[..2],
+            "vid",
+            None,
+            RESOLVE_DEADLINE,
+            move |http_c, vid, profile, _ck| {
+                let url = url.clone();
+                async move {
+                    let body = build_player_request_body(&vid, &profile, None);
+                    let resp = http_c
+                        .post(&url)
+                        .json(&body)
+                        .send()
+                        .await
+                        .map_err(|e| PluginError::Network(e.to_string()))?;
+                    parse_http_json(resp).await.map(|_| ())
+                }
+            },
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, PluginError::Network(_)));
+        let text = err.to_string();
+        assert!(text.contains("VISIONOS: ") && text.contains("IOS_PRODUCER: "));
+        assert!(text.contains("400"));
     }
 
     /// Serves `response` (a full HTTP response) to every connection on a local port.
@@ -3617,6 +3766,7 @@ mod tests {
                 &profiles,
                 "vid",
                 None,
+                RESOLVE_DEADLINE,
                 move |http_c, vid, profile, _ck| {
                     let url = url.clone();
                     async move {
