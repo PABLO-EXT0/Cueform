@@ -10,7 +10,7 @@ use agmusic_plugin_api::{
 };
 use async_trait::async_trait;
 
-pub use crate::innertube::{ClientProbe, StreamFallbackFn, VideoStream};
+pub use crate::innertube::{primary_error, ClientProbe, StreamFallbackFn, VideoStream};
 use crate::innertube::{InnerTubeClient, PLUGIN_ID};
 
 /// YouTube Music catalog and ad-free direct audio stream resolver plugin powered by InnerTube.

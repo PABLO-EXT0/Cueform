@@ -61,6 +61,8 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.locks.ReentrantReadWriteLock
+import kotlin.concurrent.read
 
 @InvokeArg
 internal class TransferArgs { var writing: Boolean = false }
@@ -199,6 +201,11 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
     private val maintenanceExecutor = Executors.newSingleThreadExecutor()
     private val cliFallbackExecutor = Executors.newCachedThreadPool()
     private val ytdlpLock = Any()
+
+    // Readers: anything that boots or runs yt-dlp (worker, CLI). Writer: the library's update,
+    // whose download and file swap cannot be separated. The update only tries the write lock, so
+    // a queued writer never stalls a resolve; it polls for a moment with no resolve active.
+    private val ytdlpSwapLock = ReentrantReadWriteLock()
     private val allWorkers = mutableListOf(playbackWorker)
     private val updateQueued = AtomicBoolean(false)
 
@@ -228,7 +235,7 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
         playbackExecutor.execute {
             runCatching {
                 ensureYtDlpInitialized()
-                playbackWorker.warmUp()
+                ytdlpSwapLock.read { playbackWorker.warmUp() }
             }.onFailure { err ->
                 Log.w("AudioPlugin", "playbackWorker warmUp deferred: ${err.message}")
             }
@@ -987,6 +994,13 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
         url: String,
         rawCookie: String?,
         isStillRelevant: () -> Boolean,
+    ): JSObject = ytdlpSwapLock.read { resolveWithWorkerOrFallbackLocked(worker, url, rawCookie, isStillRelevant) }
+
+    private fun resolveWithWorkerOrFallbackLocked(
+        worker: YtDlpWorker,
+        url: String,
+        rawCookie: String?,
+        isStillRelevant: () -> Boolean,
     ): JSObject {
         // One budget shared by the worker, the cookie-less retry and the CLI.
         val deadline = SystemClock.elapsedRealtime() + YtDlpPolicy.TOTAL_BUDGET_MS
@@ -1031,7 +1045,7 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
     private fun resolveViaYoutubeDLCliWithTimeout(url: String, rawCookie: String?, timeoutMs: Long): JSObject {
         val processId = "cli-fallback-${System.nanoTime()}"
         val future = cliFallbackExecutor.submit(
-            Callable { resolveViaYoutubeDLCli(url, rawCookie, processId) }
+            Callable { ytdlpSwapLock.read { resolveViaYoutubeDLCli(url, rawCookie, processId) } }
         )
         try {
             return future.get(timeoutMs, TimeUnit.MILLISECONDS)
@@ -1777,11 +1791,26 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
     /** Single path for manual and automatic updates; maintenanceExecutor serializes callers. */
     private fun runYtDlpUpdate(): String {
         ensureYtDlpInitialized()
+        val writeLock = ytdlpSwapLock.writeLock()
+        // Poll (not a timed tryLock, which would queue and block new resolves) for a quiet moment.
+        val giveUpAt = SystemClock.elapsedRealtime() + YtDlpPolicy.TOTAL_BUDGET_MS + 10_000L
+        while (!writeLock.tryLock()) {
+            if (SystemClock.elapsedRealtime() >= giveUpAt) {
+                Log.i("AudioPlugin", "yt-dlp update skipped: resolves stayed active")
+                return "SKIPPED_BUSY"
+            }
+            Thread.sleep(250)
+        }
         lastUpdateAttemptMs = System.currentTimeMillis()
-        val status = YoutubeDL.getInstance().updateYoutubeDL(
-            activity.applicationContext,
-            YoutubeDL.UpdateChannel.STABLE
-        )
+        val status = try {
+            // Downloads and swaps in one call; resolves started meanwhile wait for it (seconds).
+            YoutubeDL.getInstance().updateYoutubeDL(
+                activity.applicationContext,
+                YoutubeDL.UpdateChannel.STABLE
+            )
+        } finally {
+            writeLock.unlock()
+        }
         activity.getSharedPreferences(YTDLP_PREFS, Context.MODE_PRIVATE)
             .edit().putLong(PREF_UPDATE_OK_MS, System.currentTimeMillis()).apply()
         if (status == YoutubeDL.UpdateStatus.DONE) {

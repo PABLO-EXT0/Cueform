@@ -755,7 +755,7 @@ impl InnerTubeClient {
             );
             return res.map_err(|e| {
                 // Show the InnerTube reasons next to the fallback's own error (same error kind).
-                with_note(remap_error(&e, format!("{e}; InnerTube: {err}")))
+                with_note(remap_error(&e, format!("{e}{INNERTUBE_TRAIL_SEP}{err}")))
             });
         }
         Err(with_note(err))
@@ -887,8 +887,21 @@ async fn invoke_stream_fallback(
     }
 }
 
+/// Separates the fallback's own error from the InnerTube client reasons appended after it.
+pub const INNERTUBE_TRAIL_SEP: &str = "; InnerTube: ";
+
+/// The error text without the appended InnerTube trail. Classify retries and user messages on
+/// this, so a client's "not a bot" cannot turn a transient fallback failure into a sign-in error.
+pub fn primary_error(raw: &str) -> &str {
+    raw.split_once(INNERTUBE_TRAIL_SEP).map_or(raw, |(head, _)| head)
+}
+
+/// True only when every client reason (joined by "; ") reports the bot check. Conservative:
+/// a reason containing "; " itself makes this false, which just skips the cooldown.
 fn looks_like_bot_wall(err: &PluginError) -> bool {
-    err.to_string().to_ascii_lowercase().contains("not a bot")
+    let text = err.to_string().to_ascii_lowercase();
+    text.split("; ")
+        .all(|reason| reason.contains("not a bot"))
 }
 
 fn apply_cookie_auth(
@@ -4074,6 +4087,15 @@ mod tests {
         assert!(looks_like_bot_wall(&PluginError::NotFound(
             "Sign in to confirm you’re not a bot".into()
         )));
+        assert!(looks_like_bot_wall(&PluginError::NotFound(
+            "A: not a bot; B: Sign in to confirm you’re not a bot".into()
+        )));
+        assert!(!looks_like_bot_wall(&PluginError::NotFound(
+            "A: not a bot; B: HTTP 500".into()
+        )));
+        let trail = format!("yt-dlp timed out{INNERTUBE_TRAIL_SEP}A: not a bot");
+        assert_eq!(primary_error(&trail), "yt-dlp timed out");
+        assert_eq!(primary_error("A: not a bot"), "A: not a bot");
 
         client.mark_bot_walled().await;
         assert!(client.is_bot_walled().await);

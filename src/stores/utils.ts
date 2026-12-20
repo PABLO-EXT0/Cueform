@@ -3,10 +3,12 @@ function normalizeErrorText(message: string): string {
   if (!trimmed) {
     return 'Unknown error';
   }
+  // Only the primary error decides; the "; InnerTube: ..." trail is diagnostics.
+  const primary = trimmed.split('; InnerTube: ')[0];
   if (
-    trimmed.includes('not a bot') ||
-    trimmed.includes('Sign in to confirm') ||
-    trimmed.includes('LOGIN_REQUIRED')
+    primary.includes('not a bot') ||
+    primary.includes('Sign in to confirm') ||
+    primary.includes('LOGIN_REQUIRED')
   ) {
     return 'YouTube requested sign-in (bot check). Sign in to YouTube Music in Settings for reliable playback & downloads.';
   }

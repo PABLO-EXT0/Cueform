@@ -1599,7 +1599,7 @@ fn part_path_for(final_path: &Path) -> PathBuf {
 }
 
 fn is_non_retryable_download_error(raw: &str) -> bool {
-    let lower = raw.to_ascii_lowercase();
+    let lower = agmusic_plugin_ytmusic::primary_error(raw).to_ascii_lowercase();
     [
         "not a bot",
         "login_required",
@@ -1633,6 +1633,7 @@ async fn cleanup_stale_part_files(downloads_dir: &Path, plugin_id: &str, track_i
 
 /// Summarizes raw plugin or transfer error output into a concise user-facing message.
 pub(crate) fn summarize_download_error(raw: &str) -> String {
+    let raw = agmusic_plugin_ytmusic::primary_error(raw);
     if raw.contains("not a bot")
         || raw.contains("LOGIN_REQUIRED")
         || raw.contains("Sign in to confirm")
@@ -1944,6 +1945,15 @@ mod tests {
 
         server.abort();
         let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn transient_fallback_error_with_bot_trail_stays_retryable() {
+        let raw = "network error: yt-dlp timed out after 40s; InnerTube: ANDROID_VR: Sign in to confirm you’re not a bot";
+        assert!(!is_non_retryable_download_error(raw));
+        assert_eq!(summarize_download_error(raw), "yt-dlp timed out after 40s");
+        // No fallback error: the InnerTube text is all there is and still counts.
+        assert!(is_non_retryable_download_error("ANDROID_VR: not a bot"));
     }
 
     #[test]
