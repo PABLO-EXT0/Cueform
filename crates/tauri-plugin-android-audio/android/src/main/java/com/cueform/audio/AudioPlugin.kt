@@ -62,7 +62,6 @@ import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.locks.ReentrantReadWriteLock
-import kotlin.concurrent.read
 
 @InvokeArg
 internal class TransferArgs { var writing: Boolean = false }
@@ -199,6 +198,9 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
     private val backgroundExecutor = Executors.newFixedThreadPool(3)
     private val backgroundWorkerPool = ArrayBlockingQueue<YtDlpWorker>(3)
     private val maintenanceExecutor = Executors.newSingleThreadExecutor()
+    // Own thread so a hung update download cannot block folder import or anything else on maintenanceExecutor.
+    private val updateExecutor = Executors.newSingleThreadExecutor()
+    private val updateRunning = AtomicBoolean(false)
     private val cliFallbackExecutor = Executors.newCachedThreadPool()
     private val ytdlpLock = Any()
 
@@ -235,7 +237,7 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
         playbackExecutor.execute {
             runCatching {
                 ensureYtDlpInitialized()
-                ytdlpSwapLock.read { playbackWorker.warmUp() }
+                ytdlpSwapLock.readOrProceed(YtDlpPolicy.READ_LOCK_WAIT_MS) { _ -> playbackWorker.warmUp() }
             }.onFailure { err ->
                 Log.w("AudioPlugin", "playbackWorker warmUp deferred: ${err.message}")
             }
@@ -994,16 +996,22 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
         url: String,
         rawCookie: String?,
         isStillRelevant: () -> Boolean,
-    ): JSObject = ytdlpSwapLock.read { resolveWithWorkerOrFallbackLocked(worker, url, rawCookie, isStillRelevant) }
+    ): JSObject {
+        // One budget shared by the lock wait, the worker, the cookie-less retry and the CLI.
+        val deadline = SystemClock.elapsedRealtime() + YtDlpPolicy.TOTAL_BUDGET_MS
+        return ytdlpSwapLock.readOrProceed(YtDlpPolicy.READ_LOCK_WAIT_MS) { gotLock ->
+            resolveWithWorkerOrFallbackLocked(worker, url, rawCookie, isStillRelevant, deadline, gotLock)
+        }
+    }
 
     private fun resolveWithWorkerOrFallbackLocked(
         worker: YtDlpWorker,
         url: String,
         rawCookie: String?,
         isStillRelevant: () -> Boolean,
+        deadline: Long,
+        gotLock: Boolean,
     ): JSObject {
-        // One budget shared by the worker, the cookie-less retry and the CLI.
-        val deadline = SystemClock.elapsedRealtime() + YtDlpPolicy.TOTAL_BUDGET_MS
         fun left() = YtDlpPolicy.remainingMs(deadline, SystemClock.elapsedRealtime())
         var cookie = rawCookie
         var lastErr: Exception
@@ -1029,7 +1037,7 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
             }
             if (left() < YtDlpPolicy.MIN_ATTEMPT_MS) throw lastErr
             Log.w("AudioPlugin", "falling back to yt-dlp CLI (${left()}ms left)")
-            return resolveViaYoutubeDLCliWithTimeout(url, cookie, left())
+            return resolveViaYoutubeDLCliWithTimeout(url, cookie, left(), gotLock)
         } catch (e: Exception) {
             if (YtDlpPolicy.isOutdatedError(e.message) || YtDlpPolicy.isOutdatedError(lastErr.message)) {
                 scheduleYtDlpUpdate(force = true)
@@ -1042,10 +1050,15 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
      * Runs the CLI fallback on a separate executor with a hard limit so a hung yt-dlp process
      * cannot wedge the single playback executor. On timeout the child process is destroyed.
      */
-    private fun resolveViaYoutubeDLCliWithTimeout(url: String, rawCookie: String?, timeoutMs: Long): JSObject {
+    private fun resolveViaYoutubeDLCliWithTimeout(url: String, rawCookie: String?, timeoutMs: Long, outerGotLock: Boolean): JSObject {
         val processId = "cli-fallback-${System.nanoTime()}"
         val future = cliFallbackExecutor.submit(
-            Callable { ytdlpSwapLock.read { resolveViaYoutubeDLCli(url, rawCookie, processId) } }
+            Callable {
+                // Outer wait already timed out: do not wait a second time.
+                ytdlpSwapLock.readOrProceed(if (outerGotLock) YtDlpPolicy.READ_LOCK_WAIT_MS else 0L) { _ ->
+                    resolveViaYoutubeDLCli(url, rawCookie, processId)
+                }
+            }
         )
         try {
             return future.get(timeoutMs, TimeUnit.MILLISECONDS)
@@ -1788,7 +1801,7 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
-    /** Single path for manual and automatic updates; maintenanceExecutor serializes callers. */
+    /** Single path for manual and automatic updates; updateExecutor serializes callers. */
     private fun runYtDlpUpdate(): String {
         ensureYtDlpInitialized()
         val writeLock = ytdlpSwapLock.writeLock()
@@ -1828,9 +1841,9 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
         if (isDestroyed) return
         val lastOk = activity.getSharedPreferences(YTDLP_PREFS, Context.MODE_PRIVATE).getLong(PREF_UPDATE_OK_MS, 0L)
         if (!YtDlpPolicy.updateDue(System.currentTimeMillis(), lastOk, lastUpdateAttemptMs, force)) return
-        if (!updateQueued.compareAndSet(false, true)) return
+        if (updateRunning.get() || !updateQueued.compareAndSet(false, true)) return
         runCatching {
-            maintenanceExecutor.execute {
+            updateExecutor.execute {
                 try {
                     runYtDlpUpdate()
                 } catch (e: Exception) {
@@ -1844,7 +1857,11 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
 
     @Command
     fun updateYtDlp(invoke: Invoke) {
-        maintenanceExecutor.execute {
+        if (updateQueued.get() || !updateRunning.compareAndSet(false, true)) {
+            invoke.resolve(JSObject().apply { put("status", "ALREADY_RUNNING") })
+            return
+        }
+        updateExecutor.execute {
             try {
                 val status = runYtDlpUpdate()
                 val result = JSObject()
@@ -1852,6 +1869,8 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
                 invoke.resolve(result)
             } catch (e: Exception) {
                 invoke.reject("yt-dlp update failed: ${e.message}", e)
+            } finally {
+                updateRunning.set(false)
             }
         }
     }
@@ -1868,6 +1887,7 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
         playbackExecutor.shutdownNow()
         backgroundExecutor.shutdownNow()
         maintenanceExecutor.shutdownNow()
+        updateExecutor.shutdownNow()
         cliFallbackExecutor.shutdownNow()
         super.onDestroy()
     }
