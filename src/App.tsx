@@ -4,15 +4,17 @@ import {
   Info,
   Loader2,
   Monitor,
-  Search,
+  Moon,
+  Plug,
+  Settings,
   Smartphone,
   Stethoscope,
+  Sun,
   WifiOff,
   X,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
-import { DesktopStage } from './components/desktop/DesktopStage';
-import { Sidebar } from './components/desktop/Sidebar';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { TopNav } from './components/desktop/TopNav';
 import { BottomNav } from './components/mobile/BottomNav';
 import { NowPlayingSheet } from './components/mobile/NowPlayingSheet';
 import { RemoteBanner } from './components/mobile/RemoteBanner';
@@ -24,7 +26,6 @@ import { AlbumDetailView } from './components/shared/AlbumDetailView';
 import { ArtistDetailView } from './components/shared/ArtistDetailView';
 import { BulkSelectionBar } from './components/shared/BulkSelectionBar';
 import { DiagnosticsModal } from './components/shared/DiagnosticsModal';
-import { GlassBackdrop } from './components/shared/GlassBackdrop';
 import { HomeView } from './components/shared/HomeView';
 import { LibraryView } from './components/shared/LibraryView';
 import { PlayerBar } from './components/shared/PlayerBar';
@@ -35,6 +36,8 @@ import { SettingsView } from './components/shared/SettingsView';
 import { ToastHost } from './components/shared/ToastHost';
 import { TrackContextMenu } from './components/shared/TrackContextMenu';
 import { VesperMigrationPrompt } from './components/shared/VesperMigrationPrompt';
+import { installTapeDrag } from './components/tape/tapeDrag';
+import { TapeGhost } from './components/tape/TapeStrip';
 import { CueformMark } from './components/shared/CueformMark';
 import { usePlatform } from './hooks/usePlatform';
 import { usePlaybackVolumeEvents } from './hooks/usePlaybackVolumeEvents';
@@ -51,10 +54,36 @@ import { useRemoteControlStore } from './stores/useRemoteControlStore';
 import { useSettingsStore } from './stores/useSettingsStore';
 import { useSyncStore } from './stores/useSyncStore';
 import { useUpdateStore } from './stores/useUpdateStore';
-import {
-  applyArtworkPaletteCssVars,
-  extractArtworkPalette,
-} from './utils/extractArtworkColor';
+
+/** Read by index.html before the app loads, so a dark window never flashes white. */
+const THEME_KEY = 'cueform_theme_v1';
+const DARK_QUERY = '(prefers-color-scheme: dark)';
+
+function savedTheme(): 'system' | 'light' | 'dark' | null {
+  try {
+    const v = localStorage.getItem(THEME_KEY);
+    return v === 'light' || v === 'dark' || v === 'system' ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+function useSystemDark(): boolean {
+  const [dark, setDark] = useState(() => window.matchMedia?.(DARK_QUERY).matches ?? false);
+  useEffect(() => {
+    const query = window.matchMedia?.(DARK_QUERY);
+    if (!query) return;
+    const update = () => setDark(query.matches);
+    update();
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+  return dark;
+}
+
+/** Keys that must keep their own meaning of Space. The tape has none, so Space still plays there. */
+const SPACE_OWNERS =
+  'button, a[href], input, textarea, select, summary, [contenteditable="true"], [role]:not([role="main"]):not(.tape-canvas)';
 
 declare global {
   interface Window {
@@ -62,7 +91,7 @@ declare global {
   }
 }
 
-/** Root adaptive application shell in Layout B (64px Rail + Transparent Canvas + Stage Dock + Floating Capsule). */
+/** Root shell: header, scrolling page, player. */
 export function App() {
   const { isMobileLayout, isAndroid, isLinuxDesktop } = usePlatform();
 
@@ -110,23 +139,10 @@ export function App() {
     root.dataset.platform = isLinuxDesktop ? 'linux' : isAndroid ? 'android' : 'desktop';
   }, [density, artCrop, reduceMotion, isLinuxDesktop, isAndroid]);
 
-  // Single app-level source of the dynamic chameleon artwork palette CSS variables.
-  const ambientArtUrl = usePlayerStore((s) => s.playback.currentTrack?.artworkUrl);
-  const ambientSeed = usePlayerStore((s) => s.playback.currentTrack?.title);
-  const nowPlayingOpenForGlow = usePlayerStore((s) => s.nowPlayingOpen);
+  const nowPlayingOpen = usePlayerStore((s) => s.nowPlayingOpen);
   useEffect(() => {
-    let cancelled = false;
-    void extractArtworkPalette(ambientArtUrl, ambientSeed).then((palette) => {
-      if (!cancelled) applyArtworkPaletteCssVars(palette);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [ambientArtUrl, ambientSeed]);
-  // While the Now Playing sheet is open only its own glow layer renders.
-  useEffect(() => {
-    document.documentElement.dataset.npOpen = nowPlayingOpenForGlow ? '1' : '0';
-  }, [nowPlayingOpenForGlow]);
+    document.documentElement.dataset.npOpen = nowPlayingOpen ? '1' : '0';
+  }, [nowPlayingOpen]);
 
   // Pause infinite CSS animations while the window/tab is hidden or minimized to tray.
   useEffect(() => {
@@ -156,6 +172,51 @@ export function App() {
   const clearUpdateError = useUpdateStore((s) => s.clearError);
 
   const inTauri = isTauriRuntime();
+
+  const theme = useSettingsStore((s) => s.theme);
+  const setTheme = useSettingsStore((s) => s.setTheme);
+  const systemDark = useSystemDark();
+  const [settingsLoaded, setSettingsLoaded] = useState(!inTauri);
+  // Until the settings arrive, stay with what the last run used.
+  const themeChoice = settingsLoaded ? theme : (savedTheme() ?? theme);
+  const dark = themeChoice === 'dark' || (themeChoice === 'system' && systemDark);
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    root.dataset.theme = dark ? 'dark' : 'light';
+    // Android draws its status icons for the device's scheme, not the app's.
+    root.dataset.statusbar = systemDark ? 'dark' : 'light';
+    const canvas = getComputedStyle(root).getPropertyValue('--canvas').trim();
+    if (canvas) document.querySelector('meta[name="theme-color"]')?.setAttribute('content', canvas);
+  }, [dark, systemDark]);
+  useEffect(() => {
+    if (!settingsLoaded || !inTauri) return;
+    try {
+      localStorage.setItem(THEME_KEY, theme);
+    } catch {
+      // Only costs a flash on the next start.
+    }
+  }, [theme, settingsLoaded, inTauri]);
+  const toggleTheme = () => void setTheme(dark ? 'light' : 'dark');
+
+  const rootRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (isMobileLayout || !rootRef.current) return;
+    return installTapeDrag(rootRef.current);
+  }, [isMobileLayout]);
+
+  useEffect(() => {
+    if (isMobileLayout) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' || e.repeat || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.target instanceof Element && e.target.closest(SPACE_OWNERS)) return;
+      const player = usePlayerStore.getState();
+      if (!player.playback.currentTrack && player.playback.queue.length === 0) return;
+      e.preventDefault();
+      void player.togglePlayPause();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isMobileLayout]);
 
   const [remoteModalOpen, setRemoteModalOpen] = useState(false);
 
@@ -206,7 +267,7 @@ export function App() {
     void refreshSleepTimer();
     void loadLibrary();
     void loadDownloads();
-    void loadSettings();
+    void loadSettings().finally(() => setSettingsLoaded(true));
     void loadSyncStatus().then((st) => {
       if (st.configured) {
         void syncNow(true);
@@ -352,7 +413,6 @@ export function App() {
   const activeCatalog =
     enabledCatalogs.find((p) => p.manifest.id === activeCatalogPluginId) ??
     enabledCatalogs[0];
-  const defaultResolver = plugins.find((p) => p.enabled && p.isDefaultResolver);
 
   const screenKey = detailRoute
     ? detailRoute.kind === 'album'
@@ -403,276 +463,179 @@ export function App() {
     }
   }
 
+  const HeaderButton = 'v-icon-btn relative h-11 w-11 !text-ink';
+
   return (
-    <div className="relative isolate pt-safe px-safe flex h-dvh w-full max-w-full flex-col overflow-hidden bg-canvas text-ink">
-      {isMobileLayout && <GlassBackdrop />}
+    <div
+      ref={rootRef}
+      className="relative isolate flex h-dvh w-full max-w-full flex-col overflow-hidden bg-canvas pt-safe px-safe text-ink"
+    >
+      {!isMobileLayout && !showRemotePanel && (
+        <TopNav
+          dark={dark}
+          onToggleTheme={toggleTheme}
+          onOpenRemote={() => setRemoteModalOpen(true)}
+          catalogName={activeCatalog?.manifest.name}
+        />
+      )}
+
+      {isMobileLayout && !showRemotePanel && (
+        <header className="flex h-14 shrink-0 items-center justify-between gap-2 pl-4 pr-2">
+          <button
+            type="button"
+            aria-label="Cueform Home"
+            onClick={() => setActiveTab('home')}
+            className="flex h-11 items-center rounded-md"
+          >
+            <CueformMark size={28} />
+          </button>
+          <div className="flex items-center">
+            <button type="button" aria-label="Switch between light and dark" onClick={toggleTheme} className={HeaderButton}>
+              {dark ? <Sun className="h-5 w-5" strokeWidth={1.8} /> : <Moon className="h-5 w-5" strokeWidth={1.8} />}
+            </button>
+            <button type="button" aria-label="Remote" onClick={() => setRemoteModalOpen(true)} className={HeaderButton}>
+              {isAndroid ? <Monitor className="h-5 w-5" strokeWidth={1.8} /> : <Smartphone className="h-5 w-5" strokeWidth={1.8} />}
+              {remoteStatus === 'connected' && (
+                <span aria-hidden="true" className="absolute right-2 top-2 h-2 w-2 rounded-full bg-ok" />
+              )}
+            </button>
+            <button
+              type="button"
+              aria-label="Plugins"
+              aria-current={activeTab === 'plugins' && !detailRoute ? 'page' : undefined}
+              onClick={() => setActiveTab('plugins')}
+              className={`${HeaderButton} aria-[current]:!text-acc`}
+            >
+              <Plug className="h-5 w-5" strokeWidth={1.8} />
+            </button>
+            <button
+              type="button"
+              aria-label="Settings"
+              aria-current={activeTab === 'settings' && !detailRoute ? 'page' : undefined}
+              onClick={() => setActiveTab('settings')}
+              className={`${HeaderButton} aria-[current]:!text-acc`}
+            >
+              <Settings className="h-5 w-5" strokeWidth={1.8} />
+            </button>
+          </div>
+        </header>
+      )}
 
       {!inTauri && (
-        <div className="relative z-10 flex items-center gap-2 border-b border-warn/[0.28] bg-ink/[0.04] px-4 py-2 text-xs text-ink-2">
-          <Info className="h-4 w-4 shrink-0 text-warn" strokeWidth={1.5} />
+        <div className="flex items-center gap-2 border-b border-line px-4 py-1.5 text-xs text-ink-2 md:px-7">
+          <Info className="h-4 w-4 shrink-0 text-warn" strokeWidth={1.8} />
           <span className="min-w-0 truncate">
             Browser preview mode: Tauri native IPC unavailable. Launch via{' '}
-            <code className="rounded-[4px] bg-ink/[0.08] px-1 py-0.5 font-mono text-ink">
-              npm run tauri:dev:linux
-            </code>{' '}
-            for plugins and playback.
+            <code className="rounded bg-soft px-1 py-0.5 font-mono text-ink">npm run tauri:dev:linux</code> for plugins
+            and playback.
           </span>
         </div>
       )}
 
       {activeError && (
-        <div
-          role="alert"
-          className="relative z-10 flex items-center justify-between gap-3 border-b border-bad/[0.35] bg-bad/[0.12] px-4 py-2 text-xs text-ink"
-        >
+        <div role="alert" className="flex items-center justify-between gap-3 bg-soft px-4 py-1 text-sm text-ink md:px-7">
           <span className="flex min-w-0 items-center gap-2">
-            <AlertCircle className="h-4 w-4 shrink-0 text-bad" strokeWidth={1.5} />
-            <span className="truncate">{activeError}</span>
+            <AlertCircle className="h-4 w-4 shrink-0 text-bad" strokeWidth={2} />
+            <span className="truncate" title={activeError}>{activeError}</span>
           </span>
           <div className="flex shrink-0 items-center gap-1.5">
             {playerError && isTauriRuntime() && (
-              <button
-                type="button"
-                onClick={() => setDiagnosticsOpen(true)}
-                className="inline-flex items-center gap-1 rounded-md border border-ink/[0.14] bg-ink/[0.05] px-2.5 py-1 text-[12px] font-medium text-ink transition-colors hover:bg-ink/[0.1]"
-              >
-                <Stethoscope
-                  className="h-3 w-3 text-acc"
-                  strokeWidth={1.5}
-                />
+              <button type="button" onClick={() => setDiagnosticsOpen(true)} className="v-btn gap-1.5 text-sm">
+                <Stethoscope className="h-4 w-4" strokeWidth={1.8} />
                 <span>Diagnostics</span>
               </button>
             )}
-            <button
-              type="button"
-              aria-label="Dismiss error"
-              onClick={dismissErrors}
-              className="rounded-[6px] p-1 text-ink-2 hover:bg-ink/[0.08] hover:text-ink"
-            >
-              <X className="h-3.5 w-3.5" strokeWidth={1.5} />
+            <button type="button" aria-label="Dismiss error" onClick={dismissErrors} className="v-icon-btn h-9 w-9">
+              <X className="h-4 w-4" strokeWidth={2} />
             </button>
           </div>
         </div>
       )}
 
-      <div
-        className={`relative z-10 flex min-h-0 flex-1 overflow-hidden ${
-          isMobileLayout ? 'flex-col' : ''
-        }`}
-      >
-        {!isMobileLayout && (
-          <Sidebar
+      {/* Not a stacking context: toasts must be able to rise above full-screen sheets. */}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <main
+          className={`min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain ${
+            showRemotePanel ? 'flex flex-col' : ''
+          }`}
+        >
+          {offlineMode && (
+            <div className="mx-4 mb-3 flex items-center justify-between gap-2 rounded-md bg-soft py-1.5 pl-4 pr-1.5 text-sm text-ink md:mx-7">
+              <span className="flex min-w-0 items-center gap-2">
+                <WifiOff className="h-4 w-4 shrink-0 text-warn" strokeWidth={1.8} />
+                <span className="truncate">Offline-only mode, playing downloaded tracks only</span>
+              </span>
+              <button type="button" onClick={() => void setOfflineMode(false)} className="v-btn v-btn-primary shrink-0 text-sm">
+                Go online
+              </button>
+            </div>
+          )}
+
+          {updateInfo?.available && !updateDismissed && (
+            <div className="mx-4 mb-3 flex items-center justify-between gap-3 rounded-md bg-soft py-1.5 pl-4 pr-1.5 text-sm text-ink md:mx-7">
+              <span className="flex min-w-0 items-center gap-2">
+                <ArrowUpCircle className="h-4 w-4 shrink-0 text-acc" strokeWidth={1.8} />
+                <span className="truncate tabular-nums">
+                  Cueform v{updateInfo.latestVersion ?? 'latest'} available (current v{updateInfo.currentVersion})
+                </span>
+              </span>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={updateInstalling}
+                  onClick={() => void installUpdate()}
+                  className="v-btn v-btn-primary gap-1.5 text-sm"
+                >
+                  {updateInstalling && <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.8} />}
+                  <span>{updateInstalling ? 'Updating' : 'Update now'}</span>
+                </button>
+                <button
+                  type="button"
+                  aria-label="Dismiss update banner"
+                  onClick={dismissUpdateBanner}
+                  className="v-icon-btn h-9 w-9"
+                >
+                  <X className="h-4 w-4" strokeWidth={2} />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {isAndroid && (!showRemotePanel || remoteStatus === 'unauthorized') && (
+            <RemoteBanner />
+          )}
+
+          {showRemotePanel ? (
+            <RemoteControlPanel />
+          ) : (
+            <div key={screenKey} className="screen-in min-h-full">
+              {renderMainContent()}
+            </div>
+          )}
+        </main>
+        <ToastHost />
+      </div>
+
+      {!isMobileLayout && !showRemotePanel && <PlayerBar />}
+
+      {isMobileLayout && !showRemotePanel && (
+        <div className="relative z-20 flex shrink-0 flex-col">
+          <PlayerBar />
+          <BottomNav
             activeTab={activeTab}
             onSelectTab={setActiveTab}
             queueCount={queueCount}
-            onOpenRemote={() => setRemoteModalOpen(true)}
+            downloadCount={completedDownloadCount}
+            className="w-full"
           />
-        )}
-
-        <div
-          className={`flex min-h-0 min-w-0 flex-1 flex-col ${
-            isMobileLayout ? '' : 'gap-3 px-6 pt-4'
-          }`}
-        >
-          {!isMobileLayout && !showRemotePanel && (
-            <header className="flex shrink-0 items-center justify-between gap-3">
-              <button
-                type="button"
-                onClick={() => {
-                  closeDetail();
-                  setActiveTab('search');
-                }}
-                className="flex h-9 w-full max-w-[340px] items-center gap-2.5 rounded-md bg-soft px-3.5 text-left text-xs text-ink-2 transition-colors hover:text-ink"
-              >
-                <Search
-                  className="h-3.5 w-3.5 shrink-0 text-acc"
-                  strokeWidth={1.7}
-                />
-                <span className="truncate">Search tracks, albums, artists...</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  closeDetail();
-                  setActiveTab('settings');
-                }}
-                title="Manage catalog & resolver plugins"
-                className="inline-flex h-9 shrink-0 items-center gap-2 rounded-md bg-soft px-3.5 text-xs text-ink-2 transition-colors hover:text-ink"
-              >
-                <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-acc" />
-                <span className="font-medium text-ink">
-                  {activeCatalog ? activeCatalog.manifest.name : 'Local library'}
-                </span>
-                {defaultResolver && (
-                  <span className="hidden text-ink-2 sm:inline">
-                    · {defaultResolver.manifest.name}
-                  </span>
-                )}
-              </button>
-            </header>
-          )}
-
-          {isMobileLayout && !showRemotePanel && (
-            <header className="shrink-0 px-3 pt-2 pb-1">
-              <div className="v-glass-shell flex items-center justify-between gap-2 rounded-md px-3.5 py-2">
-                <CueformMark size={20} />
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    aria-label="Search"
-                    onClick={() => {
-                      closeDetail();
-                      setActiveTab('search');
-                    }}
-                    className={`v-glass-tile flex h-8 w-8 items-center justify-center rounded-md transition-colors ${
-                      activeTab === 'search' && !detailRoute
-                        ? 'border-acc/[0.38] bg-acc/[0.16] text-acc'
-                        : 'text-ink-2 hover:text-ink'
-                    }`}
-                  >
-                    <Search className="h-3.5 w-3.5" strokeWidth={1.7} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setRemoteModalOpen(true)}
-                    className="v-glass-tile inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-[12px] font-medium text-ink transition-colors hover:border-acc/[0.45]"
-                  >
-                    {isAndroid ? (
-                      <Monitor
-                        className="h-3.5 w-3.5 text-acc"
-                        strokeWidth={1.6}
-                      />
-                    ) : (
-                      <Smartphone
-                        className="h-3.5 w-3.5 text-acc"
-                        strokeWidth={1.6}
-                      />
-                    )}
-                    <span>Remote</span>
-                    {remoteStatus === 'connected' && (
-                      <span className="h-1.5 w-1.5 rounded-full bg-ok" />
-                    )}
-                  </button>
-                </div>
-              </div>
-            </header>
-          )}
-
-          <main
-            className={`min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain ${
-              isMobileLayout
-                ? showRemotePanel
-                  ? 'bg-transparent'
-                  : 'bg-transparent pb-[calc(10rem+env(safe-area-inset-bottom,0px))]'
-                : 'pb-[calc(var(--playerbar-h,96px)+1rem)] pr-1'
-            } ${showRemotePanel ? 'flex flex-col' : ''}`}
-          >
-            {offlineMode && (
-              <div
-                className={`mb-3 flex items-center justify-between gap-2 rounded-md border border-warn/[0.28] bg-ink/[0.05] px-4 py-2 text-xs text-ink ${
-                  isMobileLayout ? 'mx-3 mt-2' : ''
-                }`}
-              >
-                <span className="flex min-w-0 items-center gap-2 truncate">
-                  <WifiOff className="h-3.5 w-3.5 shrink-0 text-warn" strokeWidth={1.5} />
-                  <span className="truncate">
-                    Offline-only mode — playing downloaded tracks only
-                  </span>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => void setOfflineMode(false)}
-                  className="shrink-0 rounded-md bg-acc px-2.5 py-1 text-[12px] font-semibold text-on-acc transition-[filter] hover:brightness-110"
-                >
-                  Go online
-                </button>
-              </div>
-            )}
-
-            {updateInfo?.available && !updateDismissed && (
-              <div
-                className={`mb-3 flex items-center justify-between gap-3 rounded-md border border-acc/[0.3] bg-ink/[0.05] px-4 py-2 text-xs text-ink ${
-                  isMobileLayout ? 'mx-3 mt-2' : ''
-                }`}
-              >
-                <span className="flex min-w-0 items-center gap-2">
-                  <ArrowUpCircle
-                    className="h-4 w-4 shrink-0 text-acc"
-                    strokeWidth={1.5}
-                  />
-                  <span className="truncate tabular-nums">
-                    Cueform v{updateInfo.latestVersion ?? 'latest'} available
-                    (current v{updateInfo.currentVersion})
-                  </span>
-                </span>
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <button
-                    type="button"
-                    disabled={updateInstalling}
-                    onClick={() => void installUpdate()}
-                    className="inline-flex items-center gap-1 rounded-md bg-acc px-2.5 py-1 text-[12px] font-semibold text-on-acc transition-[filter] hover:brightness-110 disabled:opacity-50"
-                  >
-                    {updateInstalling && (
-                      <Loader2 className="h-3 w-3 animate-spin" strokeWidth={1.5} />
-                    )}
-                    <span>{updateInstalling ? 'Updating' : 'Update now'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Dismiss update banner"
-                    onClick={dismissUpdateBanner}
-                    className="rounded-[6px] p-1 text-ink-2 hover:bg-ink/[0.08] hover:text-ink"
-                  >
-                    <X className="h-3.5 w-3.5" strokeWidth={1.5} />
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {isAndroid && (!showRemotePanel || remoteStatus === 'unauthorized') && (
-              <RemoteBanner />
-            )}
-
-            {showRemotePanel ? (
-              <RemoteControlPanel />
-            ) : (
-              <div key={screenKey} className="screen-in min-h-full">
-                {renderMainContent()}
-              </div>
-            )}
-          </main>
-        </div>
-
-      </div>
-
-      {!isMobileLayout && !showRemotePanel && (
-        <>
-          <PlayerBar />
-          <DesktopStage />
-        </>
-      )}
-
-      {isMobileLayout && !showRemotePanel && (
-        <div className="fixed inset-x-0 bottom-0 z-20 flex flex-col border-t border-ink/[0.08] bg-canvas pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)]">
-          <PlayerBar />
-          <div>
-            <BottomNav
-              activeTab={activeTab}
-              onSelectTab={setActiveTab}
-              queueCount={queueCount}
-              downloadCount={completedDownloadCount}
-              className="w-full"
-            />
-          </div>
         </div>
       )}
 
-      {!nowPlayingOpenForGlow && <LyricsDrawer />}
+      {!nowPlayingOpen && <LyricsDrawer />}
       {isMobileLayout && !showRemotePanel && <NowPlayingSheet />}
       <BulkSelectionBar />
       <TrackContextMenu />
-      <ToastHost />
+      {!isMobileLayout && <TapeGhost />}
       <VesperMigrationPrompt />
       <DiagnosticsModal
         open={diagnosticsOpen}
