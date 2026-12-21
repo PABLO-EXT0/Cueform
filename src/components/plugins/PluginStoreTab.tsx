@@ -5,12 +5,11 @@ import {
   filterEntries,
   usePluginMarketStore,
 } from '../../stores/usePluginMarketStore';
+import '../shared/tapePages.css';
 import type { StoreEntry } from '../../types';
 
-const btn =
-  'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-[8px] border border-ink/[0.1] bg-soft px-3 text-xs font-medium text-ink transition-colors hover:bg-soft-2 disabled:cursor-not-allowed disabled:opacity-40';
-const btnGold =
-  'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-[8px] border border-acc/[0.36] bg-acc/[0.12] px-3 text-xs font-medium text-acc transition-colors hover:bg-acc/[0.2] disabled:cursor-not-allowed disabled:opacity-40';
+const btn = 'v-btn tp-btn';
+const btnGold = 'v-btn v-btn-primary tp-btn';
 
 interface Approval {
   kind: 'install' | 'update';
@@ -35,14 +34,14 @@ function ApprovalDialog({
       aria-label="Plugin permissions"
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4"
     >
-      <div className="max-h-[90vh] w-full max-w-md space-y-3 overflow-y-auto rounded-t-[12px] border border-ink/[0.12] bg-soft p-4 sm:rounded-[var(--r-card)]">
-        <h3 className="text-sm font-semibold text-ink">
+      <div className="tp-dialog space-y-3">
+        <h3 className="text-[22px] leading-tight text-ink">
           {kind === 'install'
             ? `Install ${entry.name} v${entry.version}?`
             : `${entry.name} requests new permissions`}
         </h3>
         {!entry.verified && (
-          <p className="flex items-start gap-2 rounded-[var(--r-row)] border border-acc/[0.36] bg-acc/[0.1] p-2 text-xs text-acc">
+          <p className="flex items-start gap-2 text-sm text-warn">
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
             Unverified: this plugin comes from a third-party repository. Only install it if you trust the source.
           </p>
@@ -101,14 +100,14 @@ export function PluginStoreTab() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-0 flex-1 basis-48">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-3" strokeWidth={1.5} />
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-3" />
           <input
             type="search"
             value={s.query}
             onChange={(e) => s.setQuery(e.target.value)}
             placeholder="Search plugins"
             aria-label="Search plugins"
-            className="h-9 w-full rounded-md border border-ink/[0.08] bg-canvas pl-8 pr-3 text-xs text-ink placeholder:text-ink-3 focus:outline-none"
+            className="v-input tp-input !pl-10"
           />
         </div>
         <button type="button" className={btn} disabled={s.loading} onClick={() => void s.checkUpdates()}>
@@ -118,55 +117,55 @@ export function PluginStoreTab() {
       </div>
 
       {s.restartRequired && (
-        <div role="status" className="flex items-center justify-between gap-2 rounded-[var(--r-row)] border border-acc/[0.36] bg-acc/[0.1] p-3 text-xs text-acc">
+        <div role="status" className="flex items-center justify-between gap-2 border-y border-line py-2 text-sm text-ink">
           <span>Restart Cueform to finish applying plugin changes.</span>
-          <button type="button" aria-label="Dismiss" onClick={s.dismissRestart}>
+          <button type="button" aria-label="Dismiss" className="tp-icon" onClick={s.dismissRestart}>
             <X className="h-3.5 w-3.5" strokeWidth={1.5} />
           </button>
         </div>
       )}
       {s.error && (
-        <div role="alert" className="flex items-start justify-between gap-2 rounded-[var(--r-row)] border border-bad/[0.4] bg-bad/[0.1] p-3 text-xs text-bad">
+        <div role="alert" className="flex items-start justify-between gap-2 border-y border-line py-2 text-sm text-bad">
           <span className="min-w-0 break-words">{s.error}</span>
-          <button type="button" aria-label="Dismiss error" onClick={s.clearError}>
+          <button type="button" aria-label="Dismiss error" className="tp-icon" onClick={s.clearError}>
             <X className="h-3.5 w-3.5" strokeWidth={1.5} />
           </button>
         </div>
       )}
 
       {visible.length === 0 ? (
-        <div className="rounded-[var(--r-row)] border border-dashed border-ink/[0.12] bg-canvas p-8 text-center text-xs text-ink-3">
+        <div className="border-t border-line py-8 text-sm text-ink-2">
           {s.loading ? 'Loading store...' : s.query ? 'No plugins match your search' : 'No plugins available'}
         </div>
       ) : (
-        <div className="grid gap-3">
+        <div>
           {visible.map((e) => {
             const busy = s.busyId === e.id;
             const hasUpdate = !!e.updateAvailable;
             return (
-              <div key={`${e.repoUrl}|${e.id}`} className="space-y-3 rounded-[var(--r-row)] border border-ink/[0.08] bg-canvas p-4">
+              <div key={`${e.repoUrl}|${e.id}`} className="space-y-2 border-t border-line py-4">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="text-sm font-semibold text-ink">{e.name}</h3>
-                  <span className="rounded-[4px] border border-ink/[0.08] bg-soft px-2 py-0.5 text-[12px] tabular-nums text-ink-2">
+                  <h3 className="text-[19px] text-ink">{e.name}</h3>
+                  <span className="text-xs tabular-nums text-ink-2">
                     v{e.installed ? e.installedVersion : e.version}
                   </span>
                   {hasUpdate && (
-                    <span className="rounded-[4px] border border-acc/[0.36] bg-acc/[0.14] px-2 py-0.5 text-[12px] font-medium text-acc">
+                    <span className="text-xs font-bold text-acc">
                       Update available: v{e.updateAvailable}
                     </span>
                   )}
                   {e.verified ? (
-                    <span className="inline-flex items-center gap-1 text-[12px] text-ink-2">
+                    <span className="inline-flex items-center gap-1 text-xs text-ink-2">
                       <ShieldCheck className="h-3 w-3 text-acc" strokeWidth={1.5} /> Verified
                     </span>
                   ) : (
-                    <span className="inline-flex items-center gap-1 rounded-[4px] border border-acc/[0.36] px-2 py-0.5 text-[12px] text-acc">
+                    <span className="inline-flex items-center gap-1 text-xs text-warn">
                       <AlertTriangle className="h-3 w-3" strokeWidth={1.5} /> Unverified
                     </span>
                   )}
                 </div>
                 <p className="break-words text-xs text-ink-2">{e.description}</p>
-                <p className="text-[12px] text-ink-3">by {e.author}</p>
+                <p className="text-xs text-ink-3">by {e.author}</p>
 
                 <div className="flex flex-wrap items-center gap-2">
                   {!e.installed ? (
@@ -195,7 +194,7 @@ export function PluginStoreTab() {
                       <button type="button" className={btn} disabled={busy} onClick={() => void s.uninstall(e.id)}>
                         <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} /> Uninstall
                       </button>
-                      <label className="ml-auto inline-flex min-h-9 items-center gap-2 text-xs text-ink-2">
+                      <label className="ml-auto inline-flex min-h-11 items-center gap-2 text-sm text-ink-2">
                         <input
                           type="checkbox"
                           checked={e.autoUpdate}
@@ -213,15 +212,15 @@ export function PluginStoreTab() {
         </div>
       )}
 
-      <section className="space-y-2 rounded-[var(--r-row)] border border-ink/[0.08] bg-canvas p-4">
-        <h3 className="text-sm font-semibold text-ink">Repositories</h3>
+      <section className="space-y-3 border-t border-line pt-5">
+        <h2 className="text-ink">Repositories</h2>
         <ul className="space-y-1.5">
           {s.repos.map((r) => (
             <li key={r.url} className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="min-w-0 break-all text-ink-2">
                 {r.url}
                 {r.url === official && ' (official)'}
-                {!r.official && ' · unverified'}
+                {!r.official && ' (unverified)'}
                 {r.error && <span className="block text-bad">{r.error}</span>}
               </span>
               {!r.official && (
@@ -246,13 +245,13 @@ export function PluginStoreTab() {
             onChange={(e) => setRepoUrl(e.target.value)}
             placeholder="https://example.com/index.json"
             aria-label="Repository URL"
-            className="h-9 min-w-0 flex-1 basis-48 rounded-md border border-ink/[0.08] bg-soft px-3 text-xs text-ink placeholder:text-ink-3 focus:outline-none"
+            className="v-input tp-input !w-auto min-w-0 flex-1 basis-48"
           />
           <button type="submit" className={btn} disabled={!repoUrl.trim()}>
             Add repository
           </button>
         </form>
-        <p className="text-[12px] text-ink-3">Plugins from third-party repositories are unverified.</p>
+        <p className="text-xs text-ink-3">Plugins from third-party repositories are unverified.</p>
       </section>
 
       {approval && (
