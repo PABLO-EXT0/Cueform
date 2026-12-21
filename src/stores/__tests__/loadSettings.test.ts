@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { getSetting, setSetting } from '../../services/tauri';
+import { getSetting, setNormalization, setPlaybackSpeed, setSetting } from '../../services/tauri';
 import { useSettingsStore } from '../useSettingsStore';
 
 vi.mock('../../services/tauri', () => ({
@@ -7,6 +7,8 @@ vi.mock('../../services/tauri', () => ({
   getSetting: vi.fn(async () => null),
   setSetting: vi.fn(async () => {}),
   hasYtmusicCookie: vi.fn(async () => false),
+  setPlaybackSpeed: vi.fn(async () => {}),
+  setNormalization: vi.fn(async () => {}),
 }));
 
 beforeEach(() => {
@@ -34,5 +36,22 @@ describe('theme setting', () => {
     vi.mocked(getSetting).mockImplementation(async (key) => (key === 'ui_theme' ? saved : null));
     await useSettingsStore.getState().loadSettings();
     expect(useSettingsStore.getState().theme).toBe(expected);
+  });
+});
+
+describe('sound settings at launch', () => {
+  it('hands saved speed and even volume to the player', async () => {
+    const saved: Record<string, string> = { playback_speed: '1.25', normalization: 'true' };
+    vi.mocked(getSetting).mockImplementation(async (key) => saved[key] ?? null);
+    await useSettingsStore.getState().loadSettings();
+    expect(setPlaybackSpeed).toHaveBeenCalledWith(1.25);
+    expect(setNormalization).toHaveBeenCalledWith(true);
+  });
+
+  it('leaves the player alone when nothing was saved', async () => {
+    vi.mocked(getSetting).mockImplementation(async () => null);
+    await useSettingsStore.getState().loadSettings();
+    expect(setPlaybackSpeed).not.toHaveBeenCalled();
+    expect(setNormalization).not.toHaveBeenCalled();
   });
 });

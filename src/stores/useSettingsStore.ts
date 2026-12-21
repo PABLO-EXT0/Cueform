@@ -514,6 +514,11 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => {
             hideShorts,
           }),
         });
+
+        // The player starts at normal speed with even volume off, whatever was saved.
+        const { playbackSpeed, normalization } = get();
+        if (playbackSpeed !== 1) await setPlaybackSpeedIpc(playbackSpeed);
+        if (normalization) await setNormalizationIpc(true);
       } catch (err) {
         set({ error: toErrorMessage(err) });
       }
