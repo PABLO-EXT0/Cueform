@@ -49,7 +49,9 @@ export function pair(main: Rgb, second: Rgb): CoverColors {
   for (let i = 0; i < 12 && contrast(pop, ground) < 3; i += 1) {
     pop = mix(pop, ink, 0.12);
   }
-  const tinted = mix(ink, main, 0.08);
+  // Checked as whole numbers, which is what gets painted.
+  ground = ground.map(Math.round) as Rgb;
+  const tinted = mix(ink, main, 0.08).map(Math.round) as Rgb;
   return { ground: css(ground), ink: css(contrast(tinted, ground) >= 4.5 ? tinted : ink), pop: css(pop) };
 }
 

@@ -12,11 +12,9 @@ import {
 } from '../../services/vesperMigration';
 import { useToastStore } from '../../stores/useToastStore';
 
-const CARD_BTN_CLASS =
-  'rounded-md border border-ink/[0.12] bg-ink/[0.06] px-3 py-1.5 text-xs text-ink transition-colors hover:border-ink/[0.18] hover:bg-ink/[0.11] disabled:opacity-50';
+const CARD_BTN_CLASS = 'v-btn min-h-11! text-sm!';
 
-const CARD_BTN_ACCENT_CLASS =
-  'rounded-md bg-acc px-3 py-1.5 text-xs font-semibold text-on-acc transition-all hover:brightness-110 disabled:opacity-50';
+const CARD_BTN_ACCENT_CLASS = 'v-btn v-btn-primary min-h-11! text-sm!';
 
 /**
  * One-time Vesper migration helper, mounted once at the app root.
@@ -102,9 +100,9 @@ export function VesperMigrationPrompt() {
     <div
       role="dialog"
       aria-labelledby="vesper-migration-title"
-      className="fixed inset-x-4 bottom-36 z-50 mx-auto max-w-md space-y-3 rounded-md border border-ink/[0.08] bg-canvas p-4 text-ink shadow-2xl"
+      className="fixed inset-x-4 bottom-52 z-50 mx-auto max-h-[60vh] max-w-md space-y-3 overflow-y-auto rounded-[var(--r-sheet)] border border-line bg-canvas p-4 text-ink shadow-[var(--shadow-pop)] md:bottom-36"
     >
-      <h2 id="vesper-migration-title" className="text-base font-semibold">
+      <h2 id="vesper-migration-title" className="text-2xl">
         Move your Vesper library
       </h2>
 
@@ -116,7 +114,7 @@ export function VesperMigrationPrompt() {
           </button>
         </li>
         <li>
-          <span>2) In Vesper, go to Settings › Transfer and export</span>
+          <span>2) In Vesper, go to Settings, then Transfer and export</span>
         </li>
         <li className="flex flex-wrap items-center justify-between gap-2">
           <span>3) Tap &ldquo;Import&rdquo; here</span>
@@ -131,10 +129,10 @@ export function VesperMigrationPrompt() {
         </li>
       </ol>
 
-      {openError && <p role="alert" className="text-xs text-bad">{openError}</p>}
+      {openError && <p role="alert" className="text-sm text-bad">{openError}</p>}
       {report && <p role="status" className="whitespace-pre-wrap text-sm">{report}</p>}
 
-      <p className="text-xs text-ink-2">
+      <p className="text-sm text-ink-2">
         Downloaded songs come across. Account sign-ins need signing in again.
       </p>
 
