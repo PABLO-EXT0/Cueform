@@ -284,6 +284,20 @@ export function PlayerBar() {
     setSwipeOffsetX(0);
   }
 
+  // Floating things elsewhere (the selection bar) sit above the player, whose height varies.
+  const deckRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = deckRef.current;
+    if (!el) return;
+    const root = document.documentElement.style;
+    const ro = new ResizeObserver(() => root.setProperty('--playerbar-h', `${el.offsetHeight}px`));
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      root.removeProperty('--playerbar-h');
+    };
+  }, [isMobileLayout]);
+
   const likeButton = (size: string) =>
     track && (
       <button
@@ -391,7 +405,7 @@ export function PlayerBar() {
   const onLyricsPage = activeTab === 'lyrics' && !detailOpen;
 
   return (
-    <div className="relative z-20 shrink-0 select-none bg-soft">
+    <div ref={deckRef} className="relative z-20 shrink-0 select-none bg-soft">
       {mediaMode === 'video' && videoExpanded && !onLyricsPage && (
         <section
           aria-label="Video stage"
