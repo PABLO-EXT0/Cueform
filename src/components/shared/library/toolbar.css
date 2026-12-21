@@ -1,0 +1,7 @@
+/* Buttons of the list tools and coloured headers. Colours stay with v-btn so `.flood` can restyle them. */
+.v-btn.lib-btn { min-height: 44px; gap: 9px; border-color: transparent; padding: 0 17px; font-size: 15px; font-weight: 650; white-space: nowrap; }
+.v-btn.lib-btn:hover:not(:disabled) { border-color: transparent; }
+.v-btn.lib-btn > svg { width: 18px; height: 18px; flex-shrink: 0; }
+@media (max-width: 767px) {
+  .v-btn.lib-btn { padding: 0 14px; }
+}

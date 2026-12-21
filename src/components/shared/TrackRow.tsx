@@ -5,8 +5,9 @@ import {
   Download,
   Heart,
   Loader2,
-  MoreVertical,
+  MoreHorizontal,
   Music2,
+  Play,
   Trash2,
   Volume2,
 } from 'lucide-react';
@@ -21,6 +22,8 @@ import type { Track } from '../../types';
 import { triggerHaptic } from '../../utils/haptics';
 import { formatDurationMs } from './format';
 import { Art } from './Art';
+import { tapeSource } from '../tape/tapeDrag';
+import './tracks.css';
 
 export interface TrackRowProps {
   track: Track;
@@ -45,10 +48,10 @@ const entranceSeen = new Set<string>();
 function formatTrackRowQuality(mimeType?: string, bitrate?: number): string | undefined {
   const mime = (mimeType ?? '').toLowerCase();
   if (mime.includes('flac')) {
-    return bitrate && bitrate > 500 ? `FLAC · ${bitrate} kbps` : 'FLAC';
+    return bitrate && bitrate > 500 ? `FLAC ${bitrate} kbps` : 'FLAC';
   }
   if (mime.includes('alac')) {
-    return bitrate && bitrate > 500 ? `ALAC · ${bitrate} kbps` : 'ALAC';
+    return bitrate && bitrate > 500 ? `ALAC ${bitrate} kbps` : 'ALAC';
   }
   return bitrate ? `${bitrate} kbps` : undefined;
 }
@@ -140,9 +143,10 @@ export const TrackRow = memo(function TrackRow({
     void usePlayerStore.getState().play(track, queue);
   };
 
-  const secondaryLine =
-    subtitle ??
-    [track.artists.join(', '), track.album].filter(Boolean).join(' · ');
+  const secondaryLine = subtitle ?? track.artists.join(', ');
+  // Rows with edit buttons are too crowded for one line when narrow, so the buttons move below.
+  const editable = Boolean(onMoveUp || onMoveDown || onRemove);
+  const artSize = `max(32px, calc(var(--row-h) - ${compact ? 20 : 16}px))`;
 
   const isDownloading =
     downloadItem?.status === 'queued' || downloadItem?.status === 'downloading';
@@ -180,35 +184,28 @@ export const TrackRow = memo(function TrackRow({
 
   return (
     <div
+      ref={tapeSource({ label: track.title, load: () => [track] })}
       onTouchStart={handleTouchStart}
       onTouchMove={clearLongPress}
       onTouchEnd={clearLongPress}
       onTouchCancel={clearLongPress}
       style={{ '--i': Math.min(index ?? 0, 12) } as CSSProperties}
-      className={`tr-row ${animateEntrance ? 'tr-row-enter' : ''} group flex items-center justify-between gap-2 rounded-[var(--r-row)] border px-2 ${
-        compact ? 'py-1' : 'py-1.5'
-      } ${
-        selectionMode && isSelected
-          ? 'border-acc/[0.45] bg-acc/[0.14]'
-          : isActive
-            ? 'tr-row-active border-acc/[0.38] bg-acc/[0.11]'
-            : 'border-transparent hover:border-ink/[0.09] hover:bg-ink/[0.06]'
-      }`}
+      className={`tr-row tk-row @container ${animateEntrance ? 'tr-row-enter' : ''} group flex items-center gap-1 px-1 ${
+        editable ? 'flex-wrap' : ''
+      } ${selectionMode && isSelected ? 'tk-selected' : ''} ${isActive ? 'tr-row-active' : ''}`}
     >
       <button
         type="button"
         aria-pressed={selectionMode ? isSelected : undefined}
         onClick={handleRowPlay}
         style={{ columnGap: 'var(--row-gap)' }}
-        className="flex min-h-[44px] min-w-0 flex-1 items-center text-left"
+        className="flex min-h-[44px] min-w-0 flex-1 items-center self-stretch text-left"
       >
         {selectionMode && (
           <span
             aria-hidden="true"
-            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-[6px] border transition-colors ${
-              isSelected
-                ? 'border-acc bg-acc text-on-acc'
-                : 'border-ink/[0.28] bg-ink/[0.05] text-transparent'
+            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-[4px] border ${
+              isSelected ? 'border-acc bg-acc text-on-acc' : 'border-ink-3 text-transparent'
             }`}
           >
             <Check className="h-3.5 w-3.5" strokeWidth={2.5} />
@@ -216,87 +213,59 @@ export const TrackRow = memo(function TrackRow({
         )}
         {index !== undefined && (
           <span className="flex w-6 shrink-0 items-center justify-center text-xs tabular-nums text-ink-3">
-            {isActive ? (
-              <Volume2 className="h-4 w-4 text-acc" strokeWidth={1.5} />
-            ) : (
-              index + 1
-            )}
+            {isActive ? <Volume2 className="h-4 w-4 text-acc" strokeWidth={1.8} /> : index + 1}
           </span>
         )}
 
         {showArtwork && (
-          <div
-            style={{
-              width: compact ? 'max(32px, calc(var(--row-h) - 16px))' : 'max(32px, calc(var(--row-h) - 12px))',
-              height: compact ? 'max(32px, calc(var(--row-h) - 16px))' : 'max(32px, calc(var(--row-h) - 12px))',
-            }}
-            className="relative flex shrink-0 items-center justify-center overflow-hidden rounded-md border border-ink/[0.1] bg-ink/[0.06]"
+          <span
+            style={{ width: artSize, height: artSize }}
+            className="relative flex shrink-0 items-center justify-center overflow-hidden rounded-[3px] bg-soft-2"
           >
             {track.artworkUrl ? (
-              <Art
-                src={track.artworkUrl}
-                alt={track.title}
-                loading="lazy"
-                className="h-full w-full object-cover"
-              />
+              <Art src={track.artworkUrl} alt={track.title} loading="lazy" className="h-full w-full object-cover" />
             ) : (
               <Music2 className="h-4 w-4 text-ink-3" strokeWidth={1.5} />
             )}
-            {isActive && index === undefined && (
-              <span className="absolute inset-0 flex items-center justify-center bg-black/60">
-                <Volume2 className="h-4 w-4 text-acc" strokeWidth={1.5} />
+            {isActive && index === undefined ? (
+              <span className="absolute inset-0 flex items-center justify-center bg-black/60 text-white">
+                <Volume2 className="h-4 w-4" strokeWidth={1.8} />
               </span>
+            ) : (
+              !selectionMode && (
+                <span
+                  aria-hidden="true"
+                  className="absolute inset-0 hidden items-center justify-center bg-black/60 text-white md:group-hover:flex"
+                >
+                  <Play className="h-4 w-4 fill-current" strokeWidth={1.5} />
+                </span>
+              )
             )}
-          </div>
-        )}
-
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5">
-            <p
-              className={`truncate text-sm font-medium ${
-                isActive ? 'text-acc' : 'text-ink'
-              }`}
-            >
-              {track.title}
-            </p>
-            {track.explicit && (
-              <span className="shrink-0 rounded-[4px] border border-ink/[0.14] bg-ink/[0.07] px-1 py-0.5 text-[12px] font-medium leading-none text-ink-2">
-                E
-              </span>
-            )}
-          </div>
-          <p className="truncate text-xs text-ink-2">
-            {secondaryLine || 'Unknown artist'}
-          </p>
-        </div>
-      </button>
-
-      <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
-        {effectiveBitrateTag && (
-          <span className="hidden rounded-[4px] border border-acc/[0.36] bg-acc/[0.1] px-1.5 py-0.5 text-[12px] font-medium tabular-nums text-acc sm:inline-block">
-            {effectiveBitrateTag}
           </span>
         )}
 
-        <span className="hidden min-w-[40px] pr-1.5 text-right text-xs tabular-nums text-ink-3 sm:inline">
-          {formatDurationMs(track.durationMs)}
+        <span className="block min-w-0 flex-1">
+          <span className="flex items-center gap-1.5">
+            <span className={`truncate text-base font-semibold leading-tight ${isActive ? 'text-acc' : 'text-ink'}`}>
+              {track.title}
+            </span>
+            {track.explicit && (
+              <span className="shrink-0 rounded-[3px] bg-soft-2 px-1 text-xs font-semibold leading-tight text-ink-2">E</span>
+            )}
+          </span>
+          <span className="block truncate text-sm leading-tight text-ink-2">{secondaryLine || 'Unknown artist'}</span>
         </span>
 
-        <button
-          type="button"
-          aria-label={isLiked ? `Unlike ${track.title}` : `Like ${track.title}`}
-          aria-pressed={isLiked}
-          onClick={() => void toggleLike(track)}
-          className={`flex min-h-[40px] min-w-[36px] items-center justify-center rounded-md transition-colors hover:bg-ink/[0.08] ${
-            isLiked ? 'text-acc' : 'text-ink-3 hover:text-ink'
-          }`}
-        >
-          <Heart
-            className={`h-4 w-4 ${isLiked ? 'fill-current' : ''}`}
-            strokeWidth={1.5}
-          />
-        </button>
+        {effectiveBitrateTag && (
+          <span className="hidden shrink-0 pr-2 text-xs tabular-nums text-ink-3 @lg:inline">{effectiveBitrateTag}</span>
+        )}
 
+        {track.album && !subtitle && (
+          <span className="hidden w-[34%] shrink-0 truncate pr-3 text-sm text-ink-2 @2xl:block">{track.album}</span>
+        )}
+      </button>
+
+      <div className={`flex shrink-0 items-center ${editable ? 'basis-full justify-end @xl:basis-auto' : ''}`}>
         <button
           type="button"
           aria-label={
@@ -306,68 +275,47 @@ export const TrackRow = memo(function TrackRow({
                 ? `${track.title} downloaded`
                 : `Download ${track.title}`
           }
-          title={
-            isDownloading
-              ? 'Cancel download'
-              : isCompleted
-                ? 'Downloaded offline'
-                : 'Download track'
-          }
+          title={isDownloading ? 'Cancel download' : isCompleted ? 'Downloaded offline' : 'Download track'}
           onClick={handleDownloadClick}
-          className={`flex min-h-[40px] min-w-[36px] items-center justify-center gap-1 rounded-md px-1.5 transition-colors hover:bg-ink/[0.08] ${
-            isCompleted
-              ? 'text-ok'
-              : isDownloading
-                ? 'text-acc'
-                : 'text-ink-3 hover:text-ink'
-          }`}
+          className={`tk-icon gap-1 ${isCompleted || isDownloading ? 'text-acc' : ''} ${isDownloading ? 'px-1' : ''}`}
         >
           {isDownloading ? (
             <>
-              <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.5} />
-              {downloadPercent !== null && (
-                <span className="text-[12px] tabular-nums">{downloadPercent}%</span>
-              )}
+              <Loader2 className="h-[18px] w-[18px] animate-spin" strokeWidth={1.7} />
+              {downloadPercent !== null && <span className="text-xs tabular-nums">{downloadPercent}%</span>}
             </>
           ) : isCompleted ? (
-            <Check className="h-4 w-4" strokeWidth={1.5} />
+            <Check className="h-[18px] w-[18px]" strokeWidth={2} />
           ) : (
-            <Download className="h-4 w-4" strokeWidth={1.5} />
+            <Download className="h-[18px] w-[18px]" strokeWidth={1.7} />
           )}
         </button>
 
+        <button
+          type="button"
+          aria-label={isLiked ? `Unlike ${track.title}` : `Like ${track.title}`}
+          aria-pressed={isLiked}
+          onClick={() => void toggleLike(track)}
+          className={`tk-icon ${isLiked ? 'text-acc' : ''}`}
+        >
+          <Heart className={`h-[18px] w-[18px] ${isLiked ? 'fill-current' : ''}`} strokeWidth={1.7} />
+        </button>
+
         {onMoveUp && (
-          <button
-            type="button"
-            aria-label={`Move ${track.title} up`}
-            disabled={disableMoveUp}
-            onClick={onMoveUp}
-            className="flex min-h-[40px] min-w-[32px] items-center justify-center rounded-md text-ink-3 transition-colors hover:bg-ink/[0.08] hover:text-ink disabled:opacity-30"
-          >
-            <ChevronUp className="h-4 w-4" strokeWidth={1.5} />
+          <button type="button" aria-label={`Move ${track.title} up`} disabled={disableMoveUp} onClick={onMoveUp} className="tk-icon">
+            <ChevronUp className="h-[18px] w-[18px]" strokeWidth={1.7} />
           </button>
         )}
 
         {onMoveDown && (
-          <button
-            type="button"
-            aria-label={`Move ${track.title} down`}
-            disabled={disableMoveDown}
-            onClick={onMoveDown}
-            className="flex min-h-[40px] min-w-[32px] items-center justify-center rounded-md text-ink-3 transition-colors hover:bg-ink/[0.08] hover:text-ink disabled:opacity-30"
-          >
-            <ChevronDown className="h-4 w-4" strokeWidth={1.5} />
+          <button type="button" aria-label={`Move ${track.title} down`} disabled={disableMoveDown} onClick={onMoveDown} className="tk-icon">
+            <ChevronDown className="h-[18px] w-[18px]" strokeWidth={1.7} />
           </button>
         )}
 
         {onRemove && (
-          <button
-            type="button"
-            aria-label={`Remove ${track.title}`}
-            onClick={onRemove}
-            className="flex min-h-[40px] min-w-[36px] items-center justify-center rounded-md text-ink-3 transition-colors hover:bg-ink/[0.08] hover:text-bad"
-          >
-            <Trash2 className="h-4 w-4" strokeWidth={1.5} />
+          <button type="button" aria-label={`Remove ${track.title}`} onClick={onRemove} className="tk-icon hover:!text-bad">
+            <Trash2 className="h-[18px] w-[18px]" strokeWidth={1.7} />
           </button>
         )}
 
@@ -375,10 +323,14 @@ export const TrackRow = memo(function TrackRow({
           type="button"
           aria-label={`More actions for ${track.title}`}
           onClick={() => useNavigationStore.getState().openContextMenu(track)}
-          className="flex min-h-[40px] min-w-[36px] items-center justify-center rounded-md text-ink-3 transition-colors hover:bg-ink/[0.08] hover:text-ink"
+          className="tk-icon"
         >
-          <MoreVertical className="h-4 w-4" strokeWidth={1.5} />
+          <MoreHorizontal className="h-[18px] w-[18px]" strokeWidth={1.7} />
         </button>
+
+        <span className="hidden w-12 text-right text-sm tabular-nums text-ink-2 @md:inline">
+          {formatDurationMs(track.durationMs)}
+        </span>
       </div>
     </div>
   );

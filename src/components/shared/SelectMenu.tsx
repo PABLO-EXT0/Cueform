@@ -20,7 +20,7 @@ interface SelectMenuProps<T extends string = string> {
   buttonClassName?: string;
 }
 
-/** Custom frosted-glass dropdown replacing native OS `<select>` menus. */
+/** Custom dropdown replacing native OS `<select>` menus. */
 export function SelectMenu<T extends string = string>({
   id,
   ariaLabel,
@@ -109,14 +109,14 @@ export function SelectMenu<T extends string = string>({
         disabled={disabled}
         onClick={() => setOpen((prev) => !prev)}
         onKeyDown={handleButtonKeyDown}
-        className={`inline-flex min-h-[38px] w-full items-center justify-between gap-2 rounded-[8px] border border-ink/[0.08] bg-soft px-3.5 py-1.5 text-left text-xs font-medium text-ink transition-colors hover:border-ink/[0.16] hover:bg-soft-2 focus:border-acc focus:outline-none disabled:cursor-not-allowed disabled:opacity-45 ${
-          open ? 'border-acc/[0.5] bg-ink/[0.1]' : ''
+        className={`inline-flex min-h-11 w-full items-center justify-between gap-2 rounded-[6px] px-3.5 text-left text-sm font-semibold text-ink hover:bg-soft-2 disabled:cursor-not-allowed disabled:opacity-45 md:min-h-9 ${
+          open ? 'bg-soft-2' : 'bg-soft'
         } ${buttonClassName}`}
       >
         <span className="min-w-0 truncate">{displayLabel}</span>
         <ChevronDown
-          className={`h-3.5 w-3.5 shrink-0 text-ink-2 transition-transform duration-150 ${
-            open ? 'rotate-180 text-acc' : ''
+          className={`h-4 w-4 shrink-0 text-ink-2 transition-transform duration-150 ${
+            open ? 'rotate-180' : ''
           }`}
           strokeWidth={1.75}
         />
@@ -127,7 +127,7 @@ export function SelectMenu<T extends string = string>({
           id={listboxId}
           role="listbox"
           aria-label={ariaLabel}
-          className={`absolute top-full z-40 mt-1.5 max-h-64 min-w-[200px] overflow-y-auto rounded-[8px] border border-ink/[0.14] bg-soft-2 p-1.5 ${
+          className={`absolute top-full z-40 mt-1.5 max-h-64 min-w-[200px] overflow-y-auto rounded-[8px] border border-line bg-canvas p-1.5 shadow-[var(--shadow-pop)] ${
             align === 'right' ? 'right-0' : 'left-0'
           }`}
         >
@@ -144,12 +144,12 @@ export function SelectMenu<T extends string = string>({
                   onChange(opt.value);
                   setOpen(false);
                 }}
-                className={`flex cursor-pointer items-center justify-between gap-2.5 rounded-[8px] px-3 py-2 text-xs transition-colors ${
+                className={`flex cursor-pointer items-center justify-between gap-2.5 min-h-11 whitespace-nowrap rounded-[6px] px-3 text-sm md:min-h-9 ${
                   isSelected
-                    ? 'bg-acc/[0.16] font-semibold text-acc'
+                    ? 'bg-soft font-semibold text-acc'
                     : isHighlighted
-                      ? 'bg-ink/[0.09] text-ink'
-                      : 'text-ink hover:bg-ink/[0.07]'
+                      ? 'bg-soft text-ink'
+                      : 'text-ink hover:bg-soft'
                 }`}
               >
                 <span className="min-w-0 truncate">

@@ -5,6 +5,7 @@ import { useSelectionStore } from '../../stores/useSelectionStore';
 import { useToastStore } from '../../stores/useToastStore';
 import { mediaKey } from '../../stores/utils';
 import type { Track } from '../../types';
+import './library/toolbar.css';
 
 interface SelectTracksButtonProps {
   tracks: Track[];
@@ -32,35 +33,23 @@ export function SelectTracksButton({
 
   if (!selectionMode) {
     return (
-      <button
-        type="button"
-        onClick={() => enterSelectionMode()}
-        className={`inline-flex h-8 items-center gap-1.5 rounded-[8px] border border-ink/[0.08] bg-soft px-3 text-xs font-medium text-ink transition-colors hover:bg-soft-2 ${className}`}
-      >
-        <CheckSquare className="h-3.5 w-3.5 text-acc" strokeWidth={1.5} />
+      <button type="button" onClick={() => enterSelectionMode()} className={`v-btn lib-btn ${className}`}>
+        <Check strokeWidth={2} />
         <span>Select</span>
       </button>
     );
   }
 
   return (
-    <div className={`inline-flex items-center gap-1.5 ${className}`}>
+    <div className={`inline-flex items-center gap-2 ${className}`}>
       {tracks.length > 0 && !allSelected && (
-        <button
-          type="button"
-          onClick={() => selectAll(tracks)}
-          className="inline-flex h-8 items-center gap-1.5 rounded-[8px] border border-acc/[0.45] bg-soft-2 px-3 text-xs font-medium text-acc transition-colors hover:bg-line"
-        >
-          <CheckSquare className="h-3.5 w-3.5" strokeWidth={1.5} />
+        <button type="button" onClick={() => selectAll(tracks)} className="v-btn lib-btn">
+          <CheckSquare strokeWidth={1.8} />
           <span>Select all</span>
         </button>
       )}
-      <button
-        type="button"
-        onClick={() => exitSelectionMode()}
-        className="inline-flex h-8 items-center gap-1 rounded-[8px] border border-ink/[0.08] bg-soft px-2.5 text-xs font-medium text-ink-2 transition-colors hover:bg-soft-2 hover:text-ink"
-      >
-        <X className="h-3.5 w-3.5" strokeWidth={1.5} />
+      <button type="button" onClick={() => exitSelectionMode()} className="v-btn lib-btn">
+        <X strokeWidth={1.8} />
         <span>Cancel</span>
       </button>
     </div>
@@ -185,17 +174,17 @@ export function BulkSelectionBar() {
       <div
         role="region"
         aria-label="Bulk track selection"
-        className="fixed bottom-[104px] left-1/2 z-40 flex w-[calc(100%-24px)] max-w-md -translate-x-1/2 items-center justify-between gap-3 rounded-[var(--r-card)] border border-acc/[0.4] bg-soft px-4 py-2.5 shadow-lg md:bottom-[84px]"
+        className="fixed bottom-[calc(11rem+env(safe-area-inset-bottom,0px))] left-1/2 z-40 flex w-[calc(100%-24px)] max-w-md -translate-x-1/2 items-center justify-between gap-3 rounded-[6px] border border-line bg-canvas px-4 py-2 shadow-[var(--shadow-pop)] md:bottom-[calc(var(--playerbar-h,96px)+12px)]"
       >
         <div className="flex min-w-0 items-center gap-2">
-          <span className="text-xs font-semibold tabular-nums text-ink">
+          <span className="text-sm font-semibold tabular-nums text-ink">
             {count} selected
           </span>
           {count > 0 && (
             <button
               type="button"
               onClick={clearSelection}
-              className="text-[12px] font-medium text-ink-2 hover:text-ink"
+              className="min-h-11 px-2 text-sm font-medium text-ink-2 hover:text-ink md:min-h-9"
             >
               Clear
             </button>
@@ -207,7 +196,7 @@ export function BulkSelectionBar() {
             type="button"
             disabled={count === 0 || submitting}
             onClick={() => setPickerOpen(true)}
-            className="inline-flex min-h-[34px] items-center gap-1.5 rounded-md bg-acc px-3 py-1.5 text-xs font-semibold text-on-acc transition-colors hover:bg-acc disabled:opacity-40"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-[6px] bg-acc px-3 text-sm font-semibold text-on-acc hover:brightness-110 disabled:opacity-40 md:min-h-9"
           >
             <ListPlus className="h-3.5 w-3.5" strokeWidth={1.75} />
             <span>Add to playlist</span>
@@ -216,7 +205,7 @@ export function BulkSelectionBar() {
           <button
             type="button"
             onClick={exitSelectionMode}
-            className="inline-flex min-h-[34px] items-center rounded-md border border-ink/[0.08] bg-soft px-3 py-1.5 text-xs font-medium text-ink-2 transition-colors hover:text-ink"
+            className="inline-flex min-h-11 items-center rounded-[6px] bg-soft px-3 text-sm font-semibold text-ink hover:bg-soft-2 md:min-h-9"
           >
             Cancel
           </button>
@@ -233,11 +222,11 @@ export function BulkSelectionBar() {
             aria-modal="true"
             aria-label="Add selected songs to playlist"
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-t-[16px] border border-ink/[0.1] bg-soft p-4 md:rounded-[var(--r-card)]"
+            className="w-full max-w-md rounded-t-[var(--r-sheet)] border border-line bg-canvas p-4 md:rounded-[var(--r-card)]"
           >
             <div className="mb-3 flex items-center justify-between border-b border-ink/[0.08] pb-3">
               <div>
-                <h2 className="text-sm font-semibold text-ink">
+                <h2 className="text-xl text-ink">
                   Add {count} {count === 1 ? 'song' : 'songs'} to playlist
                 </h2>
                 <p className="text-xs text-ink-2">
@@ -248,7 +237,7 @@ export function BulkSelectionBar() {
                 type="button"
                 aria-label="Close playlist picker"
                 onClick={() => setPickerOpen(false)}
-                className="flex h-8 w-8 items-center justify-center rounded-md text-ink-2 hover:bg-soft hover:text-ink"
+                className="flex h-11 w-11 items-center justify-center rounded-md text-ink-2 hover:bg-soft hover:text-ink md:h-9 md:w-9"
               >
                 <X className="h-4 w-4" strokeWidth={1.5} />
               </button>
@@ -268,7 +257,7 @@ export function BulkSelectionBar() {
                     onClick={() =>
                       void handleAddAllToPlaylist(playlist.id, playlist.title)
                     }
-                    className="flex w-full items-center justify-between rounded-md px-3 py-2.5 text-left text-sm text-ink transition-colors hover:bg-soft disabled:opacity-50"
+                    className="flex w-full items-center justify-between min-h-11 rounded-md px-3 py-2.5 text-left text-sm text-ink hover:bg-soft disabled:opacity-50"
                   >
                     <span className="truncate">{playlist.title}</span>
                     {donePlaylistId === playlist.id ? (
@@ -292,12 +281,12 @@ export function BulkSelectionBar() {
                 value={newPlaylistTitle}
                 onChange={(e) => setNewPlaylistTitle(e.target.value)}
                 placeholder="New playlist name"
-                className="min-w-0 flex-1 rounded-md border border-ink/[0.08] bg-canvas px-3 py-2 text-xs text-ink placeholder:text-ink-3 outline-none focus:border-acc/[0.5]"
+                className="v-input min-h-11 min-w-0 flex-1 px-3 text-sm placeholder:text-ink-3"
               />
               <button
                 type="submit"
                 disabled={!newPlaylistTitle.trim() || submitting}
-                className="inline-flex shrink-0 items-center gap-1 rounded-md bg-acc px-3 py-2 text-xs font-semibold text-on-acc transition-colors hover:bg-acc disabled:opacity-40"
+                className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-[6px] bg-acc px-3 text-sm font-semibold text-on-acc hover:brightness-110 disabled:opacity-40"
               >
                 <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
                 <span>Create</span>

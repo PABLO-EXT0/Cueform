@@ -94,7 +94,7 @@ export function ArtGestures({ children, onPrev, onNext, onSeekBy, canSeek = true
           <span
             key={flash.key}
             aria-live="polite"
-            className={`rise pointer-events-none absolute top-1/2 -translate-y-1/2 rounded-md bg-black/60 px-3 py-1.5 text-sm font-semibold text-ink ${
+            className={`rise pointer-events-none absolute top-1/2 -translate-y-1/2 rounded-md bg-black/60 px-3 py-1.5 text-sm font-semibold text-white ${
               flash.side === 'left' ? 'left-4' : 'right-4'
             }`}
           >

@@ -118,12 +118,13 @@ describe('QueueList', () => {
 
   it('summarizes time left, hides save without a handler and keeps the current track out of the draggable rows', () => {
     const html = renderToStaticMarkup(<QueueList {...props} />);
-    expect(html).toContain('1 track left');
-    expect(html).toContain('5 min remaining'); // 90 s rest of current + 180 s next = 4.5 min, rounded up
+    expect(html).toContain('1 song left');
+    expect(html).toContain('Ends at ');
+    expect(html).toContain('Plays at ');
     expect(html).not.toContain('Save as playlist');
     expect(html).toContain('Reorder Title c');
     expect(html).not.toContain('Reorder Title b');
-    expect(html).toContain('Played · 1');
+    expect(html).toContain('Played songs: 1');
   });
 
   it('keeps played rows opaque, hides swipe panels at rest and gives played rows a drag handle', () => {
@@ -137,7 +138,7 @@ describe('QueueList', () => {
   it('shows save when a handler is provided and hides the header when compact', () => {
     const html = renderToStaticMarkup(<QueueList {...props} compact onSave={async () => true} />);
     expect(html).toContain('Save as playlist');
-    expect(html).not.toContain('tracks left');
+    expect(html).not.toContain('songs left');
   });
 
   it('renders the empty state', () => {

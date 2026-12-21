@@ -146,7 +146,7 @@ export function TrackContextMenu() {
     <ActionSheet label={`Track options for ${track.title}`} onClose={closeContextMenu}>
       <ActionSheetHeader
         title={track.title}
-        subtitle={`${track.artists.join(', ')} · ${formatDurationMs(track.durationMs)}`}
+        subtitle={`${track.artists.join(', ')}, ${formatDurationMs(track.durationMs)}`}
         art={<TrackArt src={track.artworkUrl} alt={track.title} className="h-12 w-12 shrink-0 rounded-md" />}
       />
       <div className="pt-2">
