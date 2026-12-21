@@ -61,7 +61,7 @@ declare global {
 
 /** Root adaptive application shell in Layout B (64px Rail + Transparent Canvas + Stage Dock + Floating Capsule). */
 export function App() {
-  const { isMobileLayout, isCompactDesktop, isAndroid, isLinuxDesktop } = usePlatform();
+  const { isMobileLayout, isAndroid, isLinuxDesktop } = usePlatform();
 
   const activeTab = useNavigationStore((s) => s.activeTab);
   const detailRoute = useNavigationStore((s) => s.detailRoute);
@@ -323,12 +323,6 @@ export function App() {
   }, []);
 
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
-  const [stageOpen, setStageOpen] = useState(() => !isCompactDesktop);
-  useEffect(() => {
-    if (isCompactDesktop) {
-      setStageOpen(false);
-    }
-  }, [isCompactDesktop]);
 
   const activeError =
     playerError ??
@@ -401,8 +395,8 @@ export function App() {
   }
 
   return (
-    <div className="relative isolate pt-safe px-safe flex h-dvh w-full max-w-full flex-col overflow-hidden bg-[#07080D] text-[#F4F1EA]">
-      <GlassBackdrop />
+    <div className="relative isolate pt-safe px-safe flex h-dvh w-full max-w-full flex-col overflow-hidden bg-[#161719] text-[#ececec]">
+      {isMobileLayout && <GlassBackdrop />}
 
       {!inTauri && (
         <div className="relative z-10 flex items-center gap-2 border-b border-[rgba(212,163,89,0.28)] bg-white/[0.04] px-4 py-2 text-xs text-[#A09A8E]">
@@ -454,7 +448,7 @@ export function App() {
 
       <div
         className={`relative z-10 flex min-h-0 flex-1 overflow-hidden ${
-          isMobileLayout ? 'flex-col' : 'gap-3.5 p-3.5'
+          isMobileLayout ? 'flex-col' : ''
         }`}
       >
         {!isMobileLayout && (
@@ -463,14 +457,12 @@ export function App() {
             onSelectTab={setActiveTab}
             queueCount={queueCount}
             onOpenRemote={() => setRemoteModalOpen(true)}
-            stageOpen={stageOpen}
-            onToggleStage={() => setStageOpen((v) => !v)}
           />
         )}
 
         <div
           className={`flex min-h-0 min-w-0 flex-1 flex-col ${
-            isMobileLayout ? '' : 'gap-3'
+            isMobileLayout ? '' : 'gap-3 px-6 pt-4'
           }`}
         >
           {!isMobileLayout && !showRemotePanel && (
@@ -481,10 +473,10 @@ export function App() {
                   closeDetail();
                   setActiveTab('search');
                 }}
-                className="v-glass-tile flex h-9 w-full max-w-[340px] items-center gap-2.5 rounded-full px-3.5 text-left text-xs text-[#A09A8E] transition-colors hover:text-[#F4F1EA]"
+                className="flex h-9 w-full max-w-[340px] items-center gap-2.5 rounded-md bg-[#292a2c] px-3.5 text-left text-xs text-[#9a9ca0] transition-colors hover:text-[#ececec]"
               >
                 <Search
-                  className="h-3.5 w-3.5 shrink-0 text-[var(--accent-gold,#E4BE78)]"
+                  className="h-3.5 w-3.5 shrink-0 text-[#ff783c]"
                   strokeWidth={1.7}
                 />
                 <span className="truncate">Search tracks, albums, artists...</span>
@@ -497,12 +489,9 @@ export function App() {
                   setActiveTab('settings');
                 }}
                 title="Manage catalog & resolver plugins"
-                className="v-glass-tile inline-flex h-9 shrink-0 items-center gap-2 rounded-full px-3.5 text-xs text-[#A09A8E] transition-colors hover:text-[#F4F1EA]"
+                className="inline-flex h-9 shrink-0 items-center gap-2 rounded-md bg-[#292a2c] px-3.5 text-xs text-[#9a9ca0] transition-colors hover:text-[#ececec]"
               >
-                <span
-                  aria-hidden="true"
-                  className="h-1.5 w-1.5 rounded-full bg-[var(--accent-gold,#E4BE78)]"
-                />
+                <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[#ff783c]" />
                 <span className="font-medium text-[#F4F1EA]">
                   {activeCatalog ? activeCatalog.manifest.name : 'Local library'}
                 </span>
@@ -566,8 +555,8 @@ export function App() {
               isMobileLayout
                 ? showRemotePanel
                   ? 'bg-transparent'
-                  : 'bg-transparent pb-40'
-                : 'pb-24 pr-1'
+                  : 'bg-transparent pb-[calc(10rem+env(safe-area-inset-bottom,0px))]'
+                : 'pb-[calc(var(--playerbar-h,96px)+1rem)] pr-1'
             } ${showRemotePanel ? 'flex flex-col' : ''}`}
           >
             {offlineMode && (
@@ -646,32 +635,19 @@ export function App() {
           </main>
         </div>
 
-        {!isMobileLayout && !showRemotePanel && stageOpen && (
-          <div
-            className={
-              isCompactDesktop
-                ? 'absolute right-3.5 top-3.5 bottom-[5.5rem] z-30 w-[312px] max-w-[calc(100%-5rem)]'
-                : 'flex min-h-0 shrink-0'
-            }
-          >
-            <DesktopStage onClose={() => setStageOpen(false)} compact={isCompactDesktop} />
-          </div>
-        )}
       </div>
 
       {!isMobileLayout && !showRemotePanel && (
-        <PlayerBar
-          stageOpen={stageOpen}
-          onToggleStage={() => setStageOpen((v) => !v)}
-        />
+        <>
+          <PlayerBar />
+          <DesktopStage />
+        </>
       )}
 
       {isMobileLayout && !showRemotePanel && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex flex-col gap-2 bg-gradient-to-t from-[#07080D] via-[#07080D]/70 to-transparent px-3 pt-5 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-          <div className="pointer-events-auto">
-            <PlayerBar />
-          </div>
-          <div className="pointer-events-auto">
+        <div className="fixed inset-x-0 bottom-0 z-20 flex flex-col border-t border-white/[0.08] bg-[#121315] pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)]">
+          <PlayerBar />
+          <div>
             <BottomNav
               activeTab={activeTab}
               onSelectTab={setActiveTab}
@@ -683,7 +659,7 @@ export function App() {
         </div>
       )}
 
-      <LyricsDrawer />
+      {!nowPlayingOpenForGlow && <LyricsDrawer />}
       {isMobileLayout && !showRemotePanel && <NowPlayingSheet />}
       <BulkSelectionBar />
       <TrackContextMenu />

@@ -91,7 +91,7 @@ export function AlbumDetailView({
 
         <div className="min-w-0 flex-1 space-y-3 text-center sm:text-left">
           <div className="space-y-1">
-            <p className="text-xs font-medium text-[#D4AF6A]">Album</p>
+            <p className="text-xs font-medium text-[#ff783c]">Album</p>
             <h1 className="text-2xl font-semibold tracking-tight text-[#F4F1EA] md:text-3xl">
               {album?.title ?? 'Loading album'}
             </h1>
@@ -116,7 +116,7 @@ export function AlbumDetailView({
               type="button"
               disabled={tracks.length === 0}
               onClick={() => void play(tracks[0], tracks)}
-              className="inline-flex min-h-[40px] items-center gap-2 rounded-full bg-[#D4AF6A] px-5 py-2 text-sm font-semibold text-[#14110A] transition-colors hover:bg-[#E0BD7C] disabled:opacity-40"
+              className="inline-flex min-h-[40px] items-center gap-2 rounded-full bg-[#ff783c] px-5 py-2 text-sm font-semibold text-[#161719] transition-colors hover:bg-[#ff8f5c] disabled:opacity-40"
             >
               <Play className="h-4 w-4 fill-current" strokeWidth={1.5} />
               <span>Play all</span>
@@ -129,7 +129,7 @@ export function AlbumDetailView({
                 onClick={() => void toggleSaveAlbum(album)}
                 className={`inline-flex min-h-[40px] items-center gap-2 rounded-full border px-4 py-2 text-sm font-medium transition-colors ${
                   isSaved
-                    ? 'border-[rgba(212,175,106,0.36)] bg-[rgba(212,175,106,0.14)] text-[#D4AF6A]'
+                    ? 'border-[rgba(255,120,60,0.36)] bg-[rgba(255,120,60,0.14)] text-[#ff783c]'
                     : 'border-[rgba(244,241,234,0.08)] bg-[#1C1B18] text-[#F4F1EA] hover:bg-[#24221E]'
                 }`}
               >

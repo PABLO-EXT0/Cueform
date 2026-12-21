@@ -4,13 +4,16 @@ import {
   Check,
   Disc,
   Download,
+  Heart,
   ListMusic,
+  MicVocal,
+  MoreHorizontal,
   MoreVertical,
   Music2,
   Pause,
   Play,
-  Radio,
   Settings,
+  Shuffle,
   WifiOff,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
@@ -37,7 +40,43 @@ import { SelectMenu } from './SelectMenu';
 import { SkeletonCard, SkeletonHero, SkeletonRow } from './Skeleton';
 import { TrackRow } from './TrackRow';
 
-const EQ_BAR_HEIGHTS = [42, 78, 56, 94, 68, 86, 48, 90, 62, 74] as const;
+const SHELF = 'flex gap-3.5 overflow-x-auto pb-2 no-scrollbar';
+const SHELF_CARD =
+  'cf-card v-glass-tile group flex w-40 shrink-0 flex-col p-3 text-left sm:w-44';
+const ART_BOX =
+  'mb-2.5 flex aspect-square w-full items-center justify-center overflow-hidden rounded-[8px] bg-white/[0.06]';
+const ART_IMG =
+  'h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]';
+
+/** Album or playlist card shared by every Home shelf. */
+function ShelfCard({
+  title,
+  subtitle,
+  artworkUrl,
+  fallback,
+  onClick,
+}: {
+  title: string;
+  subtitle: string;
+  artworkUrl?: string | null;
+  fallback: 'disc' | 'list';
+  onClick: () => void;
+}) {
+  const Icon = fallback === 'disc' ? Disc : ListMusic;
+  return (
+    <button type="button" onClick={onClick} className={SHELF_CARD}>
+      <div className={ART_BOX}>
+        {artworkUrl ? (
+          <Art src={artworkUrl} alt={title} loading="lazy" className={ART_IMG} />
+        ) : (
+          <Icon className="h-7 w-7 text-[var(--text-muted)]" strokeWidth={1.5} />
+        )}
+      </div>
+      <p className="truncate text-sm font-semibold text-[var(--text-primary)]">{title}</p>
+      <p className="truncate text-xs tabular-nums text-[var(--text-secondary)]">{subtitle}</p>
+    </button>
+  );
+}
 
 function HorizontalTrackStrip({
   tracks,
@@ -53,20 +92,18 @@ function HorizontalTrackStrip({
   const openContextMenu = useNavigationStore((s) => s.openContextMenu);
 
   return (
-    <div className="flex gap-3.5 overflow-x-auto pb-2">
+    <div className={SHELF}>
       {tracks.map((track, idx) => {
         const isActive =
           currentTrackId === track.id && currentPluginId === track.pluginId;
         return (
           <div
             key={`${track.pluginId}:${track.id}:${idx}`}
-            className={`cf-card v-glass-tile group flex w-40 shrink-0 flex-col rounded-[20px] p-3 text-left sm:w-44 ${
-              isActive
-                ? 'border-[rgba(var(--accent-rgb,228,190,120),0.46)] bg-[rgba(var(--accent-rgb,228,190,120),0.12)]'
-                : ''
+            className={`${SHELF_CARD} ${
+              isActive ? 'border-[var(--accent-gold-border)]' : ''
             }`}
           >
-            <div className="relative mb-2.5 aspect-square w-full overflow-hidden rounded-[12px] border border-white/[0.09] bg-white/[0.06]">
+            <div className={`relative ${ART_BOX}`}>
               <button
                 type="button"
                 aria-label={`Play ${track.title}`}
@@ -78,17 +115,17 @@ function HorizontalTrackStrip({
                     src={track.artworkUrl}
                     alt={track.title}
                     loading="lazy"
-                    className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                    className={ART_IMG}
                   />
                 ) : (
-                  <Music2 className="h-6 w-6 text-[#6D685E]" strokeWidth={1.5} />
+                  <Music2 className="h-6 w-6 text-[var(--text-muted)]" strokeWidth={1.5} />
                 )}
               </button>
               <button
                 type="button"
                 aria-label={`Play ${track.title}`}
                 onClick={() => onPlay(track, tracks)}
-                className={`v-accent-btn absolute bottom-2 right-2 flex h-9 w-9 items-center justify-center rounded-full shadow-lg transition-all duration-200 ${
+                className={`v-accent-btn absolute bottom-2 right-2 flex h-9 w-9 items-center justify-center rounded-full transition-all duration-200 ${
                   isActive
                     ? 'translate-y-0 opacity-100'
                     : 'translate-y-1 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100'
@@ -106,12 +143,12 @@ function HorizontalTrackStrip({
               >
                 <p
                   className={`truncate text-sm font-semibold ${
-                    isActive ? 'text-[var(--accent-gold,#E0BD7C)]' : 'text-[#F4F1EA]'
+                    isActive ? 'text-[var(--accent-gold)]' : 'text-[var(--text-primary)]'
                   }`}
                 >
                   {track.title}
                 </p>
-                <p className="truncate text-xs text-[#A09A8E]">
+                <p className="truncate text-xs text-[var(--text-secondary)]">
                   {track.artists.join(', ') || 'Unknown artist'}
                 </p>
               </button>
@@ -119,7 +156,7 @@ function HorizontalTrackStrip({
                 type="button"
                 aria-label={`More options for ${track.title}`}
                 onClick={() => openContextMenu(track)}
-                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[#6D685E] transition-colors hover:bg-white/[0.1] hover:text-[#F4F1EA]"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-[var(--text-muted)] transition-colors hover:bg-white/[0.1] hover:text-[var(--text-primary)]"
               >
                 <MoreVertical className="h-4 w-4" strokeWidth={1.5} />
               </button>
@@ -131,7 +168,7 @@ function HorizontalTrackStrip({
   );
 }
 
-/** Home discovery view in Visual Bento & Coverflow with Cinematic Spotlight, Quick Picks tiles, and Coverflow shelves. */
+/** Home: Afterimage hero over the current artwork, Quick picks art row, then every discovery shelf. */
 export function HomeView() {
   const plugins = usePluginStore((s) => s.plugins);
   const activeCatalogPluginId = usePluginStore((s) => s.activeCatalogPluginId);
@@ -143,22 +180,20 @@ export function HomeView() {
       ),
     [plugins],
   );
-  const activeCatalogPlugin = useMemo(
-    () => enabledCatalogs.find((p) => p.manifest.id === activeCatalogPluginId) ?? null,
-    [enabledCatalogs, activeCatalogPluginId],
-  );
 
   const currentTrack = usePlayerStore((s) => s.playback.currentTrack);
   const currentStream = usePlayerStore((s) => s.playback.currentStream);
   const isPlaying = usePlayerStore((s) => s.playback.status === 'playing');
-  const queueLength = usePlayerStore((s) => s.playback.queue.length);
+  const mediaMode = usePlayerStore((s) => s.mediaMode);
   const play = usePlayerStore((s) => s.play);
   const togglePlayPause = usePlayerStore((s) => s.togglePlayPause);
-  const openNowPlaying = usePlayerStore((s) => s.openNowPlaying);
+  const fetchLyrics = usePlayerStore((s) => s.fetchLyrics);
+  const setMediaMode = usePlayerStore((s) => s.setMediaMode);
 
   const likedTracks = useLibraryStore((s) => s.likedTracks);
   const history = useLibraryStore((s) => s.history);
   const savedAlbums = useLibraryStore((s) => s.savedAlbums);
+  const toggleLike = useLibraryStore((s) => s.toggleLike);
 
   const openAlbum = useNavigationStore((s) => s.openAlbum);
   const openContextMenu = useNavigationStore((s) => s.openContextMenu);
@@ -263,6 +298,12 @@ export function HomeView() {
       currentTrack.id === spotlightTrack.id &&
       currentTrack.pluginId === spotlightTrack.pluginId,
   );
+  const spotlightLiked = Boolean(
+    spotlightTrack &&
+      likedTracks.some(
+        (t) => t.id === spotlightTrack.id && t.pluginId === spotlightTrack.pluginId,
+      ),
+  );
 
   const handleSpotlightPrimaryAction = () => {
     if (!spotlightTrack) {
@@ -273,16 +314,6 @@ export function HomeView() {
       void togglePlayPause();
     } else {
       void play(spotlightTrack, recentTracks.length > 0 ? recentTracks : undefined);
-    }
-  };
-
-  const handlePlayAllQuickPicks = () => {
-    if (recentTracks.length > 0) {
-      void play(recentTracks[0], recentTracks);
-    } else if (queueLength > 0) {
-      void togglePlayPause();
-    } else {
-      setActiveTab('search');
     }
   };
 
@@ -302,7 +333,7 @@ export function HomeView() {
           <button
             type="button"
             onClick={() => setSelectedPlaylist(null)}
-            className="v-glass-tile inline-flex min-h-[40px] items-center gap-2 rounded-full px-3.5 py-2 text-sm font-medium text-[#F4F1EA]"
+            className="v-btn min-h-[40px] gap-2 px-3.5 text-sm"
           >
             <ArrowLeft className="h-4 w-4" strokeWidth={1.5} />
             <span>Back to Home</span>
@@ -314,7 +345,7 @@ export function HomeView() {
               type="button"
               disabled={tracks.length === 0}
               onClick={() => void play(tracks[0], tracks)}
-              className="v-accent-btn inline-flex min-h-[40px] items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold disabled:opacity-40"
+              className="v-accent-btn inline-flex min-h-[40px] items-center gap-2 px-4 py-2 text-sm font-semibold disabled:opacity-40"
             >
               <Play className="h-4 w-4 fill-current" strokeWidth={1.5} />
               <span>Play all</span>
@@ -325,7 +356,7 @@ export function HomeView() {
               onClick={() =>
                 void downloadPlaylist(selectedPlaylist, tracks, downloadQuality)
               }
-              className="v-glass-tile inline-flex min-h-[40px] items-center gap-2 rounded-full px-4 py-2 text-sm font-medium text-[#F4F1EA] disabled:opacity-40"
+              className="v-btn min-h-[40px] gap-2 px-4 text-sm disabled:opacity-40"
             >
               <Download className="h-4 w-4" strokeWidth={1.5} />
               <span>Download playlist</span>
@@ -333,8 +364,8 @@ export function HomeView() {
           </div>
         </div>
 
-        <div className="v-glass-tile flex items-center gap-4 rounded-[20px] p-4">
-          <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-[12px] border border-white/[0.1] bg-white/[0.06]">
+        <div className="v-glass-tile flex items-center gap-4 p-4">
+          <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-[8px] bg-white/[0.06]">
             {selectedPlaylist.artworkUrl ? (
               <Art
                 src={selectedPlaylist.artworkUrl}
@@ -342,14 +373,14 @@ export function HomeView() {
                 className="h-full w-full object-cover"
               />
             ) : (
-              <ListMusic className="h-6 w-6 text-[var(--accent-gold,#E0BD7C)]" strokeWidth={1.5} />
+              <ListMusic className="h-6 w-6 text-[var(--accent-gold)]" strokeWidth={1.5} />
             )}
           </div>
           <div className="min-w-0">
-            <h2 className="truncate text-lg font-semibold text-[#F4F1EA]">
+            <h2 className="truncate text-lg font-semibold text-[var(--text-primary)]">
               {selectedPlaylist.title}
             </h2>
-            <p className="truncate text-xs tabular-nums text-[#A09A8E]">
+            <p className="truncate text-xs tabular-nums text-[var(--text-secondary)]">
               {tracks.length || selectedPlaylist.trackCount} tracks
               {selectedPlaylist.owner ? ` · ${selectedPlaylist.owner}` : ''}
             </p>
@@ -359,11 +390,11 @@ export function HomeView() {
         {playlistTracksQuery.isLoading ? (
           <SkeletonRow count={6} />
         ) : playlistTracksQuery.isError ? (
-          <p className="rounded-[var(--r-row)] border border-[rgba(217,107,107,0.35)] bg-[rgba(217,107,107,0.1)] px-4 py-3 text-sm text-[#D96B6B]">
+          <p className="rounded-[var(--r-row)] border border-[rgba(217,107,107,0.35)] bg-[rgba(217,107,107,0.1)] px-4 py-3 text-sm text-[var(--semantic-error)]">
             {(playlistTracksQuery.error as Error).message}
           </p>
         ) : (
-          <div className="v-glass-tile rounded-[20px] p-2">
+          <div className="v-glass-tile p-2">
             {tracks.map((track, idx) => (
               <TrackRow
                 key={`${track.pluginId}:${track.id}:${idx}`}
@@ -378,29 +409,156 @@ export function HomeView() {
     );
   }
 
+  const heroButton =
+    'inline-flex h-10 w-10 items-center justify-center rounded-full bg-white/[0.12] text-[var(--text-primary)] transition-colors hover:bg-white/[0.2]';
+
   return (
     <PullToRefresh onRefresh={handleRefreshHome}>
-      <div className="mx-auto max-w-6xl space-y-8 p-4 md:p-6">
+      {/* Afterimage hero: full-bleed current artwork */}
+      <section aria-label="Spotlight" className="home-hero px-4 pb-6 pt-8 md:px-8 md:pb-8 md:pt-12">
+        {spotlightTrack?.artworkUrl && (
+          <div className="home-hero__art" aria-hidden="true">
+            <Art src={spotlightTrack.artworkUrl} alt="" loading="eager" />
+          </div>
+        )}
+        <div className="home-hero__content mx-auto flex min-h-[260px] max-w-6xl flex-col justify-end gap-3 md:min-h-[320px]">
+          {spotlightTrack ? (
+            <>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-semibold tracking-wide text-[var(--accent-gold)]">
+                  {isSpotlightCurrent ? (isPlaying ? 'Now playing' : 'Paused') : 'Pick up where you left off'}
+                </span>
+                {isSpotlightCurrent && currentQualityBadge && (
+                  <span className="rounded-[4px] border border-[var(--accent-gold-border)] px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-[var(--accent-gold)]">
+                    {currentQualityBadge}
+                  </span>
+                )}
+              </div>
+
+              <h1 className="max-w-3xl text-4xl font-bold leading-tight tracking-tight text-[var(--text-primary)] md:text-6xl">
+                {spotlightTrack.title}
+              </h1>
+              <p className="max-w-2xl truncate text-base text-[var(--text-primary)] md:text-lg">
+                {spotlightTrack.artists.join(', ') || 'Unknown artist'}
+                {spotlightTrack.album && (
+                  <span className="text-[var(--text-secondary)]"> · {spotlightTrack.album}</span>
+                )}
+              </p>
+
+              <div className="flex flex-wrap items-center gap-2.5 pt-2">
+                <button
+                  type="button"
+                  aria-label={
+                    isSpotlightCurrent
+                      ? isPlaying
+                        ? 'Pause playback'
+                        : 'Resume playback'
+                      : `Play ${spotlightTrack.title}`
+                  }
+                  onClick={handleSpotlightPrimaryAction}
+                  className="v-accent-btn h-10 px-4 text-sm"
+                >
+                  {isSpotlightCurrent && isPlaying ? (
+                    <Pause className="h-4 w-4 fill-current" strokeWidth={1.5} />
+                  ) : (
+                    <Play className="h-4 w-4 fill-current" strokeWidth={1.5} />
+                  )}
+                  <span>{isSpotlightCurrent && isPlaying ? 'Pause' : isSpotlightCurrent ? 'Resume' : 'Play'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void fetchLyrics(spotlightTrack);
+                  }}
+                  className="v-btn h-10 gap-2 px-4 text-sm"
+                >
+                  <MicVocal className="h-4 w-4" strokeWidth={1.5} />
+                  <span>Lyrics</span>
+                </button>
+                <button
+                  type="button"
+                  aria-label={spotlightLiked ? 'Remove from liked songs' : 'Like song'}
+                  aria-pressed={spotlightLiked}
+                  onClick={() => void toggleLike(spotlightTrack)}
+                  className={`${heroButton} ${spotlightLiked ? 'text-[var(--accent-gold)]' : ''}`}
+                >
+                  <Heart className={`h-4 w-4 ${spotlightLiked ? 'fill-current' : ''}`} strokeWidth={1.5} />
+                </button>
+                <button
+                  type="button"
+                  aria-label={`More options for ${spotlightTrack.title}`}
+                  onClick={() => openContextMenu(spotlightTrack)}
+                  className={heroButton}
+                >
+                  <MoreHorizontal className="h-4 w-4" strokeWidth={1.5} />
+                </button>
+                {currentTrack && (
+                  <div
+                    role="group"
+                    aria-label="Playback mode"
+                    className="ml-auto flex rounded-[8px] bg-white/[0.1] p-0.5 text-xs font-medium"
+                  >
+                    {(['song', 'video'] as const).map((mode) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        aria-pressed={mediaMode === mode}
+                        onClick={() => void setMediaMode(mode, mode === 'video')}
+                        className={`rounded-[6px] px-3 py-1.5 capitalize transition-colors ${
+                          mediaMode === mode
+                            ? 'bg-white/[0.18] text-[var(--text-primary)]'
+                            : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                        }`}
+                      >
+                        {mode}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </>
+          ) : (
+            <>
+              <h1 className="text-3xl font-bold tracking-tight text-[var(--text-primary)] md:text-5xl">
+                Ready for lossless listening
+              </h1>
+              <p className="text-sm text-[var(--text-secondary)]">
+                Search your catalog or open your library to start a session
+              </p>
+              <div className="pt-2">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('search')}
+                  className="v-accent-btn h-10 px-4 text-sm"
+                >
+                  <Play className="h-4 w-4 fill-current" strokeWidth={1.5} />
+                  <span>Explore catalog</span>
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      </section>
+
+      <div className="mx-auto max-w-6xl space-y-8 px-4 pb-6 md:px-8 md:pb-8">
         {offlineMode && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[20px] border border-[rgba(212,163,89,0.35)] bg-[rgba(212,163,89,0.12)] px-4 py-3 text-xs text-[#F4F1EA]">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[rgba(212,163,89,0.35)] bg-[rgba(212,163,89,0.12)] px-4 py-3 text-xs text-[var(--text-primary)]">
             <div className="flex items-center gap-2">
-              <WifiOff className="h-4 w-4 shrink-0 text-[#D4A359]" strokeWidth={1.5} />
-              <span>
-                Offline-only mode is active. Network streaming is paused.
-              </span>
+              <WifiOff className="h-4 w-4 shrink-0 text-[var(--semantic-warn)]" strokeWidth={1.5} />
+              <span>Offline-only mode is active. Network streaming is paused.</span>
             </div>
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => setActiveTab('library')}
-                className="rounded-full border border-white/[0.12] bg-white/[0.06] px-3 py-1.5 font-medium text-[#F4F1EA] transition-colors hover:bg-white/[0.12]"
+                className="v-btn min-h-[32px] px-3 py-1.5"
               >
                 Open Library
               </button>
               <button
                 type="button"
                 onClick={() => void setOfflineMode(false)}
-                className="v-accent-btn rounded-full px-3 py-1.5 font-semibold"
+                className="v-accent-btn px-3 py-1.5"
               >
                 Go online
               </button>
@@ -410,7 +568,7 @@ export function HomeView() {
 
         {enabledCatalogs.length > 1 && (
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <span className="text-xs font-medium text-[#A09A8E]">
+            <span className="text-xs font-medium text-[var(--text-secondary)]">
               Catalog source
             </span>
             <SelectMenu
@@ -427,211 +585,25 @@ export function HomeView() {
           </div>
         )}
 
-        {/* Row 1 — Bento Hero */}
-        <section aria-label="Spotlight" className="grid grid-cols-12 gap-3.5">
-          {/* Left: Cinematic Hero Spotlight */}
-          <div
-            style={{
-              backgroundImage:
-                'linear-gradient(125deg, rgba(var(--accent-rgb, 228, 190, 120), 0.20), rgba(255,255,255,0.03) 68%)',
-            }}
-            className="v-glass-tile relative col-span-12 flex flex-col justify-between gap-5 overflow-hidden rounded-[24px] p-5 sm:flex-row sm:items-center lg:col-span-8"
-          >
-            {spotlightTrack ? (
-              <>
-                <div className="flex min-w-0 flex-1 items-center gap-5">
-                  <button
-                    type="button"
-                    onClick={
-                      isSpotlightCurrent
-                        ? openNowPlaying
-                        : handleSpotlightPrimaryAction
-                    }
-                    className="group relative flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-white/[0.14] bg-white/[0.06] shadow-[0_14px_32px_-12px_rgba(0,0,0,0.75)] sm:h-28 sm:w-28"
-                  >
-                    {spotlightTrack.artworkUrl ? (
-                      <Art
-                        src={spotlightTrack.artworkUrl}
-                        alt={spotlightTrack.title}
-                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
-                      />
-                    ) : (
-                      <Music2 className="h-8 w-8 text-[#6D685E]" strokeWidth={1.5} />
-                    )}
-                  </button>
-
-                  <div className="min-w-0 flex-1 space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--accent-gold,#E0BD7C)]">
-                        {isSpotlightCurrent
-                          ? isPlaying
-                            ? 'Now Playing'
-                            : 'Paused'
-                          : 'Hero Spotlight'}
-                      </span>
-                      {isSpotlightCurrent && currentQualityBadge && (
-                        <span className="rounded-[6px] border border-[rgba(var(--accent-rgb,228,190,120),0.4)] bg-[rgba(var(--accent-rgb,228,190,120),0.15)] px-2 py-0.5 text-[10px] font-semibold tabular-nums text-[var(--accent-gold,#E0BD7C)]">
-                          {currentQualityBadge}
-                        </span>
-                      )}
-                    </div>
-
-                    <h1 className="truncate text-xl font-bold tracking-tight text-[#F4F1EA] sm:text-2xl">
-                      {spotlightTrack.title}
-                    </h1>
-                    <p className="truncate text-xs text-[#A09A8E] sm:text-sm">
-                      {spotlightTrack.artists.join(', ') || 'Unknown artist'}
-                      {spotlightTrack.album ? ` · ${spotlightTrack.album}` : ''}
-                    </p>
-
-                    <div className="flex flex-wrap items-center gap-2 pt-1.5">
-                      <button
-                        type="button"
-                        aria-label={
-                          isSpotlightCurrent
-                            ? isPlaying
-                              ? 'Pause playback'
-                              : 'Resume playback'
-                            : `Play ${spotlightTrack.title}`
-                        }
-                        onClick={handleSpotlightPrimaryAction}
-                        className="v-accent-btn min-h-[38px] px-4 py-1.5 text-xs sm:text-sm"
-                      >
-                        {isSpotlightCurrent && isPlaying ? (
-                          <>
-                            <Pause className="h-4 w-4 fill-current" strokeWidth={1.5} />
-                            <span>Pause</span>
-                          </>
-                        ) : (
-                          <>
-                            <Play className="h-4 w-4 translate-x-0.5 fill-current" strokeWidth={1.5} />
-                            <span>{isSpotlightCurrent ? 'Resume' : 'Play'}</span>
-                          </>
-                        )}
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={
-                          currentTrack
-                            ? openNowPlaying
-                            : handlePlayAllQuickPicks
-                        }
-                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-white/[0.14] bg-white/[0.06] px-3.5 py-1.5 text-xs font-medium text-[#F4F1EA] transition-colors hover:border-[rgba(var(--accent-rgb,228,190,120),0.4)] hover:bg-white/[0.11]"
-                      >
-                        <Radio className="h-3.5 w-3.5 text-[var(--accent-gold,#E0BD7C)]" strokeWidth={1.5} />
-                        <span>{currentTrack ? 'Now Playing' : 'Start Radio'}</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </>
-            ) : (
-              <div className="flex min-w-0 flex-1 items-center gap-5">
-                <div className="flex h-24 w-24 shrink-0 items-center justify-center rounded-2xl border border-white/[0.12] bg-white/[0.06] sm:h-28 sm:w-28">
-                  <Music2 className="h-8 w-8 text-[var(--accent-gold,#E0BD7C)]" strokeWidth={1.5} />
-                </div>
-                <div className="min-w-0 flex-1 space-y-2">
-                  <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--accent-gold,#E0BD7C)]">
-                    Cueform Audio
-                  </span>
-                  <h1 className="truncate text-xl font-bold tracking-tight text-[#F4F1EA] sm:text-2xl">
-                    Ready for lossless listening
-                  </h1>
-                  <p className="text-xs text-[#A09A8E] sm:text-sm">
-                    Search your catalog or open your library to start a session
-                  </p>
-                  <div className="pt-1">
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('search')}
-                      className="v-accent-btn min-h-[38px] px-4 py-1.5 text-xs sm:text-sm"
-                    >
-                      <Play className="h-4 w-4 translate-x-0.5 fill-current" strokeWidth={1.5} />
-                      <span>Explore catalog</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Right: Live Session / Mix Bento Tile */}
-          <div className="v-glass-tile col-span-12 flex flex-col justify-between gap-4 rounded-[24px] p-4 lg:col-span-4">
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0 space-y-0.5">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--accent-gold,#E0BD7C)]">
-                  {isPlaying ? 'Live Session' : 'Session Mix'}
-                </p>
-                <p className="truncate text-sm font-semibold text-[#F4F1EA]">
-                  {activeCatalogPlugin?.manifest.name ?? 'Local Library'}
-                </p>
-                <p className="text-xs tabular-nums text-[#A09A8E]">
-                  {queueLength}{' '}
-                  {queueLength === 1 ? 'track' : 'tracks'} in queue
-                </p>
-              </div>
-
-              <div
-                aria-hidden="true"
-                className="flex h-9 shrink-0 items-end gap-1 rounded-xl border border-white/[0.08] bg-white/[0.04] px-2.5 py-2"
-              >
-                {EQ_BAR_HEIGHTS.map((height, idx) => (
-                  <span
-                    key={idx}
-                    style={{
-                      height: `${height}%`,
-                      animationDelay: `${((idx * 0.13) % 0.7).toFixed(2)}s`,
-                      animationDuration: `${(0.72 + (idx % 4) * 0.13).toFixed(2)}s`,
-                    }}
-                    className={`eq-bar w-1 rounded-full bg-[var(--accent-gold,#E0BD7C)] ${
-                      !isPlaying ? 'eq-paused' : ''
-                    }`}
-                  />
-                ))}
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between gap-2 pt-1">
-              <span className="truncate text-xs text-[#A09A8E]">
-                {recentTracks.length > 0
-                  ? `${recentTracks.length} quick picks ready`
-                  : 'Queue & mix controls'}
-              </span>
-              <button
-                type="button"
-                disabled={recentTracks.length === 0 && queueLength === 0}
-                onClick={handlePlayAllQuickPicks}
-                className="v-accent-btn min-h-[34px] shrink-0 px-3.5 py-1.5 text-xs"
-              >
-                <Play className="h-3.5 w-3.5 translate-x-0.5 fill-current" strokeWidth={1.5} />
-                <span>Play All</span>
-              </button>
-            </div>
-          </div>
-        </section>
-
-        {/* Row 2 — Quick Picks Visual Art Tile Grid */}
+        {/* Quick picks: art row */}
         {recentTracks.length > 0 && (
           <section className="space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-base font-semibold text-[#F4F1EA]">
-                Quick Picks
-              </h2>
+              <h2 className="text-xl font-semibold text-[var(--text-primary)]">Quick picks</h2>
               <div className="flex items-center gap-2">
                 <SelectTracksButton tracks={recentTracks} />
                 <button
                   type="button"
                   onClick={() => void play(recentTracks[0], recentTracks)}
-                  className="v-glass-tile inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-medium text-[#F4F1EA]"
+                  className="v-btn h-8 gap-1.5 px-3"
                 >
-                  <Play className="h-3.5 w-3.5 fill-current text-[var(--accent-gold,#E0BD7C)]" strokeWidth={1.5} />
+                  <Shuffle className="h-3.5 w-3.5" strokeWidth={1.5} />
                   <span>Play all</span>
                 </button>
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+            <div className={SHELF}>
               {recentTracks.map((track, idx) => {
                 const isActive =
                   currentTrack?.id === track.id &&
@@ -650,21 +622,19 @@ export function HomeView() {
                 return (
                   <div
                     key={`${track.pluginId}:${track.id}:${idx}`}
-                    className={`v-glass-tile group rounded-[20px] p-3 text-left ${
-                      selectionMode && isSelected
-                        ? 'border-[rgba(var(--accent-rgb,228,190,120),0.5)] bg-[rgba(var(--accent-rgb,228,190,120),0.14)]'
-                        : isActive
-                          ? 'border-[rgba(var(--accent-rgb,228,190,120),0.45)] bg-[rgba(var(--accent-rgb,228,190,120),0.11)]'
-                          : ''
-                    }`}
+                    className="group w-40 shrink-0 text-left sm:w-44"
                   >
-                    <div className="relative mb-2.5 aspect-square w-full overflow-hidden rounded-[14px] border border-white/[0.08] bg-white/[0.06]">
+                    <div
+                      className={`relative mb-2.5 aspect-square w-full overflow-hidden rounded-[10px] bg-white/[0.06] ${
+                        (selectionMode && isSelected) || isActive
+                          ? 'ring-2 ring-[var(--accent-gold)]'
+                          : ''
+                      }`}
+                    >
                       <button
                         type="button"
                         aria-label={
-                          selectionMode
-                            ? `Select ${track.title}`
-                            : `Play ${track.title}`
+                          selectionMode ? `Select ${track.title}` : `Play ${track.title}`
                         }
                         onClick={handleTileAction}
                         className="flex h-full w-full items-center justify-center"
@@ -674,10 +644,10 @@ export function HomeView() {
                             src={track.artworkUrl}
                             alt={track.title}
                             loading="lazy"
-                            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                            className={ART_IMG}
                           />
                         ) : (
-                          <Music2 className="h-7 w-7 text-[#6D685E]" strokeWidth={1.5} />
+                          <Music2 className="h-7 w-7 text-[var(--text-muted)]" strokeWidth={1.5} />
                         )}
                       </button>
 
@@ -686,7 +656,7 @@ export function HomeView() {
                           aria-hidden="true"
                           className={`pointer-events-none absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full border ${
                             isSelected
-                              ? 'border-[var(--accent-gold,#E0BD7C)] bg-[var(--accent-gold,#E0BD7C)] text-[#0B0D12]'
+                              ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)] text-[#161719]'
                               : 'border-white/[0.3] bg-black/50 text-transparent'
                           }`}
                         >
@@ -707,7 +677,7 @@ export function HomeView() {
                               void play(track, recentTracks);
                             }
                           }}
-                          className={`v-accent-btn absolute bottom-2 right-2 flex h-9 w-9 items-center justify-center rounded-full shadow-lg transition-all duration-200 ${
+                          className={`v-accent-btn absolute bottom-2 right-2 flex h-9 w-9 items-center justify-center rounded-full transition-all duration-200 ${
                             isActive
                               ? 'translate-y-0 opacity-100'
                               : 'translate-y-1 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100'
@@ -730,14 +700,12 @@ export function HomeView() {
                       >
                         <p
                           className={`truncate text-sm font-semibold ${
-                            isActive
-                              ? 'text-[var(--accent-gold,#E0BD7C)]'
-                              : 'text-[#F4F1EA]'
+                            isActive ? 'text-[var(--accent-gold)]' : 'text-[var(--text-primary)]'
                           }`}
                         >
                           {track.title}
                         </p>
-                        <p className="truncate text-xs text-[#A09A8E]">
+                        <p className="truncate text-xs text-[var(--text-secondary)]">
                           {track.artists.join(', ') || 'Unknown artist'}
                         </p>
                       </button>
@@ -745,7 +713,7 @@ export function HomeView() {
                         type="button"
                         aria-label={`More options for ${track.title}`}
                         onClick={() => openContextMenu(track)}
-                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[#6D685E] transition-colors hover:bg-white/[0.1] hover:text-[#F4F1EA]"
+                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-[var(--text-muted)] transition-colors hover:bg-white/[0.1] hover:text-[var(--text-primary)]"
                       >
                         <MoreVertical className="h-4 w-4" strokeWidth={1.5} />
                       </button>
@@ -757,58 +725,39 @@ export function HomeView() {
           </section>
         )}
 
-        {/* Row 3 — Heavy Rotation Horizontal Coverflow Shelf */}
+        {/* Heavy rotation */}
         {heavyRotationAlbums.length > 0 && (
           <section className="space-y-3">
-            <h2 className="text-base font-semibold text-[#F4F1EA]">
-              Heavy rotation
-            </h2>
-            <div className="flex gap-3.5 overflow-x-auto pb-2">
+            <h2 className="text-xl font-semibold text-[var(--text-primary)]">Heavy rotation</h2>
+            <div className={SHELF}>
               {heavyRotationAlbums.map((album) => (
-                <button
+                <ShelfCard
                   key={`${album.pluginId}:${album.id}`}
-                  type="button"
+                  title={album.title}
+                  subtitle={album.artists.join(', ')}
+                  artworkUrl={album.artworkUrl}
+                  fallback="disc"
                   onClick={() => openAlbum(album.pluginId, album.id, album)}
-                  className="cf-card v-glass-tile group flex w-40 shrink-0 flex-col rounded-[20px] p-3 text-left sm:w-44"
-                >
-                  <div className="mb-2.5 flex aspect-square w-full items-center justify-center overflow-hidden rounded-[12px] border border-white/[0.08] bg-white/[0.06]">
-                    {album.artworkUrl ? (
-                      <Art
-                        src={album.artworkUrl}
-                        alt={album.title}
-                        loading="lazy"
-                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                      />
-                    ) : (
-                      <Disc className="h-7 w-7 text-[#6D685E]" strokeWidth={1.5} />
-                    )}
-                  </div>
-                  <p className="truncate text-sm font-semibold text-[#F4F1EA]">
-                    {album.title}
-                  </p>
-                  <p className="truncate text-xs text-[#A09A8E]">
-                    {album.artists.join(', ')}
-                  </p>
-                </button>
+                />
               ))}
             </div>
           </section>
         )}
 
-        {/* Catalog Feed & Playlists */}
+        {/* Catalog feed and playlists */}
         {!activeCatalogPluginId ? (
-          <div className="v-glass-tile rounded-[24px] border-dashed p-8 text-center">
-            <Music2 className="mx-auto mb-2 h-6 w-6 text-[#6D685E]" strokeWidth={1.5} />
-            <p className="text-sm font-medium text-[#F4F1EA]">
+          <div className="v-glass-tile border-dashed p-8 text-center">
+            <Music2 className="mx-auto mb-2 h-6 w-6 text-[var(--text-muted)]" strokeWidth={1.5} />
+            <p className="text-sm font-medium text-[var(--text-primary)]">
               No catalog plugin enabled
             </p>
-            <p className="mt-1 text-xs text-[#A09A8E]">
+            <p className="mt-1 text-xs text-[var(--text-secondary)]">
               Enable a catalog plugin in Settings to load personalized albums and tracks
             </p>
             <button
               type="button"
               onClick={() => setActiveTab('settings')}
-              className="v-accent-btn mt-4 inline-flex min-h-[40px] items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold"
+              className="v-accent-btn mt-4 inline-flex min-h-[40px] items-center gap-2 px-4 py-2 text-sm font-semibold"
             >
               <Settings className="h-4 w-4" strokeWidth={1.5} />
               <span>Open settings</span>
@@ -818,36 +767,19 @@ export function HomeView() {
           <div className="space-y-8">
             {(userPlaylistsQuery.data ?? []).length > 0 && (
               <section className="space-y-3">
-                <h2 className="text-base font-semibold text-[#F4F1EA]">
+                <h2 className="text-xl font-semibold text-[var(--text-primary)]">
                   Catalog playlists
                 </h2>
-                <div className="flex gap-3.5 overflow-x-auto pb-2">
+                <div className={SHELF}>
                   {(userPlaylistsQuery.data ?? []).map((playlist) => (
-                    <button
+                    <ShelfCard
                       key={`${playlist.pluginId}:${playlist.id}`}
-                      type="button"
+                      title={playlist.title}
+                      subtitle={`${playlist.trackCount} tracks`}
+                      artworkUrl={playlist.artworkUrl}
+                      fallback="list"
                       onClick={() => setSelectedPlaylist(playlist)}
-                      className="cf-card v-glass-tile group flex w-40 shrink-0 flex-col rounded-[20px] p-3 text-left sm:w-44"
-                    >
-                      <div className="mb-2.5 flex aspect-square w-full items-center justify-center overflow-hidden rounded-[12px] border border-white/[0.08] bg-white/[0.06]">
-                        {playlist.artworkUrl ? (
-                          <Art
-                            src={playlist.artworkUrl}
-                            alt={playlist.title}
-                            loading="lazy"
-                            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                          />
-                        ) : (
-                          <ListMusic className="h-6 w-6 text-[var(--accent-gold,#E0BD7C)]" strokeWidth={1.5} />
-                        )}
-                      </div>
-                      <p className="truncate text-sm font-semibold text-[#F4F1EA]">
-                        {playlist.title}
-                      </p>
-                      <p className="truncate text-xs tabular-nums text-[#A09A8E]">
-                        {playlist.trackCount} tracks
-                      </p>
-                    </button>
+                    />
                   ))}
                 </div>
               </section>
@@ -861,11 +793,11 @@ export function HomeView() {
                 </div>
               </div>
             ) : feedQuery.isError ? (
-              <p className="rounded-[var(--r-row)] border border-[rgba(217,107,107,0.35)] bg-[rgba(217,107,107,0.1)] px-4 py-3 text-sm text-[#D96B6B]">
+              <p className="rounded-[var(--r-row)] border border-[rgba(217,107,107,0.35)] bg-[rgba(217,107,107,0.1)] px-4 py-3 text-sm text-[var(--semantic-error)]">
                 {(feedQuery.error as Error).message}
               </p>
             ) : (feedQuery.data ?? []).length === 0 ? (
-              <p className="text-sm text-[#A09A8E]">
+              <p className="text-sm text-[var(--text-secondary)]">
                 No feed recommendations yet. Search to discover tracks and albums.
               </p>
             ) : (
@@ -875,7 +807,7 @@ export function HomeView() {
                 );
                 return (
                   <section key={section.id} className="space-y-3">
-                    <h2 className="text-base font-semibold text-[#F4F1EA]">
+                    <h2 className="text-xl font-semibold text-[var(--text-primary)]">
                       {section.title}
                     </h2>
 
@@ -889,66 +821,31 @@ export function HomeView() {
                     )}
 
                     {section.albums.length > 0 && (
-                      <div className="flex gap-3.5 overflow-x-auto pb-2">
+                      <div className={SHELF}>
                         {section.albums.map((album) => (
-                          <button
+                          <ShelfCard
                             key={`${album.pluginId}:${album.id}`}
-                            type="button"
+                            title={album.title}
+                            subtitle={album.artists.join(', ')}
+                            artworkUrl={album.artworkUrl}
+                            fallback="disc"
                             onClick={() => openAlbum(album.pluginId, album.id, album)}
-                            className="cf-card v-glass-tile group flex w-40 shrink-0 flex-col rounded-[20px] p-3 text-left sm:w-44"
-                          >
-                            <div className="mb-2.5 flex aspect-square w-full items-center justify-center overflow-hidden rounded-[12px] border border-white/[0.08] bg-white/[0.06]">
-                              {album.artworkUrl ? (
-                                <Art
-                                  src={album.artworkUrl}
-                                  alt={album.title}
-                                  loading="lazy"
-                                  className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                                />
-                              ) : (
-                                <Disc className="h-7 w-7 text-[#6D685E]" strokeWidth={1.5} />
-                              )}
-                            </div>
-                            <p className="truncate text-sm font-semibold text-[#F4F1EA]">
-                              {album.title}
-                            </p>
-                            <p className="truncate text-xs text-[#A09A8E]">
-                              {album.artists.join(', ')}
-                            </p>
-                          </button>
+                          />
                         ))}
                       </div>
                     )}
 
                     {section.playlists.length > 0 && (
-                      <div className="flex gap-3.5 overflow-x-auto pb-2">
+                      <div className={SHELF}>
                         {section.playlists.map((playlist) => (
-                          <button
+                          <ShelfCard
                             key={`${playlist.pluginId}:${playlist.id}`}
-                            type="button"
+                            title={playlist.title}
+                            subtitle={`${playlist.trackCount} tracks${playlist.owner ? ` · ${playlist.owner}` : ''}`}
+                            artworkUrl={playlist.artworkUrl}
+                            fallback="list"
                             onClick={() => setSelectedPlaylist(playlist)}
-                            className="cf-card v-glass-tile group flex w-40 shrink-0 flex-col rounded-[20px] p-3 text-left sm:w-44"
-                          >
-                            <div className="mb-2.5 flex aspect-square w-full items-center justify-center overflow-hidden rounded-[12px] border border-white/[0.08] bg-white/[0.06]">
-                              {playlist.artworkUrl ? (
-                                <Art
-                                  src={playlist.artworkUrl}
-                                  alt={playlist.title}
-                                  loading="lazy"
-                                  className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                                />
-                              ) : (
-                                <ListMusic className="h-7 w-7 text-[var(--accent-gold,#E0BD7C)]" strokeWidth={1.5} />
-                              )}
-                            </div>
-                            <p className="truncate text-sm font-semibold text-[#F4F1EA]">
-                              {playlist.title}
-                            </p>
-                            <p className="truncate text-xs tabular-nums text-[#A09A8E]">
-                              {playlist.trackCount} tracks
-                              {playlist.owner ? ` · ${playlist.owner}` : ''}
-                            </p>
-                          </button>
+                          />
                         ))}
                       </div>
                     )}
