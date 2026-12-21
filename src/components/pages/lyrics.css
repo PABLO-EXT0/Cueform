@@ -135,6 +135,11 @@ main > div > .lyrics-page {
   padding: 14px 28px;
 }
 
+.lyrics-empty .v-btn {
+  min-height: 44px;
+  font-size: 15px;
+}
+
 .lyrics-empty h1 {
   font-size: 58px;
   line-height: 1;

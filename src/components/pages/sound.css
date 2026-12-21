@@ -126,7 +126,7 @@
   flex: none;
 }
 
-.sound-system {
+.sound-page .sound-system {
   min-height: 44px;
   font-size: 15px;
 }
