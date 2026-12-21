@@ -8,11 +8,6 @@ import { ActionSheet } from '../shared/ActionSheet';
 
 export const SLEEP_PRESETS = [15, 30, 45, 60, 90] as const;
 
-const chip =
-  'press flex h-12 min-w-0 flex-1 flex-col items-center justify-center rounded-md border transition-colors disabled:opacity-40';
-const chipOff = 'border-ink/[0.08] bg-soft text-ink-2';
-const chipOn = 'border-acc/[0.36] bg-acc/[0.14] text-acc';
-
 interface RemoteTrackActionsProps {
   lyricsOpen?: boolean;
   onToggleLyrics?: () => void;
@@ -20,7 +15,7 @@ interface RemoteTrackActionsProps {
   onToggleVolume?: () => void;
 }
 
-/** Chips row under the transport: like, add to playlist, sleep timer, lyrics, volume. */
+/** Actions row under the transport: like, add to playlist, sleep timer, lyrics, volume. */
 export function RemoteTrackActions({
   lyricsOpen = false,
   onToggleLyrics,
@@ -40,7 +35,7 @@ export function RemoteTrackActions({
 
   return (
     <div className="shrink-0">
-      <div className="flex items-stretch gap-2">
+      <div className="np-actions !grid-cols-5">
         <button
           type="button"
           aria-label={liked ? 'Unlike' : 'Like'}
@@ -50,9 +45,10 @@ export function RemoteTrackActions({
             pulse('tap');
             void setLike(!liked);
           }}
-          className={`${chip} ${liked ? chipOn : chipOff}`}
+          className="press disabled:opacity-40"
         >
           <Heart className="h-5 w-5" strokeWidth={1.6} fill={liked ? 'currentColor' : 'none'} />
+          <span>Like</span>
         </button>
         <button
           type="button"
@@ -62,9 +58,10 @@ export function RemoteTrackActions({
             pulse('sheet');
             setPanel('playlist');
           }}
-          className={`${chip} ${chipOff}`}
+          className="press disabled:opacity-40"
         >
-          <ListPlus className="h-5 w-5" strokeWidth={1.6} />
+          <ListPlus className="h-5 w-5" strokeWidth={1.8} />
+          <span>Playlist</span>
         </button>
         <button
           type="button"
@@ -74,28 +71,30 @@ export function RemoteTrackActions({
             pulse('sheet');
             setPanel('sleep');
           }}
-          className={`${chip} ${sleepLabel ? chipOn : chipOff}`}
+          className="press"
         >
           <Moon className="h-5 w-5" strokeWidth={1.6} />
-          {sleepLabel && <span className="-mt-0.5 max-w-full truncate text-[12px] tabular-nums leading-none">{sleepLabel}</span>}
+          <span className="max-w-full truncate tabular-nums">{sleepLabel || 'Sleep'}</span>
         </button>
         <button
           type="button"
           aria-label="Lyrics"
           aria-pressed={lyricsOpen}
           onClick={onToggleLyrics}
-          className={`${chip} ${lyricsOpen ? chipOn : chipOff}`}
+          className="press"
         >
-          <Mic2 className="h-5 w-5" strokeWidth={1.6} />
+          <Mic2 className="h-5 w-5" strokeWidth={1.8} />
+          <span>Lyrics</span>
         </button>
         <button
           type="button"
           aria-label="Volume"
           aria-pressed={volumeOpen}
           onClick={onToggleVolume}
-          className={`${chip} ${volumeOpen ? chipOn : chipOff}`}
+          className="press"
         >
-          <Volume2 className="h-5 w-5" strokeWidth={1.6} />
+          <Volume2 className="h-5 w-5" strokeWidth={1.8} />
+          <span>Volume</span>
         </button>
       </div>
 
@@ -113,7 +112,7 @@ export function RemoteTrackActions({
                   void setSleepTimer(m);
                   close();
                 }}
-                className="press min-h-11 rounded-md border border-ink/[0.14] px-4 text-sm text-ink active:bg-soft-2"
+                className="press min-h-11 rounded-md bg-soft px-4 text-sm font-semibold text-ink active:bg-soft-2"
               >
                 {m} min
               </button>
@@ -124,7 +123,7 @@ export function RemoteTrackActions({
                 void setSleepTimer('endOfTrack');
                 close();
               }}
-              className="press min-h-11 rounded-md border border-ink/[0.14] px-4 text-sm text-ink active:bg-soft-2"
+              className="press min-h-11 rounded-md bg-soft px-4 text-sm font-semibold text-ink active:bg-soft-2"
             >
               End of track
             </button>

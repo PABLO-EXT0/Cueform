@@ -34,10 +34,10 @@ import { RemoteQueue, clampSwipe, shouldRemoveOnSwipe } from '../RemoteQueue';
 describe('RemoteQueue', () => {
   it('renders the summary, queue actions and per-row drag handles with 44px targets', () => {
     const html = renderToStaticMarkup(<RemoteQueue />);
-    expect(html).toContain('1 track left');
+    expect(html).toContain('1 song left');
     expect(html).toContain('Save as playlist');
     expect(html).toContain('Clear played');
-    expect(html).toContain('Clear queue');
+    expect(html).toContain('</svg>Clear</button>');
     expect(html).toContain('Now playing');
     expect(html).toContain('Reorder Two');
     expect(html).toContain('h-11 w-11');

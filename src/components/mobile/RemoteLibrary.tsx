@@ -75,21 +75,21 @@ function TrackRow({ track, onOpenSheet, onPlay }: { track: Track; onOpenSheet: O
     onOpenSheet({ kind: 'track', track });
   });
   return (
-    <li className="flex items-center gap-1 rounded-md" {...lp.handlers}>
+    <li className="flex items-center gap-1 border-t border-line" {...lp.handlers}>
       <button
         type="button"
         aria-label={`Play ${track.title}`}
         onClick={() => {
           if (!lp.consumeClick()) onPlay(track);
         }}
-        className="press flex min-w-0 flex-1 items-center gap-3 rounded-md p-1.5 text-left"
+        className="press flex min-w-0 flex-1 items-center gap-3 rounded-md py-1.5 text-left"
         style={{ minHeight: 'var(--row-h)' }}
       >
         <RemoteArt kind="track" pluginId={track.pluginId} id={track.id} className="h-11 w-11 shrink-0 rounded-md" />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[15px] font-semibold text-ink">{track.title}</span>
           <span className="block truncate text-[13px] text-ink-2">
-            {track.artists.join(', ')} · {formatDurationMs(track.durationMs)}
+            {track.artists.join(', ')}, {formatDurationMs(track.durationMs)}
           </span>
         </span>
       </button>
@@ -100,7 +100,7 @@ function TrackRow({ track, onOpenSheet, onPlay }: { track: Track; onOpenSheet: O
           pulse('sheet');
           onOpenSheet({ kind: 'track', track });
         }}
-        className="press mr-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-ink/[0.14] bg-soft text-acc active:bg-soft-2"
+        className="press flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-acc active:bg-soft"
       >
         <Plus className="h-5 w-5" strokeWidth={1.8} />
       </button>
@@ -117,7 +117,7 @@ function LoadMore({ shown, total, loading, onMore }: { shown: number; total: num
       type="button"
       disabled={loading}
       onClick={onMore}
-      className="press mt-2 min-h-11 w-full rounded-md border border-ink/[0.08] text-sm text-ink-2 active:bg-soft disabled:opacity-50"
+      className="v-btn mt-2 min-h-11 w-full !text-sm"
     >
       {loading ? 'Loading...' : `Load more (${total - shown} left)`}
     </button>
@@ -228,10 +228,10 @@ function AlbumTile({ item, onOpen, onOpenSheet }: { item: BrowseItem; onOpen: ()
           kind={item.artKind}
           pluginId={item.pluginId}
           id={item.id}
-          className={`aspect-square w-full ${item.artKind === 'artist' ? 'rounded-md' : 'rounded-md'}`}
+          className="aspect-square w-full rounded"
         />
-        <span className="mt-1.5 block truncate text-[13px] font-semibold text-ink">{item.title}</span>
-        <span className="block truncate text-[12px] text-ink-3">{item.subtitle}</span>
+        <span className="mt-1.5 block truncate text-sm font-bold text-ink">{item.title}</span>
+        <span className="block truncate text-xs text-ink-3">{item.subtitle}</span>
       </button>
     </li>
   );
@@ -310,21 +310,21 @@ function ItemRow({ item, onOpen, onOpenSheet }: { item: BrowseItem; onOpen: () =
     onOpenSheet({ kind: 'collection', item });
   });
   return (
-    <li className="flex items-center gap-1" {...lp.handlers}>
+    <li className="flex items-center gap-1 border-t border-line" {...lp.handlers}>
       <button
         type="button"
         aria-label={`Open ${item.title}`}
         onClick={() => {
           if (!lp.consumeClick()) onOpen();
         }}
-        className="press flex min-w-0 flex-1 items-center gap-3 rounded-md p-1.5 text-left"
+        className="press flex min-w-0 flex-1 items-center gap-3 rounded-md py-1.5 text-left"
         style={{ minHeight: 'var(--row-h)' }}
       >
         <RemoteArt
           kind={item.artKind}
           pluginId={item.pluginId}
           id={item.id}
-          className={`h-11 w-11 shrink-0 ${item.artKind === 'artist' ? 'rounded-md' : 'rounded-md'}`}
+          className="h-11 w-11 shrink-0 rounded"
         />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[15px] font-semibold text-ink">{item.title}</span>
@@ -338,7 +338,7 @@ function ItemRow({ item, onOpen, onOpenSheet }: { item: BrowseItem; onOpen: () =
           pulse('sheet');
           onOpenSheet({ kind: 'collection', item });
         }}
-        className="press mr-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-ink/[0.14] bg-soft text-acc active:bg-soft-2"
+        className="press flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-acc active:bg-soft"
       >
         <Plus className="h-5 w-5" strokeWidth={1.8} />
       </button>
@@ -468,7 +468,7 @@ function CollectionTracks({
             pulse('sheet');
             onOpenSheet({ kind: 'collection', item });
           }}
-          className="press mr-1 flex h-11 w-11 items-center justify-center rounded-md border border-ink/[0.14] bg-soft text-acc"
+          className="press flex h-11 w-11 items-center justify-center rounded-md text-acc active:bg-soft"
         >
           <Plus className="h-5 w-5" strokeWidth={1.8} />
         </button>
@@ -491,7 +491,7 @@ function RemoteActionSheet({ target, onClose, notify }: { target: SheetTarget; o
     : target.item.source;
   const ref = isTrack ? { plugin_id: target.track.pluginId, id: target.track.id } : undefined;
   const title = isTrack ? target.track.title : target.item.title;
-  const subtitle = isTrack ? [target.track.artists.join(', '), target.track.album].filter(Boolean).join(' · ') : target.item.subtitle;
+  const subtitle = isTrack ? [target.track.artists.join(', '), target.track.album].filter(Boolean).join(', ') : target.item.subtitle;
 
   if (picking && ref) {
     return <RemotePlaylistPicker track={ref} onClose={onClose} onDone={(p) => notify(`Added to ${p.title}`)} />;
@@ -599,9 +599,9 @@ export function RemoteLibrary() {
   const showRecents = !text && recents.length > 0 && !open;
 
   return (
-    <div className="px-3 pb-3 pt-2">
-      <header className="px-2 pt-1">
-        <h2 className="text-[26px] font-bold leading-tight tracking-tight text-ink">Library</h2>
+    <div className="px-4 pb-3 pt-2">
+      <header className="pt-1">
+        <h2 className="text-[42px] font-extrabold leading-none text-ink">Library</h2>
       </header>
 
       <form
@@ -613,7 +613,7 @@ export function RemoteLibrary() {
           remember();
         }}
       >
-        <label className="flex items-center gap-3 rounded-md border border-ink/[0.14] bg-soft px-4 focus-within:border-acc/[0.5]">
+        <label className="flex items-center gap-3 rounded-md border border-transparent bg-soft px-4 focus-within:border-acc">
           <Search className="h-5 w-5 shrink-0 text-ink-3" strokeWidth={1.6} />
           <input
             type="search"
@@ -626,7 +626,7 @@ export function RemoteLibrary() {
               setText(e.target.value);
               setOpen(null);
             }}
-            className="min-h-12 w-full bg-transparent text-base text-ink outline-none placeholder:text-ink-3 [&::-webkit-search-cancel-button]:hidden"
+            className="min-h-12 w-full bg-transparent text-base text-ink placeholder:text-ink-3 focus-visible:!outline-none [&::-webkit-search-cancel-button]:hidden"
           />
           {text && (
             <button
@@ -657,21 +657,21 @@ export function RemoteLibrary() {
 
       {showRecents && (
         <section aria-label="Recent searches" className="mt-3">
-          <div className="flex items-center justify-between px-2">
-            <h3 className="text-[12px] font-semibold text-ink-3">Recent</h3>
+          <div className="flex items-center justify-between">
+            <h3 className="text-[22px] font-extrabold text-ink">Recent</h3>
             <button
               type="button"
               onClick={() => setRecents(clearRecentSearches())}
-              className="py-1 text-[13px] text-acc active:opacity-60"
+              className="min-h-11 px-2 text-sm font-semibold text-acc active:opacity-60"
             >
               Clear
             </button>
           </div>
-          <div className="mt-1.5 flex flex-wrap gap-2 px-2 pb-1">
+          <div className="mt-1 flex flex-wrap gap-2 pb-1">
             {recents.map((r) => (
               <span
                 key={r}
-                className="flex h-9 shrink-0 items-center rounded-md border border-ink/[0.08] bg-soft text-sm text-ink-2"
+                className="flex h-11 shrink-0 items-center rounded-md bg-soft text-sm text-ink"
               >
                 <button
                   type="button"
@@ -688,7 +688,7 @@ export function RemoteLibrary() {
                   type="button"
                   aria-label={`Remove ${r} from recent searches`}
                   onClick={() => setRecents(removeRecentSearch(r))}
-                  className="flex h-full w-7 items-center justify-center text-ink-3"
+                  className="flex h-full w-11 items-center justify-center text-ink-3"
                 >
                   <X className="h-3 w-3" strokeWidth={1.8} />
                 </button>
@@ -704,12 +704,12 @@ export function RemoteLibrary() {
         ) : filter === 'songs' ? (
           query ? (
             <>
-              <h3 className="px-2 pb-1 text-[12px] font-semibold text-ink-3">Songs</h3>
+              <h3 className="pb-1 text-[22px] font-extrabold text-ink">Songs</h3>
               <SongsSearch query={query} onOpenSheet={openSheet} onPlay={onPlay} />
             </>
           ) : (
             <>
-              <h3 className="px-2 pb-2 text-[12px] font-semibold text-ink-3">Browse albums</h3>
+              <h3 className="pb-2 text-[22px] font-extrabold text-ink">Browse albums</h3>
               <BrowseSection what="albums" query="" grid onOpenSheet={openSheet} onOpen={setOpen} />
             </>
           )

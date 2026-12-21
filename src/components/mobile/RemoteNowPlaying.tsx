@@ -1,7 +1,7 @@
 import {
   Smartphone,
   Loader2,
-  MoreVertical,
+  MoreHorizontal,
   Pause,
   Play,
   Repeat,
@@ -11,7 +11,8 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { type CSSProperties, useEffect, useState } from 'react';
+import './signal.css';
 import { RemoteArt } from './RemoteArt';
 import { RemoteLyrics } from './RemoteLyrics';
 import { RemoteTrackActions } from './RemoteTrackActions';
@@ -20,36 +21,31 @@ import { ActionSheet, sheetAction } from '../shared/ActionSheet';
 import { useLivePositionMs } from './useRemoteLive';
 import { pulse } from '../../utils/pulse';
 import { applySeekDelta, formatRemainingMs } from '../shared/uiMath';
-import { AmbientGlow } from '../shared/AmbientGlow';
 import { ArtGestures } from '../shared/ArtGestures';
 import { useNavigationStore } from '../../stores/useNavigationStore';
 import { useRemoteControlStore } from '../../stores/useRemoteControlStore';
 import type { RepeatMode } from '../../types';
-import { extractArtworkColor } from '../../utils/extractArtworkColor';
+import { useCoverColors } from '../tape/coverColors';
 import { formatDurationMs } from '../shared/format';
 
 const NEXT_REPEAT: Record<RepeatMode, RepeatMode> = { off: 'all', all: 'one', one: 'off' };
 
-/** Art-derived glow color (`"r, g, b"`) for the current track, or null until known. */
-function useAmbientRgb(trackId: string | undefined): string | null {
+/** Artwork URL of the desktop's current track, to take its colours from. */
+function useArtUrl(trackId: string | undefined): string | undefined {
   const fetchArt = useRemoteControlStore((s) => s.fetchArt);
-  const [rgb, setRgb] = useState<string | null>(null);
+  const [url, setUrl] = useState<string>();
   useEffect(() => {
-    if (!trackId) {
-      setRgb(null);
-      return;
-    }
+    setUrl(undefined);
+    if (!trackId) return;
     let cancelled = false;
-    void fetchArt('current', { id: trackId })
-      .then((url) => extractArtworkColor(url ?? undefined, trackId))
-      .then((c) => {
-        if (!cancelled) setRgb(c);
-      });
+    void fetchArt('current', { id: trackId }).then((u) => {
+      if (!cancelled) setUrl(u ?? undefined);
+    });
     return () => {
       cancelled = true;
     };
   }, [fetchArt, trackId]);
-  return rgb;
+  return url;
 }
 
 /** Now Playing view that mirrors and controls the paired desktop player. */
@@ -75,7 +71,7 @@ export function RemoteNowPlaying() {
 
   const livePosition = useLivePositionMs(snapshot);
   const track = snapshot?.playback.currentTrack;
-  const ambient = useAmbientRgb(track?.id);
+  const colors = useCoverColors(useArtUrl(track?.id), track?.id ?? '');
 
   if (!snapshot) {
     return (
@@ -95,40 +91,29 @@ export function RemoteNowPlaying() {
   const live = status === 'connected';
   const repeatOn = playback.repeatMode !== 'off';
 
-  const side =
-    'press relative flex h-11 w-11 items-center justify-center rounded-md active:bg-soft';
+  const side = 'np-btn press';
+  const flood = { '--g': colors.ground, '--i': colors.ink } as CSSProperties;
 
   return (
-    <div
-      className="relative isolate mx-auto flex h-full min-h-0 w-full max-w-md flex-col gap-2 px-5 pb-2 pt-1"
-      style={ambient ? ({ '--art-ambient-rgb': ambient } as React.CSSProperties) : undefined}
-    >
-      <AmbientGlow />
-
-      <div className="flex shrink-0 items-center justify-between">
-        <span aria-hidden="true" className="h-11 w-11 shrink-0" />
-        <div className="flex h-[34px] min-w-0 items-center gap-2 rounded-md border border-ink/[0.14] bg-soft px-3.5 text-[12.5px] text-ink-2">
-          <span
-            aria-hidden="true"
-            className={`h-[7px] w-[7px] shrink-0 rounded-full ${live ? 'bg-ok' : 'bg-warn'}`}
-          />
-          <span className="min-w-0 truncate">
-            <b className="font-semibold text-ink">{serverName ?? 'Your computer'}</b>
-            <span className={live ? 'sr-only' : ''}>
-              {' · '}
-              {live ? 'connected' : status === 'reconnecting' || status === 'connecting' ? 'reconnecting' : 'offline'}
-            </span>
+    <div className="mx-auto flex h-full min-h-0 w-full max-w-md flex-col">
+      <div className="flex shrink-0 items-center gap-2 py-1 pl-4 pr-2">
+        <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${live ? 'bg-ok' : 'bg-warn'}`} />
+        <span className="min-w-0 flex-1 truncate text-sm">
+          <b className="font-bold text-ink">{serverName ?? 'Your computer'}</b>
+          <span className={live ? 'sr-only' : 'text-ink-2'}>
+            {', '}
+            {live ? 'connected' : status === 'reconnecting' || status === 'connecting' ? 'reconnecting' : 'offline'}
           </span>
-          <button
-            type="button"
-            aria-label="Play on this phone instead"
-            onClick={() => setMode('phone')}
-            className="press -mr-2 flex h-[26px] shrink-0 items-center gap-1 rounded-md bg-acc/[0.14] px-2.5 text-[12px] font-semibold text-acc active:bg-acc/[0.24]"
-          >
-            <Smartphone className="h-3.5 w-3.5" strokeWidth={1.6} />
-            This phone
-          </button>
-        </div>
+        </span>
+        <button
+          type="button"
+          aria-label="Play on this phone instead"
+          onClick={() => setMode('phone')}
+          className="v-btn press min-h-11 shrink-0 !text-sm"
+        >
+          <Smartphone className="h-4 w-4" strokeWidth={1.8} />
+          This phone
+        </button>
         <button
           type="button"
           aria-label="More"
@@ -136,44 +121,44 @@ export function RemoteNowPlaying() {
             pulse('sheet');
             setMenu(true);
           }}
-          className="press -m-0.5 flex h-11 w-11 items-center justify-center rounded-md text-ink-2 active:bg-soft"
+          className="np-btn press"
         >
-          <MoreVertical className="h-5 w-5" strokeWidth={1.6} />
+          <MoreHorizontal className="h-6 w-6" strokeWidth={2} />
         </button>
       </div>
 
       {showLyrics ? (
-        <div className="min-h-24 flex-1 overflow-y-auto overscroll-contain">
+        <div className="words np-words min-h-24 flex-1 overflow-y-auto overscroll-contain px-4 py-4" style={flood}>
           <RemoteLyrics trackId={track?.id} positionMs={positionMs} load={getLyrics} />
         </div>
       ) : (
-        <ArtGestures
-          onPrev={() => void prev()}
-          onNext={() => void next()}
-          canSeek={durationMs > 0}
-          onSeekBy={(delta) => void seek(applySeekDelta(livePosition, delta, durationMs))}
-        >
-          <RemoteArt
-            kind="current"
-            id={track?.id}
-            alt={track?.title ?? ''}
-            className="h-full w-full rounded-md bg-soft"
-            iconClassName="h-12 w-12"
-          />
-        </ArtGestures>
+        <div className="flood flex min-h-24 flex-1 flex-col p-4" style={flood}>
+          <ArtGestures
+            onPrev={() => void prev()}
+            onNext={() => void next()}
+            canSeek={durationMs > 0}
+            onSeekBy={(delta) => void seek(applySeekDelta(livePosition, delta, durationMs))}
+          >
+            <RemoteArt
+              kind="current"
+              id={track?.id}
+              alt={track?.title ?? ''}
+              className="h-full w-full rounded bg-soft"
+              iconClassName="h-12 w-12"
+            />
+          </ArtGestures>
+        </div>
       )}
 
-      <div className="relative min-w-0 shrink-0 px-1">
-        <h3 className="truncate text-xl font-bold leading-tight tracking-tight text-ink">
+      <div className="np-controls">
+        <h3 className="truncate text-[22px] font-bold leading-tight text-ink">
           {track ? track.title : 'Nothing playing'}
         </h3>
-        <p className="truncate text-sm leading-tight text-ink-2">
-          {track ? [track.artists.join(', '), track.album].filter(Boolean).join(' · ') : ' '}
+        <p className="truncate text-sm leading-snug text-ink-2">
+          {track ? [track.artists.join(', '), track.album].filter(Boolean).join(', ') : '\u00a0'}
         </p>
         {playback.error && <p className="text-xs text-bad">{playback.error}</p>}
-      </div>
 
-      <div className="shrink-0 px-1">
         <Waveform
           trackId={track?.id}
           positionMs={positionMs}
@@ -181,123 +166,122 @@ export function RemoteNowPlaying() {
           disabled={!track || durationMs === 0}
           onScrub={setScrub}
           onSeek={(ms) => void seek(ms)}
+          heightClass="h-11"
         />
-        <div className="flex items-center justify-between text-[12px] tabular-nums text-ink-3">
+        <div className="flex items-center justify-between text-xs tabular-nums text-ink-3">
           <span className="text-ink-2">{formatDurationMs(positionMs)}</span>
           <span>{formatRemainingMs(positionMs, durationMs)}</span>
         </div>
-      </div>
 
-      <div className="flex shrink-0 items-center justify-between px-1">
-        <button
-          type="button"
-          aria-label="Shuffle"
-          aria-pressed={playback.shuffle}
-          onClick={() => {
-            pulse('tap');
-            void toggleShuffle();
-          }}
-          className={`${side} ${playback.shuffle ? 'text-acc' : 'text-ink-2'}`}
-        >
-          <Shuffle className="h-5 w-5" strokeWidth={1.6} />
-        </button>
-        <button
-          type="button"
-          aria-label="Previous"
-          onClick={() => {
-            pulse('skip');
-            void prev();
-          }}
-          className={`${side} text-ink`}
-        >
-          <SkipBack className="h-6 w-6" strokeWidth={1.6} fill="currentColor" />
-        </button>
-        <button
-          type="button"
-          aria-label={playing ? 'Pause' : 'Play'}
-          onClick={() => {
-            pulse('play');
-            void toggle();
-          }}
-          className="press flex h-16 w-16 items-center justify-center rounded-md bg-gradient-to-br from-acc to-acc text-on-acc [@media(min-height:720px)]:h-[72px] [@media(min-height:720px)]:w-[72px]"
-        >
-          {loading ? (
-            <Loader2 className="h-7 w-7 animate-spin" strokeWidth={1.6} />
-          ) : playing ? (
-            <Pause className="h-7 w-7" strokeWidth={1.6} fill="currentColor" />
-          ) : (
-            <Play className="h-7 w-7" strokeWidth={1.6} fill="currentColor" />
-          )}
-        </button>
-        <button
-          type="button"
-          aria-label="Next"
-          onClick={() => {
-            pulse('skip');
-            void next();
-          }}
-          className={`${side} text-ink`}
-        >
-          <SkipForward className="h-6 w-6" strokeWidth={1.6} fill="currentColor" />
-        </button>
-        <button
-          type="button"
-          aria-label={`Repeat ${playback.repeatMode}`}
-          aria-pressed={repeatOn}
-          onClick={() => {
-            pulse('tap');
-            void setRepeat(NEXT_REPEAT[playback.repeatMode]);
-          }}
-          className={`${side} ${repeatOn ? 'text-acc' : 'text-ink-2'}`}
-        >
-          <Repeat className="h-5 w-5" strokeWidth={1.6} />
-          {playback.repeatMode === 'one' && (
-            <span
-              data-testid="repeat-one-badge"
-              className="absolute right-0.5 top-0.5 flex h-[15px] w-[15px] items-center justify-center rounded-full bg-acc text-[12px] font-extrabold text-on-acc"
-            >
-              1
-            </span>
-          )}
-        </button>
-      </div>
-
-      <RemoteTrackActions
-        lyricsOpen={showLyrics}
-        onToggleLyrics={() => setShowLyrics((v) => !v)}
-        volumeOpen={showVolume}
-        onToggleVolume={() => setShowVolume((v) => !v)}
-      />
-
-      {showVolume && (
-        <div className="rise flex h-11 shrink-0 items-center gap-3 rounded-md border border-ink/[0.14] bg-soft px-4">
+        <div className="np-transport flex items-center justify-between">
           <button
             type="button"
-            aria-label={playback.volume === 0 ? 'Unmute' : 'Mute'}
-            onClick={() => void setVolume(playback.volume === 0 ? 0.5 : 0)}
-            className="text-ink-2"
+            aria-label="Shuffle"
+            aria-pressed={playback.shuffle}
+            onClick={() => {
+              pulse('tap');
+              void toggleShuffle();
+            }}
+            className={`${side} ${playback.shuffle ? 'text-acc' : ''}`}
           >
-            {playback.volume === 0 ? (
-              <VolumeX className="h-4 w-4" strokeWidth={1.6} />
+            <Shuffle className="h-6 w-6" strokeWidth={2} />
+          </button>
+          <button
+            type="button"
+            aria-label="Previous"
+            onClick={() => {
+              pulse('skip');
+              void prev();
+            }}
+            className={side}
+          >
+            <SkipBack className="h-6 w-6" strokeWidth={2} fill="currentColor" />
+          </button>
+          <button
+            type="button"
+            aria-label={playing ? 'Pause' : 'Play'}
+            onClick={() => {
+              pulse('play');
+              void toggle();
+            }}
+            className="np-play press h-16 w-16"
+          >
+            {loading ? (
+              <Loader2 className="h-7 w-7 animate-spin" strokeWidth={2} />
+            ) : playing ? (
+              <Pause className="h-7 w-7" strokeWidth={1.6} fill="currentColor" />
             ) : (
-              <Volume2 className="h-4 w-4" strokeWidth={1.6} />
+              <Play className="h-7 w-7" strokeWidth={1.6} fill="currentColor" />
             )}
           </button>
-          <input
-            type="range"
-            aria-label="Desktop volume"
-            min={0}
-            max={100}
-            value={volumePct}
-            onChange={(e) => void setVolume(Number(e.target.value) / 100)}
-            style={{
-              background: `linear-gradient(to right, var(--acc) ${volumePct}%, var(--line) ${volumePct}%)`,
+          <button
+            type="button"
+            aria-label="Next"
+            onClick={() => {
+              pulse('skip');
+              void next();
             }}
-            className="cueform-range h-[3px] w-full rounded-full"
-          />
-          <span className="w-7 text-right text-xs tabular-nums text-ink">{volumePct}</span>
+            className={side}
+          >
+            <SkipForward className="h-6 w-6" strokeWidth={2} fill="currentColor" />
+          </button>
+          <button
+            type="button"
+            aria-label={`Repeat ${playback.repeatMode}`}
+            aria-pressed={repeatOn}
+            onClick={() => {
+              pulse('tap');
+              void setRepeat(NEXT_REPEAT[playback.repeatMode]);
+            }}
+            className={`${side} relative ${repeatOn ? 'text-acc' : ''}`}
+          >
+            <Repeat className="h-6 w-6" strokeWidth={2} />
+            {playback.repeatMode === 'one' && (
+              <span
+                data-testid="repeat-one-badge"
+                className="absolute right-0.5 top-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-acc text-[13px] font-extrabold leading-none text-on-acc"
+              >
+                1
+              </span>
+            )}
+          </button>
         </div>
-      )}
+
+        <RemoteTrackActions
+          lyricsOpen={showLyrics}
+          onToggleLyrics={() => setShowLyrics((v) => !v)}
+          volumeOpen={showVolume}
+          onToggleVolume={() => setShowVolume((v) => !v)}
+        />
+
+        {showVolume && (
+          <div className="rise flex h-11 shrink-0 items-center gap-2">
+            <button
+              type="button"
+              aria-label={playback.volume === 0 ? 'Unmute' : 'Mute'}
+              onClick={() => void setVolume(playback.volume === 0 ? 0.5 : 0)}
+              className="np-btn press"
+            >
+              {playback.volume === 0 ? (
+                <VolumeX className="h-5 w-5" strokeWidth={1.8} />
+              ) : (
+                <Volume2 className="h-5 w-5" strokeWidth={1.8} />
+              )}
+            </button>
+            <input
+              type="range"
+              aria-label="Desktop volume"
+              min={0}
+              max={100}
+              value={volumePct}
+              onChange={(e) => void setVolume(Number(e.target.value) / 100)}
+              style={{ '--fill': `${volumePct}%` } as CSSProperties}
+              className="cueform-range np-range w-full"
+            />
+            <span className="w-8 text-right text-xs tabular-nums text-ink">{volumePct}</span>
+          </div>
+        )}
+      </div>
 
       {menu && (
         <ActionSheet label="Remote options" onClose={() => setMenu(false)}>

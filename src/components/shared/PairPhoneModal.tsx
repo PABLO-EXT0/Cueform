@@ -1,4 +1,4 @@
-import { Copy, Loader2, RefreshCw, Smartphone, X } from 'lucide-react';
+import { Copy, Loader2, RefreshCw, X } from 'lucide-react';
 import QRCode from 'qrcode';
 import { useCallback, useEffect, useState } from 'react';
 import { useRemoteStore } from '../../stores/useRemoteStore';
@@ -125,27 +125,22 @@ export function PairPhoneModal({ open, onClose }: PairPhoneModalProps) {
       role="dialog"
       aria-modal="true"
       aria-label="Pair new phone"
-      className="fixed inset-0 z-[60] flex items-end justify-center bg-canvas/80 p-0 sm:items-center sm:p-4"
+      className="fixed inset-0 z-[60] flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4"
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="flex w-full flex-col overflow-hidden rounded-t-[16px] border border-ink/[0.1] bg-canvas sm:max-w-sm sm:rounded-[var(--r-card)]"
+        className="flex w-full flex-col overflow-hidden max-h-[90dvh] overflow-y-auto rounded-t-[var(--r-sheet)] border border-line bg-canvas sm:max-w-sm sm:rounded-[var(--r-card)]"
       >
-        <div className="flex items-center justify-between gap-3 border-b border-ink/[0.08] px-4 py-3.5">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-md border border-ink/[0.08] bg-soft text-acc">
-              <Smartphone className="h-4 w-4" strokeWidth={1.5} />
-            </div>
-            <h2 className="text-base font-semibold text-ink">Pair new phone</h2>
-          </div>
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line py-2 pl-4 pr-2">
+          <h2 className="text-[22px] font-extrabold text-ink">Pair new phone</h2>
           <button
             type="button"
             aria-label="Close pairing dialog"
             onClick={onClose}
-            className="flex h-9 w-9 items-center justify-center rounded-md text-ink-2 transition-colors hover:bg-soft hover:text-ink"
+            className="flex h-11 w-11 items-center justify-center rounded-md text-ink-2 transition-colors hover:bg-soft hover:text-ink md:h-9 md:w-9"
           >
-            <X className="h-4 w-4" strokeWidth={1.5} />
+            <X className="h-5 w-5" strokeWidth={2} />
           </button>
         </div>
 
@@ -187,7 +182,7 @@ export function PairPhoneModal({ open, onClose }: PairPhoneModalProps) {
                   type="button"
                   aria-label="Copy pairing code"
                   onClick={() => void handleCopy()}
-                  className="flex h-8 w-8 items-center justify-center rounded-md text-ink-2 transition-colors hover:bg-soft hover:text-ink"
+                  className="flex h-11 w-11 items-center justify-center rounded-md text-ink-2 transition-colors hover:bg-soft hover:text-ink md:h-9 md:w-9"
                 >
                   <Copy className="h-4 w-4" strokeWidth={1.5} />
                 </button>
@@ -204,7 +199,7 @@ export function PairPhoneModal({ open, onClose }: PairPhoneModalProps) {
             type="button"
             disabled={creating}
             onClick={() => void generate()}
-            className="inline-flex h-9 items-center gap-2 rounded-md border border-ink/[0.08] bg-soft px-4 text-xs font-medium text-ink transition-colors hover:bg-soft-2 disabled:opacity-40"
+            className="v-btn min-h-11 !text-sm md:min-h-9"
           >
             <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.5} />
             Generate new code
