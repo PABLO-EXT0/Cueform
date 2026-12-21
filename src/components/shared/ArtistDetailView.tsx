@@ -39,16 +39,16 @@ function ReleaseGrid({
 
   return (
     <section className="space-y-3">
-      <h2 className="text-base font-semibold text-[#F4F1EA]">{title}</h2>
+      <h2 className="text-base font-semibold text-ink">{title}</h2>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
         {items.map((album) => (
           <button
             key={`${album.pluginId}:${album.id}`}
             type="button"
             onClick={() => onOpenAlbum(album)}
-            className="rounded-[6px] border border-[rgba(244,241,234,0.08)] bg-[#131210] p-3 text-left transition-colors hover:border-[rgba(255,120,60,0.36)] hover:bg-[#1C1B18]"
+            className="rounded-[6px] border border-ink/[0.08] bg-soft p-3 text-left transition-colors hover:border-acc/[0.36] hover:bg-soft"
           >
-            <div className="mb-2.5 flex aspect-square items-center justify-center overflow-hidden rounded-[4px] bg-[#1C1B18]">
+            <div className="mb-2.5 flex aspect-square items-center justify-center overflow-hidden rounded-[4px] bg-soft">
               {album.artworkUrl ? (
                 <Art
                   src={album.artworkUrl}
@@ -57,13 +57,13 @@ function ReleaseGrid({
                   className="h-full w-full object-cover"
                 />
               ) : (
-                <Disc className="h-7 w-7 text-[#6D685E]" strokeWidth={1.5} />
+                <Disc className="h-7 w-7 text-ink-3" strokeWidth={1.5} />
               )}
             </div>
-            <p className="truncate text-sm font-medium text-[#F4F1EA]">
+            <p className="truncate text-sm font-medium text-ink">
               {album.title}
             </p>
-            <p className="truncate text-xs tabular-nums text-[#A09A8E]">
+            <p className="truncate text-xs tabular-nums text-ink-2">
               {album.releaseYear ?? album.artists.join(', ')}
             </p>
           </button>
@@ -115,15 +115,15 @@ export function ArtistDetailView({
       <button
         type="button"
         onClick={onBack}
-        className="inline-flex min-h-[40px] items-center gap-2 rounded-full border border-[rgba(244,241,234,0.08)] bg-[#131210] px-3.5 py-2 text-sm font-medium text-[#F4F1EA] transition-colors hover:bg-[#1C1B18]"
+        className="inline-flex min-h-[40px] items-center gap-2 rounded-md border border-ink/[0.08] bg-soft px-3.5 py-2 text-sm font-medium text-ink transition-colors hover:bg-soft"
       >
         <ArrowLeft className="h-4 w-4" strokeWidth={1.5} />
         <span>Back</span>
       </button>
 
       {/* Artist header */}
-      <div className="flex flex-col items-center gap-5 rounded-[var(--r-card)] border border-[rgba(244,241,234,0.08)] bg-[#131210] p-5 text-center sm:flex-row sm:items-end sm:p-6 sm:text-left">
-        <div className="flex h-32 w-32 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[rgba(244,241,234,0.1)] bg-[#1C1B18] sm:h-36 sm:w-36">
+      <div className="flex flex-col items-center gap-5 rounded-[var(--r-card)] border border-ink/[0.08] bg-soft p-5 text-center sm:flex-row sm:items-end sm:p-6 sm:text-left">
+        <div className="flex h-32 w-32 shrink-0 items-center justify-center overflow-hidden rounded-md border border-ink/[0.1] bg-soft sm:h-36 sm:w-36">
           {artist?.artworkUrl ? (
             <Art
               src={artist.artworkUrl}
@@ -131,18 +131,18 @@ export function ArtistDetailView({
               className="h-full w-full object-cover"
             />
           ) : (
-            <User className="h-10 w-10 text-[#6D685E]" strokeWidth={1.5} />
+            <User className="h-10 w-10 text-ink-3" strokeWidth={1.5} />
           )}
         </div>
 
         <div className="min-w-0 flex-1 space-y-3">
           <div className="space-y-1">
-            <p className="text-xs font-medium text-[#ff783c]">Artist</p>
-            <h1 className="text-2xl font-semibold tracking-tight text-[#F4F1EA] md:text-3xl">
+            <p className="text-xs font-medium text-acc">Artist</p>
+            <h1 className="text-2xl font-semibold tracking-tight text-ink md:text-3xl">
               {artist?.name ?? 'Loading artist'}
             </h1>
             {artist?.followers !== undefined && (
-              <p className="text-xs tabular-nums text-[#A09A8E]">
+              <p className="text-xs tabular-nums text-ink-2">
                 {artist.followers.toLocaleString()} followers
               </p>
             )}
@@ -153,7 +153,7 @@ export function ArtistDetailView({
               type="button"
               disabled={topTracks.length === 0}
               onClick={() => void play(topTracks[0], topTracks)}
-              className="inline-flex min-h-[40px] items-center gap-2 rounded-full bg-[#ff783c] px-5 py-2 text-sm font-semibold text-[#161719] transition-colors hover:bg-[#ff8f5c] disabled:opacity-40"
+              className="inline-flex min-h-[40px] items-center gap-2 rounded-md bg-acc px-5 py-2 text-sm font-semibold text-on-acc transition-colors hover:bg-acc disabled:opacity-40"
             >
               <Play className="h-4 w-4 fill-current" strokeWidth={1.5} />
               <span>Play top songs</span>
@@ -164,10 +164,10 @@ export function ArtistDetailView({
                 type="button"
                 aria-pressed={isSaved}
                 onClick={() => void toggleSaveArtist(artist)}
-                className={`inline-flex min-h-[40px] items-center gap-2 rounded-full border px-4 py-2 text-sm font-medium transition-colors ${
+                className={`inline-flex min-h-[40px] items-center gap-2 rounded-md border px-4 py-2 text-sm font-medium transition-colors ${
                   isSaved
-                    ? 'border-[rgba(255,120,60,0.36)] bg-[rgba(255,120,60,0.14)] text-[#ff783c]'
-                    : 'border-[rgba(244,241,234,0.08)] bg-[#1C1B18] text-[#F4F1EA] hover:bg-[#24221E]'
+                    ? 'border-acc/[0.36] bg-acc/[0.14] text-acc'
+                    : 'border-ink/[0.08] bg-soft text-ink hover:bg-soft-2'
                 }`}
               >
                 {isSaved ? (
@@ -184,27 +184,27 @@ export function ArtistDetailView({
 
       {artistQuery.isLoading ? (
         <div className="space-y-2">
-          <div className="h-14 rounded-[var(--r-row)] bg-[#131210]" />
-          <div className="h-14 rounded-[var(--r-row)] bg-[#131210]" />
-          <div className="h-14 rounded-[var(--r-row)] bg-[#131210]" />
+          <div className="h-14 rounded-[var(--r-row)] bg-soft" />
+          <div className="h-14 rounded-[var(--r-row)] bg-soft" />
+          <div className="h-14 rounded-[var(--r-row)] bg-soft" />
         </div>
       ) : artistQuery.isError ? (
-        <p className="rounded-[var(--r-row)] border border-[rgba(217,107,107,0.35)] bg-[rgba(217,107,107,0.1)] px-4 py-3 text-sm text-[#D96B6B]">
+        <p className="rounded-[var(--r-row)] border border-bad/[0.35] bg-bad/[0.1] px-4 py-3 text-sm text-bad">
           {(artistQuery.error as Error).message}
         </p>
       ) : (
         <div className="space-y-8">
           <section className="space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-base font-semibold text-[#F4F1EA]">Top songs</h2>
+              <h2 className="text-base font-semibold text-ink">Top songs</h2>
               <SelectTracksButton tracks={topTracks} />
             </div>
             {topTracks.length === 0 ? (
-              <p className="rounded-[var(--r-card)] border border-[rgba(244,241,234,0.08)] bg-[#131210] px-4 py-6 text-center text-sm text-[#A09A8E]">
+              <p className="rounded-[var(--r-card)] border border-ink/[0.08] bg-soft px-4 py-6 text-center text-sm text-ink-2">
                 No top songs available
               </p>
             ) : (
-              <div className="rounded-[var(--r-card)] border border-[rgba(244,241,234,0.08)] bg-[#131210] p-2">
+              <div className="rounded-[var(--r-card)] border border-ink/[0.08] bg-soft p-2">
                 {topTracks.map((track, idx) => (
                   <TrackRow
                     key={`${track.pluginId}:${track.id}:${idx}`}

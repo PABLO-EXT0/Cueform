@@ -26,7 +26,7 @@ export function TabBar<T extends string>({
   return (
     <nav
       aria-label={label}
-      className={`v-glass-shell shrink-0 rounded-[22px] p-1 shadow-[0_14px_36px_rgba(0,0,0,0.55)] ${className}`}
+      className={`v-glass-shell shrink-0 rounded-md p-1 ${className}`}
     >
       <div
         className="grid gap-1"
@@ -40,22 +40,22 @@ export function TabBar<T extends string>({
               type="button"
               aria-current={on ? 'page' : undefined}
               onClick={() => onSelect(id)}
-              className={`press flex min-h-[50px] flex-col items-center justify-center gap-0.5 rounded-[16px] border px-1 py-1 transition-colors ${
+              className={`press flex min-h-[50px] flex-col items-center justify-center gap-0.5 rounded-md border px-1 py-1 transition-colors ${
                 on
-                  ? 'border-[rgba(var(--accent-rgb,228,190,120),0.34)] bg-[rgba(var(--accent-rgb,228,190,120),0.16)] text-[var(--accent-gold,#E4BE78)]'
-                  : 'border-transparent text-[#8F897D] hover:text-[#F4F1EA]'
+                  ? 'border-acc/[0.34] bg-acc/[0.16] text-acc'
+                  : 'border-transparent text-ink-3 hover:text-ink'
               }`}
               style={{ transitionDuration: 'var(--dur-base)' }}
             >
               <span className="relative flex items-center justify-center">
                 <Icon className="h-[20px] w-[20px]" strokeWidth={1.7} />
                 {badge !== undefined && badge > 0 && (
-                  <span className="absolute -right-2.5 -top-1 min-w-[16px] rounded-full bg-[var(--accent-gold,#E4BE78)] px-1 text-center text-[10px] font-bold leading-4 tabular-nums text-[#0B0D12]">
+                  <span className="absolute -right-2.5 -top-1 min-w-[16px] rounded-md bg-acc px-1 text-center text-[12px] font-bold leading-4 tabular-nums text-on-acc">
                     {badge > 99 ? '99+' : badge}
                   </span>
                 )}
               </span>
-              <span className="text-[11px] font-medium leading-tight">
+              <span className="text-[12px] font-medium leading-tight">
                 {text}
               </span>
             </button>

@@ -75,7 +75,7 @@ describe('ActionSheet', () => {
     expect(html).toContain('aria-modal="true"');
     expect(html).toContain('aria-label="Actions"');
     expect(html).toContain('Remove');
-    expect(html).toContain('text-[#D96B6B]');
+    expect(html).toContain('text-bad');
   });
 });
 

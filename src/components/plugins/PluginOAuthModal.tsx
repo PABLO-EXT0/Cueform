@@ -13,11 +13,11 @@ import { toErrorMessage } from '../../stores/utils';
 import type { OAuthBegin, PluginInfo } from '../../types';
 
 const btn =
-  'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-[8px] border border-[rgba(244,241,234,0.1)] bg-[#1C1B18] px-3 text-xs font-medium text-[#F4F1EA] transition-colors hover:bg-[#24221E] disabled:cursor-not-allowed disabled:opacity-40';
+  'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-[8px] border border-ink/[0.1] bg-soft px-3 text-xs font-medium text-ink transition-colors hover:bg-soft-2 disabled:cursor-not-allowed disabled:opacity-40';
 const btnGold =
-  'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-[8px] border border-[rgba(212,175,106,0.36)] bg-[rgba(212,175,106,0.12)] px-3 text-xs font-medium text-[#D4AF6A] transition-colors hover:bg-[rgba(212,175,106,0.2)] disabled:cursor-not-allowed disabled:opacity-40';
+  'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-[8px] border border-acc/[0.36] bg-acc/[0.12] px-3 text-xs font-medium text-acc transition-colors hover:bg-acc/[0.2] disabled:cursor-not-allowed disabled:opacity-40';
 const inputCls =
-  'w-full rounded-[8px] border border-[rgba(244,241,234,0.1)] bg-[#0E0D0B] px-3 py-2 text-xs text-[#F4F1EA] placeholder:text-[#6D685E] outline-none focus:border-[rgba(212,175,106,0.5)]';
+  'w-full rounded-[8px] border border-ink/[0.1] bg-canvas px-3 py-2 text-xs text-ink placeholder:text-ink-3 outline-none focus:border-acc/[0.5]';
 
 /** OAuth PKCE account sign-in/out modal for any plugin declaring `manifest.oauth`. */
 export function PluginOAuthModal({
@@ -138,13 +138,13 @@ export function PluginOAuthModal({
       aria-label={`${manifest.name} account`}
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4"
     >
-      <div className="max-h-[90vh] w-full max-w-md space-y-4 overflow-y-auto rounded-t-[12px] border border-[rgba(244,241,234,0.12)] bg-[#131210] p-4 sm:rounded-[var(--r-card)]">
+      <div className="max-h-[90vh] w-full max-w-md space-y-4 overflow-y-auto rounded-t-[12px] border border-ink/[0.12] bg-soft p-4 sm:rounded-[var(--r-card)]">
         <div className="flex items-start justify-between gap-2">
           <div>
-            <h3 className="text-sm font-semibold text-[#F4F1EA]">
+            <h3 className="text-sm font-semibold text-ink">
               {manifest.name} account
             </h3>
-            <p className="text-xs text-[#A09A8E]">
+            <p className="text-xs text-ink-2">
               {manifest.id} · v{manifest.version}
             </p>
           </div>
@@ -152,7 +152,7 @@ export function PluginOAuthModal({
             type="button"
             aria-label="Close"
             onClick={onClose}
-            className="rounded-[6px] p-1 text-[#A09A8E] hover:bg-[#1C1B18] hover:text-[#F4F1EA]"
+            className="rounded-[6px] p-1 text-ink-2 hover:bg-soft hover:text-ink"
           >
             <X className="h-4 w-4" strokeWidth={1.5} />
           </button>
@@ -161,18 +161,18 @@ export function PluginOAuthModal({
         {error && (
           <div
             role="alert"
-            className="rounded-[var(--r-row)] border border-[rgba(220,90,90,0.4)] bg-[rgba(220,90,90,0.1)] p-3 text-xs text-[#E08A8A]"
+            className="rounded-[var(--r-row)] border border-bad/[0.4] bg-bad/[0.1] p-3 text-xs text-bad"
           >
             {error}
           </div>
         )}
 
         {loading ? (
-          <p className="py-4 text-center text-xs text-[#A09A8E]">Checking account...</p>
+          <p className="py-4 text-center text-xs text-ink-2">Checking account...</p>
         ) : signedIn ? (
-          <div className="space-y-3 rounded-[var(--r-row)] border border-[rgba(212,175,106,0.3)] bg-[#0E0D0B] p-3">
+          <div className="space-y-3 rounded-[var(--r-row)] border border-acc/[0.3] bg-canvas p-3">
             <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#D4AF6A]">
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-acc">
                 <CheckCircle2 className="h-4 w-4" strokeWidth={1.5} />
                 Connected
               </span>
@@ -186,20 +186,20 @@ export function PluginOAuthModal({
                 <span>Sign out</span>
               </button>
             </div>
-            <p className="text-[11px] text-[#A09A8E]">
+            <p className="text-[12px] text-ink-2">
               Your account is signed in and ready for browsing and playback.
             </p>
           </div>
         ) : waiting ? (
-          <div className="space-y-3 rounded-[var(--r-row)] border border-[rgba(244,241,234,0.08)] bg-[#0E0D0B] p-3 text-xs">
-            <p className="text-[#F4F1EA]">
+          <div className="space-y-3 rounded-[var(--r-row)] border border-ink/[0.08] bg-canvas p-3 text-xs">
+            <p className="text-ink">
               Finish signing in inside your browser, then return here.
             </p>
-            <p className="break-all text-[11px] text-[#6D685E]">
+            <p className="break-all text-[12px] text-ink-3">
               Redirect URI: {waiting.redirectUri}
             </p>
             <div className="space-y-1.5 pt-1">
-              <label htmlFor="oauth-callback-paste" className="block text-[11px] text-[#A09A8E]">
+              <label htmlFor="oauth-callback-paste" className="block text-[12px] text-ink-2">
                 Or paste the redirected callback URL if the browser didn&apos;t hand back automatically:
               </label>
               <div className="flex gap-1.5">
@@ -225,7 +225,7 @@ export function PluginOAuthModal({
         ) : (
           <div className="space-y-3">
             <div className="space-y-1.5">
-              <label htmlFor="oauth-client-id" className="block text-xs font-medium text-[#F4F1EA]">
+              <label htmlFor="oauth-client-id" className="block text-xs font-medium text-ink">
                 OAuth Client ID
               </label>
               <input
@@ -236,8 +236,8 @@ export function PluginOAuthModal({
                 placeholder="Paste your app Client ID"
                 className={inputCls}
               />
-              <p className="text-[11px] text-[#A09A8E]">
-                Register <code className="text-[#D4AF6A]">http://127.0.0.1:43817/callback</code> (or your app redirect URI) in your provider&apos;s developer dashboard.
+              <p className="text-[12px] text-ink-2">
+                Register <code className="text-acc">http://127.0.0.1:43817/callback</code> (or your app redirect URI) in your provider&apos;s developer dashboard.
               </p>
             </div>
             <div className="flex justify-end gap-2">

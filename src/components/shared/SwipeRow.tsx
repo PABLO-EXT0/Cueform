@@ -41,7 +41,7 @@ export const SwipeRow = forwardRef<HTMLLIElement, SwipeRowProps>(function SwipeR
     <li ref={ref} data-testid={testId} className={`relative overflow-hidden rounded-[var(--r-row)] ${className}`} style={style}>
       {onSwipePlayNext && offset > 0 && (
         <div
-          className="absolute inset-y-0 left-0 flex w-28 items-center gap-1.5 bg-[rgba(212,175,106,0.14)] pl-4 text-[13px] font-medium text-[#D4AF6A]"
+          className="absolute inset-y-0 left-0 flex w-28 items-center gap-1.5 bg-acc/[0.14] pl-4 text-[13px] font-medium text-acc"
           aria-hidden="true"
         >
           {playNextLabel}
@@ -49,7 +49,7 @@ export const SwipeRow = forwardRef<HTMLLIElement, SwipeRowProps>(function SwipeR
       )}
       {onSwipeRemove && offset < 0 && (
         <div
-          className="absolute inset-y-0 right-0 flex w-28 items-center justify-end gap-1.5 bg-[rgba(217,107,107,0.16)] pr-4 text-[13px] font-medium text-[#D96B6B]"
+          className="absolute inset-y-0 right-0 flex w-28 items-center justify-end gap-1.5 bg-bad/[0.16] pr-4 text-[13px] font-medium text-bad"
           aria-hidden="true"
         >
           {removeLabel} <Trash2 className="h-4 w-4" strokeWidth={1.6} />
@@ -63,7 +63,7 @@ export const SwipeRow = forwardRef<HTMLLIElement, SwipeRowProps>(function SwipeR
           transition: start.current ? 'none' : 'transform var(--dur-fast) var(--ease-cueform)',
           minHeight: 'var(--row-h)',
         }}
-        className={`relative flex items-center gap-1 rounded-[var(--r-row)] bg-[#0A0A09] ${surfaceClassName}`}
+        className={`relative flex items-center gap-1 rounded-[var(--r-row)] bg-canvas ${surfaceClassName}`}
         onPointerDown={(e) => {
           if (e.pointerType === 'mouse') return;
           start.current = { x: e.clientX, y: e.clientY, id: e.pointerId };

@@ -57,7 +57,7 @@ function AlbumGrid({
   onSelect: (album: Album) => void;
 }) {
   if (albums.length === 0) {
-    return <p className="text-sm text-[#A4A5A8]">No albums found</p>;
+    return <p className="text-sm text-ink-2">No albums found</p>;
   }
   return (
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
@@ -66,9 +66,9 @@ function AlbumGrid({
           key={`${album.pluginId}:${album.id}`}
           type="button"
           onClick={() => onSelect(album)}
-          className="v-glass-tile card-lift rounded-[16px] p-3 text-left"
+          className="v-glass-tile card-lift rounded-md p-3 text-left"
         >
-          <div className="mb-2.5 flex aspect-square items-center justify-center overflow-hidden rounded-[8px] border border-white/[0.08] bg-white/[0.06]">
+          <div className="mb-2.5 flex aspect-square items-center justify-center overflow-hidden rounded-[8px] border border-ink/[0.08] bg-ink/[0.06]">
             {album.artworkUrl ? (
               <Art
                 src={album.artworkUrl}
@@ -77,17 +77,17 @@ function AlbumGrid({
                 className="h-full w-full object-cover"
               />
             ) : (
-              <Disc className="h-7 w-7 text-[#727377]" strokeWidth={1.5} />
+              <Disc className="h-7 w-7 text-ink-3" strokeWidth={1.5} />
             )}
           </div>
-          <p className="truncate text-sm font-medium text-[#F2F2F0]">
+          <p className="truncate text-sm font-medium text-ink">
             {album.title}
           </p>
-          <p className="truncate text-xs text-[#A4A5A8]">
+          <p className="truncate text-xs text-ink-2">
             {album.artists.join(', ')}
           </p>
           {album.releaseYear && (
-            <p className="mt-0.5 text-[11px] tabular-nums text-[#727377]">
+            <p className="mt-0.5 text-[12px] tabular-nums text-ink-3">
               {album.releaseYear}
             </p>
           )}
@@ -105,7 +105,7 @@ function ArtistGrid({
   onSelect: (artist: Artist) => void;
 }) {
   if (artists.length === 0) {
-    return <p className="text-sm text-[#A4A5A8]">No artists found</p>;
+    return <p className="text-sm text-ink-2">No artists found</p>;
   }
   return (
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
@@ -114,9 +114,9 @@ function ArtistGrid({
           key={`${artist.pluginId}:${artist.id}`}
           type="button"
           onClick={() => onSelect(artist)}
-          className="v-glass-tile card-lift flex flex-col items-center rounded-[16px] p-4 text-center"
+          className="v-glass-tile card-lift flex flex-col items-center rounded-md p-4 text-center"
         >
-          <div className="mb-2.5 flex h-16 w-16 items-center justify-center overflow-hidden rounded-full border border-white/[0.12] bg-white/[0.06]">
+          <div className="mb-2.5 flex h-16 w-16 items-center justify-center overflow-hidden rounded-md border border-ink/[0.12] bg-ink/[0.06]">
             {artist.artworkUrl ? (
               <Art
                 src={artist.artworkUrl}
@@ -125,14 +125,14 @@ function ArtistGrid({
                 className="h-full w-full object-cover"
               />
             ) : (
-              <User className="h-6 w-6 text-[#727377]" strokeWidth={1.5} />
+              <User className="h-6 w-6 text-ink-3" strokeWidth={1.5} />
             )}
           </div>
-          <p className="w-full truncate text-sm font-medium text-[#F2F2F0]">
+          <p className="w-full truncate text-sm font-medium text-ink">
             {artist.name}
           </p>
           {artist.followers !== undefined && (
-            <p className="text-xs tabular-nums text-[#A4A5A8]">
+            <p className="text-xs tabular-nums text-ink-2">
               {artist.followers.toLocaleString()} followers
             </p>
           )}
@@ -150,7 +150,7 @@ function PlaylistGrid({
   onSelect: (playlist: Playlist) => void;
 }) {
   if (playlists.length === 0) {
-    return <p className="text-sm text-[#A4A5A8]">No playlists available</p>;
+    return <p className="text-sm text-ink-2">No playlists available</p>;
   }
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -159,9 +159,9 @@ function PlaylistGrid({
           key={`${playlist.pluginId}:${playlist.id}`}
           type="button"
           onClick={() => onSelect(playlist)}
-          className="v-glass-tile card-lift flex min-h-[68px] items-center gap-3 rounded-[16px] p-3 text-left"
+          className="v-glass-tile card-lift flex min-h-[68px] items-center gap-3 rounded-md p-3 text-left"
         >
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-[10px] border border-white/[0.1] bg-white/[0.06]">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-md border border-ink/[0.1] bg-ink/[0.06]">
             {playlist.artworkUrl ? (
               <Art
                 src={playlist.artworkUrl}
@@ -170,14 +170,14 @@ function PlaylistGrid({
                 className="h-full w-full object-cover"
               />
             ) : (
-              <ListMusic className="h-5 w-5 text-[var(--accent-gold,#ff8f5c)]" strokeWidth={1.5} />
+              <ListMusic className="h-5 w-5 text-acc" strokeWidth={1.5} />
             )}
           </div>
           <div className="min-w-0">
-            <p className="truncate text-sm font-medium text-[#F2F2F0]">
+            <p className="truncate text-sm font-medium text-ink">
               {playlist.title}
             </p>
-            <p className="truncate text-xs tabular-nums text-[#A4A5A8]">
+            <p className="truncate text-xs tabular-nums text-ink-2">
               {playlist.trackCount} tracks
               {playlist.owner ? ` · ${playlist.owner}` : ''}
             </p>
@@ -201,7 +201,7 @@ function TrackResultSection({
 }) {
   if (tracks.length === 0) {
     return (
-      <p className="v-glass-tile rounded-[var(--r-row)] px-4 py-6 text-center text-sm text-[#A4A5A8]">
+      <p className="v-glass-tile rounded-[var(--r-row)] px-4 py-6 text-center text-sm text-ink-2">
         No matching tracks found
       </p>
     );
@@ -211,9 +211,9 @@ function TrackResultSection({
     <div className="space-y-2.5">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <h3 className="text-sm font-semibold text-[#F2F2F0]">{title}</h3>
+          <h3 className="text-sm font-semibold text-ink">{title}</h3>
           {isVideo && (
-            <span className="inline-flex items-center gap-1 rounded-[6px] border border-[rgba(var(--accent-rgb,228,190,120),0.38)] bg-[rgba(var(--accent-rgb,228,190,120),0.12)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent-gold,#ff8f5c)]">
+            <span className="inline-flex items-center gap-1 rounded-[6px] border border-acc/[0.38] bg-acc/[0.12] px-2 py-0.5 text-[12px] font-medium text-acc">
               <Video className="h-3 w-3" strokeWidth={1.5} />
               Video
             </span>
@@ -224,9 +224,9 @@ function TrackResultSection({
           <button
             type="button"
             onClick={() => onPlayAll(tracks)}
-            className="v-glass-tile inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-medium text-[#F2F2F0]"
+            className="v-glass-tile inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-medium text-ink"
           >
-            <Play className="h-3 w-3 fill-current text-[var(--accent-gold,#ff8f5c)]" strokeWidth={1.5} />
+            <Play className="h-3 w-3 fill-current text-acc" strokeWidth={1.5} />
             <span>Play all</span>
           </button>
         </div>
@@ -305,18 +305,18 @@ function LyricsDrawerContent() {
     <div
       role="dialog"
       aria-label="Track lyrics"
-      className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex justify-end bg-black/60"
       onClick={closeLyrics}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="pb-safe flex h-full w-full max-w-md flex-col border-l border-white/[0.12] bg-[#161719]/85 p-5 backdrop-blur-2xl"
+        className="pb-safe flex h-full w-full max-w-md flex-col border-l border-ink/[0.12] bg-canvas/85 p-5"
       >
-        <div className="flex items-center justify-between border-b border-white/[0.1] pb-3">
+        <div className="flex items-center justify-between border-b border-ink/[0.1] pb-3">
           <div>
-            <h3 className="text-base font-semibold text-[#F2F2F0]">Lyrics</h3>
+            <h3 className="text-base font-semibold text-ink">Lyrics</h3>
             {lyrics && (
-              <p className="text-xs text-[#A4A5A8]">
+              <p className="text-xs text-ink-2">
                 {lyrics.source} · {lyrics.synced ? 'Synced' : 'Plain text'}
               </p>
             )}
@@ -325,7 +325,7 @@ function LyricsDrawerContent() {
             type="button"
             aria-label="Close lyrics"
             onClick={closeLyrics}
-            className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-full text-[#A4A5A8] transition-colors hover:bg-white/[0.08] hover:text-[#F2F2F0]"
+            className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-md text-ink-2 transition-colors hover:bg-ink/[0.08] hover:text-ink"
           >
             <X className="h-5 w-5" strokeWidth={1.5} />
           </button>
@@ -333,11 +333,11 @@ function LyricsDrawerContent() {
 
         <div className="mt-4 flex-1 overflow-y-auto pr-1">
           {lyricsLoading ? (
-            <p className="text-sm text-[#A4A5A8]">Loading lyrics</p>
+            <p className="text-sm text-ink-2">Loading lyrics</p>
           ) : !lyrics ? (
             <div className="flex flex-col items-center justify-center py-12 text-center">
-              <MicVocal className="mb-2 h-6 w-6 text-[#727377]" strokeWidth={1.5} />
-              <p className="text-sm text-[#A4A5A8]">
+              <MicVocal className="mb-2 h-6 w-6 text-ink-3" strokeWidth={1.5} />
+              <p className="text-sm text-ink-2">
                 No lyrics returned by enabled lyrics plugins
               </p>
             </div>
@@ -351,20 +351,20 @@ function LyricsDrawerContent() {
                       ref={isActive ? activeLineRef : null}
                       type="button"
                       onClick={() => void seek(line.timeMs)}
-                      className={`w-full rounded-full border px-3 py-2.5 text-left transition-colors ${
+                      className={`w-full rounded-md border px-3 py-2.5 text-left transition-colors ${
                         isActive
-                          ? 'border-[rgba(var(--accent-rgb,228,190,120),0.42)] bg-[rgba(var(--accent-rgb,228,190,120),0.14)] text-[var(--accent-gold,#ff8f5c)]'
-                          : 'border-transparent text-[#F2F2F0] hover:bg-white/[0.06]'
+                          ? 'border-acc/[0.42] bg-acc/[0.14] text-acc'
+                          : 'border-transparent text-ink hover:bg-ink/[0.06]'
                       }`}
                     >
                       <div className="flex items-baseline justify-between gap-2">
                         <span className="text-sm font-medium">{line.text}</span>
-                        <span className="shrink-0 text-[11px] tabular-nums text-[#727377]">
+                        <span className="shrink-0 text-[12px] tabular-nums text-ink-3">
                           {formatDurationMs(line.timeMs)}
                         </span>
                       </div>
                       {line.translation && (
-                        <p className="mt-0.5 text-xs text-[#A4A5A8]">
+                        <p className="mt-0.5 text-xs text-ink-2">
                           {line.translation}
                         </p>
                       )}
@@ -374,7 +374,7 @@ function LyricsDrawerContent() {
               })}
             </ul>
           ) : (
-            <pre className="whitespace-pre-wrap font-sans text-sm leading-relaxed text-[#F2F2F0]">
+            <pre className="whitespace-pre-wrap font-sans text-sm leading-relaxed text-ink">
               {lyrics.plainText || 'Lyrics content is empty'}
             </pre>
           )}
@@ -586,15 +586,15 @@ export function SearchView() {
     <PullToRefresh onRefresh={handleRefreshSearch}>
       <div className="mx-auto max-w-5xl space-y-6 p-4 md:p-6">
         {offlineMode && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--r-row)] border border-[rgba(212,163,89,0.35)] bg-[rgba(212,163,89,0.12)] px-4 py-2.5 text-xs text-[#F2F2F0]">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--r-row)] border border-warn/[0.35] bg-warn/[0.12] px-4 py-2.5 text-xs text-ink">
             <span className="flex items-center gap-2">
-              <WifiOff className="h-4 w-4 shrink-0 text-[#D4A359]" strokeWidth={1.5} />
+              <WifiOff className="h-4 w-4 shrink-0 text-warn" strokeWidth={1.5} />
               <span>Offline-only mode is active. Filter downloaded music in Library.</span>
             </span>
             <button
               type="button"
               onClick={() => void setOfflineMode(false)}
-              className="v-accent-btn rounded-full bg-[var(--accent-gold,#ff8f5c)] px-3 py-1 font-semibold text-[#161719] transition-all hover:brightness-110"
+              className="v-accent-btn rounded-md bg-acc px-3 py-1 font-semibold text-on-acc transition-all hover:brightness-110"
             >
               Go online
             </button>
@@ -605,7 +605,7 @@ export function SearchView() {
           <div className="flex flex-wrap items-center gap-2.5">
             <form onSubmit={handleSubmit} className="relative min-w-0 flex-1">
             <Search
-              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#727377]"
+              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-3"
               strokeWidth={1.5}
             />
             <input
@@ -626,7 +626,7 @@ export function SearchView() {
                   ? `Search (${activeCatalogPluginId})`
                   : 'Search'
               }
-              className="v-input min-h-[48px] w-full py-2.5 pl-11 pr-11 text-base placeholder:text-[#727377] md:text-sm"
+              className="v-input min-h-[48px] w-full py-2.5 pl-11 pr-11 text-base placeholder:text-ink-3 md:text-sm"
             />
             {rawQuery && (
               <button
@@ -637,23 +637,23 @@ export function SearchView() {
                   setDebouncedQuery('');
                   setSuggestionQuery('');
                 }}
-                className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-[6px] text-[#A4A5A8] transition-colors hover:bg-white/[0.1] hover:text-[#F2F2F0]"
+                className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-[6px] text-ink-2 transition-colors hover:bg-ink/[0.1] hover:text-ink"
               >
                 <X className="h-4 w-4" strokeWidth={1.5} />
               </button>
             )}
 
             {showSuggestions && (
-              <div className="absolute left-0 right-0 top-full z-30 mt-1.5 overflow-hidden rounded-[var(--r-row)] border border-white/[0.14] bg-[#232426]/90 shadow-[0_14px_34px_rgba(0,0,0,0.6)] backdrop-blur-2xl">
+              <div className="absolute left-0 right-0 top-full z-30 mt-1.5 overflow-hidden rounded-[var(--r-row)] border border-ink/[0.14] bg-soft-2/90">
                 {suggestions.map((suggestion) => (
                   <button
                     key={suggestion}
                     type="button"
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => executeQuery(suggestion)}
-                    className="flex min-h-[40px] w-full items-center gap-3 border-b border-white/[0.07] px-4 py-2 text-left text-sm text-[#F2F2F0] transition-colors last:border-b-0 hover:bg-white/[0.08]"
+                    className="flex min-h-[40px] w-full items-center gap-3 border-b border-ink/[0.07] px-4 py-2 text-left text-sm text-ink transition-colors last:border-b-0 hover:bg-ink/[0.08]"
                   >
-                    <Search className="h-3.5 w-3.5 shrink-0 text-[#727377]" strokeWidth={1.5} />
+                    <Search className="h-3.5 w-3.5 shrink-0 text-ink-3" strokeWidth={1.5} />
                     <span className="truncate">{suggestion}</span>
                   </button>
                 ))}
@@ -681,17 +681,17 @@ export function SearchView() {
 
         {!activeCatalogPluginId ? (
           <div className="v-glass-tile rounded-[var(--r-card)] border-dashed p-8 text-center">
-            <Music2 className="mx-auto mb-2 h-6 w-6 text-[#727377]" strokeWidth={1.5} />
-            <p className="text-sm font-medium text-[#F2F2F0]">
+            <Music2 className="mx-auto mb-2 h-6 w-6 text-ink-3" strokeWidth={1.5} />
+            <p className="text-sm font-medium text-ink">
               No active catalog plugin
             </p>
-            <p className="mt-1 text-xs text-[#A4A5A8]">
+            <p className="mt-1 text-xs text-ink-2">
               Enable a catalog plugin in Settings to search music
             </p>
             <button
               type="button"
               onClick={() => setActiveTab('settings')}
-              className="v-accent-btn mt-4 inline-flex min-h-[40px] items-center gap-2 rounded-full bg-[var(--accent-gold,#ff8f5c)] px-4 py-2 text-sm font-semibold text-[#161719] transition-all hover:brightness-110"
+              className="v-accent-btn mt-4 inline-flex min-h-[40px] items-center gap-2 rounded-md bg-acc px-4 py-2 text-sm font-semibold text-on-acc transition-all hover:brightness-110"
             >
               <Settings className="h-4 w-4" strokeWidth={1.5} />
               <span>Open settings</span>
@@ -700,16 +700,16 @@ export function SearchView() {
         ) : debouncedQuery.length > 0 ? (
           <section className="space-y-5">
             <div className="flex items-center justify-between">
-              <h2 className="text-base font-semibold text-[#F2F2F0]">
+              <h2 className="text-base font-semibold text-ink">
                 Results for &ldquo;{debouncedQuery}&rdquo;
               </h2>
               {searchQuery.isFetching && (
-                <span className="text-xs text-[#A4A5A8]">Searching</span>
+                <span className="text-xs text-ink-2">Searching</span>
               )}
             </div>
 
             {searchQuery.isError ? (
-              <p className="rounded-[var(--r-row)] border border-[rgba(217,107,107,0.35)] bg-[rgba(217,107,107,0.1)] px-4 py-3 text-sm text-[#D96B6B]">
+              <p className="rounded-[var(--r-row)] border border-bad/[0.35] bg-bad/[0.1] px-4 py-3 text-sm text-bad">
                 {(searchQuery.error as Error).message}
               </p>
             ) : searchQuery.data ? (
@@ -720,7 +720,7 @@ export function SearchView() {
                     searchQuery.data.albums.length === 0 &&
                     searchQuery.data.artists.length === 0 &&
                     searchQuery.data.playlists.length === 0 ? (
-                      <p className="v-glass-tile rounded-[var(--r-row)] px-4 py-8 text-center text-sm text-[#A4A5A8]">
+                      <p className="v-glass-tile rounded-[var(--r-row)] px-4 py-8 text-center text-sm text-ink-2">
                         No matching results found
                       </p>
                     ) : (
@@ -735,7 +735,7 @@ export function SearchView() {
 
                         {searchQuery.data.artists.length > 0 && (
                           <div className="space-y-3">
-                            <h3 className="text-sm font-semibold text-[#F2F2F0]">
+                            <h3 className="text-sm font-semibold text-ink">
                               Artists
                             </h3>
                             <ArtistGrid
@@ -749,7 +749,7 @@ export function SearchView() {
 
                         {searchQuery.data.albums.length > 0 && (
                           <div className="space-y-3">
-                            <h3 className="text-sm font-semibold text-[#F2F2F0]">
+                            <h3 className="text-sm font-semibold text-ink">
                               Albums
                             </h3>
                             <AlbumGrid
@@ -763,7 +763,7 @@ export function SearchView() {
 
                         {searchQuery.data.playlists.length > 0 && (
                           <div className="space-y-3">
-                            <h3 className="text-sm font-semibold text-[#F2F2F0]">
+                            <h3 className="text-sm font-semibold text-ink">
                               Playlists
                             </h3>
                             <PlaylistGrid
@@ -817,7 +817,7 @@ export function SearchView() {
               <button
                 type="button"
                 onClick={() => setSelectedPlaylist(null)}
-                className="v-glass-tile inline-flex min-h-[40px] items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-medium text-[#F2F2F0]"
+                className="v-glass-tile inline-flex min-h-[40px] items-center gap-1.5 rounded-md px-3.5 py-2 text-xs font-medium text-ink"
               >
                 <ArrowLeft className="h-4 w-4" strokeWidth={1.5} />
                 <span>Back</span>
@@ -836,7 +836,7 @@ export function SearchView() {
                       );
                     }
                   }}
-                  className="v-accent-btn inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-[var(--accent-gold,#ff8f5c)] px-4 py-2 text-xs font-semibold text-[#161719] transition-all hover:brightness-110 disabled:opacity-40"
+                  className="v-accent-btn inline-flex min-h-[40px] items-center gap-1.5 rounded-md bg-acc px-4 py-2 text-xs font-semibold text-on-acc transition-all hover:brightness-110 disabled:opacity-40"
                 >
                   <Play className="h-3.5 w-3.5 fill-current" strokeWidth={1.5} />
                   <span>Play all</span>
@@ -852,7 +852,7 @@ export function SearchView() {
                       downloadQuality,
                     )
                   }
-                  className="v-glass-tile inline-flex min-h-[40px] items-center gap-1.5 rounded-full px-4 py-2 text-xs font-medium text-[#F2F2F0] disabled:opacity-40"
+                  className="v-glass-tile inline-flex min-h-[40px] items-center gap-1.5 rounded-md px-4 py-2 text-xs font-medium text-ink disabled:opacity-40"
                 >
                   <Download className="h-3.5 w-3.5" strokeWidth={1.5} />
                   <span>Download playlist</span>
@@ -861,7 +861,7 @@ export function SearchView() {
             </div>
 
             <div className="v-glass-tile flex items-center gap-4 rounded-[var(--r-card)] p-4">
-              <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-[10px] border border-white/[0.1] bg-white/[0.06]">
+              <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-md border border-ink/[0.1] bg-ink/[0.06]">
                 {selectedPlaylist.artworkUrl ? (
                   <Art
                     src={selectedPlaylist.artworkUrl}
@@ -869,15 +869,15 @@ export function SearchView() {
                     className="h-full w-full object-cover"
                   />
                 ) : (
-                  <ListMusic className="h-6 w-6 text-[var(--accent-gold,#ff8f5c)]" strokeWidth={1.5} />
+                  <ListMusic className="h-6 w-6 text-acc" strokeWidth={1.5} />
                 )}
               </div>
               <div className="min-w-0">
-                <h2 className="truncate text-lg font-semibold text-[#F2F2F0]">
+                <h2 className="truncate text-lg font-semibold text-ink">
                   {selectedPlaylist.title}
                 </h2>
                 {selectedPlaylist.description && (
-                  <p className="truncate text-xs text-[#A4A5A8]">
+                  <p className="truncate text-xs text-ink-2">
                     {selectedPlaylist.description}
                   </p>
                 )}
@@ -887,7 +887,7 @@ export function SearchView() {
             {playlistTracksQuery.isLoading ? (
               <SkeletonRow count={6} />
             ) : playlistTracksQuery.isError ? (
-              <p className="rounded-[var(--r-row)] border border-[rgba(217,107,107,0.35)] bg-[rgba(217,107,107,0.1)] px-4 py-3 text-sm text-[#D96B6B]">
+              <p className="rounded-[var(--r-row)] border border-bad/[0.35] bg-bad/[0.1] px-4 py-3 text-sm text-bad">
                 {(playlistTracksQuery.error as Error).message}
               </p>
             ) : (
@@ -908,13 +908,13 @@ export function SearchView() {
             {searchHistory.length > 0 ? (
               <section className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <h2 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#727377]">
+                  <h2 className="text-[12px] font-semibold text-ink-3">
                     Recent searches
                   </h2>
                   <button
                     type="button"
                     onClick={() => void clearSearchHistory()}
-                    className="min-h-[32px] rounded-full px-3 py-1 text-[13px] font-medium text-[var(--accent-gold,#ff8f5c)] transition-colors hover:bg-[rgba(var(--accent-rgb,228,190,120),0.14)]"
+                    className="min-h-[32px] rounded-md px-3 py-1 text-[13px] font-medium text-acc transition-colors hover:bg-acc/[0.14]"
                   >
                     Clear
                   </button>
@@ -925,9 +925,9 @@ export function SearchView() {
                       key={item}
                       type="button"
                       onClick={() => executeQuery(item)}
-                      className="v-glass-tile press inline-flex min-h-[36px] items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[13px] text-[#A4A5A8] hover:text-[#F2F2F0]"
+                      className="v-glass-tile press inline-flex min-h-[36px] items-center gap-1.5 rounded-md px-3.5 py-1.5 text-[13px] text-ink-2 hover:text-ink"
                     >
-                      <Clock className="h-3.5 w-3.5 text-[#727377]" strokeWidth={1.5} />
+                      <Clock className="h-3.5 w-3.5 text-ink-3" strokeWidth={1.5} />
                       <span>{item}</span>
                     </button>
                   ))}
@@ -935,11 +935,11 @@ export function SearchView() {
               </section>
             ) : (
               <div className="v-glass-tile rounded-[var(--r-card)] border-dashed px-4 py-12 text-center">
-                <Search className="mx-auto mb-2 h-6 w-6 text-[#727377]" strokeWidth={1.5} />
-                <p className="text-sm font-medium text-[#F2F2F0]">
+                <Search className="mx-auto mb-2 h-6 w-6 text-ink-3" strokeWidth={1.5} />
+                <p className="text-sm font-medium text-ink">
                   Search Cueform
                 </p>
-                <p className="mt-1 text-xs text-[#A4A5A8]">
+                <p className="mt-1 text-xs text-ink-2">
                   Find songs, music videos, albums, artists, and playlists
                 </p>
               </div>

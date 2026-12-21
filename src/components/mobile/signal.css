@@ -1,22 +1,14 @@
-/* Signal theme for phone UI. Scoped to .sig so shared components pick up the accent. */
+/* Tape theme for phone UI. Scoped to .sig so shared components pick up the accent. */
 .sig {
-  --sig-bg: #161719;
-  --sig-rail: #121315;
-  --sig-surface: #292a2c;
-  --sig-line: rgba(255, 255, 255, 0.08);
-  --sig-text: #f2f2f0;
-  --sig-dim: #9a9b9e;
-  --sig-accent: #ff783c;
-  --accent-rgb: 255, 120, 60;
-  --accent-gold: #ff783c;
-  --accent-gold-soft: rgba(255, 120, 60, 0.16);
-  --accent-gold-border: rgba(255, 120, 60, 0.42);
-  --r-ctl: 8px;
-  --r-row: 8px;
-  --r-card: 10px;
+  --sig-bg: var(--canvas);
+  --sig-rail: var(--canvas);
+  --sig-surface: var(--soft);
+  --sig-line: var(--line);
+  --sig-text: var(--ink);
+  --sig-dim: var(--ink-2);
+  --sig-accent: var(--acc);
   background-color: var(--sig-bg);
   color: var(--sig-text);
-  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
 }
 
 .sig-nav {
@@ -53,7 +45,7 @@
   padding: 0 4px;
   border-radius: 8px;
   background: var(--sig-accent);
-  color: #161719;
+  color: var(--on-acc);
   font-size: 10px;
   font-weight: 700;
   line-height: 16px;
@@ -150,7 +142,7 @@
   justify-content: center;
   border-radius: 10px;
   background: var(--sig-accent);
-  color: #161719;
+  color: var(--on-acc);
 }
 
 .sig-play:disabled {
@@ -177,7 +169,7 @@
 
 .sig-chip.is-on {
   color: var(--sig-accent);
-  background: rgba(255, 120, 60, 0.14);
+  background: color-mix(in srgb, var(--acc) 14%, transparent);
 }
 
 /* Preserve the complete player controls on short landscape screens. */

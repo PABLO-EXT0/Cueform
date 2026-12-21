@@ -30,13 +30,13 @@ export function ToastHost() {
         isMobileLayout ? 'inset-x-0 bottom-36' : 'right-6 bottom-24'
       }`}
     >
-      <div className="pointer-events-auto flex max-w-md items-center gap-3 rounded-[var(--r-row)] border border-[rgba(244,241,234,0.12)] bg-[#131210] px-4 py-2.5 text-sm text-[#F4F1EA]">
+      <div className="pointer-events-auto flex max-w-md items-center gap-3 rounded-[var(--r-row)] border border-ink/[0.12] bg-soft px-4 py-2.5 text-sm text-ink">
         <span className="truncate">{toast.message}</span>
         {toast.actionLabel && toast.onAction && (
           <button
             type="button"
             onClick={handleAction}
-            className="shrink-0 rounded-[6px] border border-[rgba(212,175,106,0.36)] bg-[#1C1B18] px-2.5 py-1 text-xs font-semibold text-[#D4AF6A] transition-colors hover:bg-[#24221E]"
+            className="shrink-0 rounded-[6px] border border-acc/[0.36] bg-soft px-2.5 py-1 text-xs font-semibold text-acc transition-colors hover:bg-soft-2"
           >
             {toast.actionLabel}
           </button>
@@ -45,7 +45,7 @@ export function ToastHost() {
           type="button"
           aria-label="Dismiss notification"
           onClick={dismissToast}
-          className="shrink-0 rounded-[6px] p-1 text-[#A09A8E] transition-colors hover:bg-[#1C1B18] hover:text-[#F4F1EA]"
+          className="shrink-0 rounded-[6px] p-1 text-ink-2 transition-colors hover:bg-soft hover:text-ink"
         >
           <X className="h-3.5 w-3.5" strokeWidth={1.5} />
         </button>

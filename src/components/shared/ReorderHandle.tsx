@@ -36,7 +36,7 @@ export function ReorderHandle({ label, index, min, max, getRowHeight, onDragMove
       type="button"
       aria-label={label}
       style={{ touchAction: 'none' }}
-      className="flex h-11 w-11 shrink-0 cursor-grab items-center justify-center text-[#A09A8E] transition-colors hover:text-[#F4F1EA] active:cursor-grabbing active:text-[#D4AF6A]"
+      className="flex h-11 w-11 shrink-0 cursor-grab items-center justify-center text-ink-2 transition-colors hover:text-ink active:cursor-grabbing active:text-acc"
       onPointerDown={(e) => {
         e.stopPropagation();
         const h = getRowHeight();

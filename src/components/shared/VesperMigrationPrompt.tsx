@@ -13,10 +13,10 @@ import {
 import { useToastStore } from '../../stores/useToastStore';
 
 const CARD_BTN_CLASS =
-  'rounded-full border border-white/[0.12] bg-white/[0.06] px-3 py-1.5 text-xs text-[#F4F1EA] transition-colors hover:border-white/[0.18] hover:bg-white/[0.11] disabled:opacity-50';
+  'rounded-md border border-ink/[0.12] bg-ink/[0.06] px-3 py-1.5 text-xs text-ink transition-colors hover:border-ink/[0.18] hover:bg-ink/[0.11] disabled:opacity-50';
 
 const CARD_BTN_ACCENT_CLASS =
-  'rounded-full bg-[var(--accent-gold)] px-3 py-1.5 text-xs font-semibold text-[#0B0D12] transition-all hover:brightness-110 disabled:opacity-50';
+  'rounded-md bg-acc px-3 py-1.5 text-xs font-semibold text-on-acc transition-all hover:brightness-110 disabled:opacity-50';
 
 /**
  * One-time Vesper migration helper, mounted once at the app root.
@@ -102,7 +102,7 @@ export function VesperMigrationPrompt() {
     <div
       role="dialog"
       aria-labelledby="vesper-migration-title"
-      className="fixed inset-x-4 bottom-36 z-50 mx-auto max-w-md space-y-3 rounded-[16px] border border-white/[0.08] bg-[#16181F] p-4 text-[#F4F1EA] shadow-2xl"
+      className="fixed inset-x-4 bottom-36 z-50 mx-auto max-w-md space-y-3 rounded-md border border-ink/[0.08] bg-canvas p-4 text-ink shadow-2xl"
     >
       <h2 id="vesper-migration-title" className="text-base font-semibold">
         Move your Vesper library
@@ -131,10 +131,10 @@ export function VesperMigrationPrompt() {
         </li>
       </ol>
 
-      {openError && <p role="alert" className="text-xs text-[#D96B6B]">{openError}</p>}
+      {openError && <p role="alert" className="text-xs text-bad">{openError}</p>}
       {report && <p role="status" className="whitespace-pre-wrap text-sm">{report}</p>}
 
-      <p className="text-xs text-[#A09A8E]">
+      <p className="text-xs text-ink-2">
         Downloaded songs come across. Account sign-ins need signing in again.
       </p>
 

@@ -79,8 +79,8 @@ export function RemoteNowPlaying() {
 
   if (!snapshot) {
     return (
-      <div className="flex flex-col items-center gap-3 p-10 text-sm text-[#A09A8E]">
-        <Loader2 className="h-5 w-5 animate-spin text-[#D4AF6A]" strokeWidth={1.5} />
+      <div className="flex flex-col items-center gap-3 p-10 text-sm text-ink-2">
+        <Loader2 className="h-5 w-5 animate-spin text-acc" strokeWidth={1.5} />
         Waiting for the desktop...
       </div>
     );
@@ -96,7 +96,7 @@ export function RemoteNowPlaying() {
   const repeatOn = playback.repeatMode !== 'off';
 
   const side =
-    'press relative flex h-11 w-11 items-center justify-center rounded-full active:bg-[#1C1B18]';
+    'press relative flex h-11 w-11 items-center justify-center rounded-md active:bg-soft';
 
   return (
     <div
@@ -107,13 +107,13 @@ export function RemoteNowPlaying() {
 
       <div className="flex shrink-0 items-center justify-between">
         <span aria-hidden="true" className="h-11 w-11 shrink-0" />
-        <div className="flex h-[34px] min-w-0 items-center gap-2 rounded-full border border-[rgba(244,241,234,0.14)] bg-[rgba(19,18,16,0.7)] px-3.5 text-[12.5px] text-[#A09A8E] backdrop-blur">
+        <div className="flex h-[34px] min-w-0 items-center gap-2 rounded-md border border-ink/[0.14] bg-soft px-3.5 text-[12.5px] text-ink-2">
           <span
             aria-hidden="true"
-            className={`h-[7px] w-[7px] shrink-0 rounded-full ${live ? 'bg-[#7FB685] shadow-[0_0_8px_#7FB685]' : 'bg-[#D4A359]'}`}
+            className={`h-[7px] w-[7px] shrink-0 rounded-full ${live ? 'bg-ok' : 'bg-warn'}`}
           />
           <span className="min-w-0 truncate">
-            <b className="font-semibold text-[#F4F1EA]">{serverName ?? 'Your computer'}</b>
+            <b className="font-semibold text-ink">{serverName ?? 'Your computer'}</b>
             <span className={live ? 'sr-only' : ''}>
               {' · '}
               {live ? 'connected' : status === 'reconnecting' || status === 'connecting' ? 'reconnecting' : 'offline'}
@@ -123,7 +123,7 @@ export function RemoteNowPlaying() {
             type="button"
             aria-label="Play on this phone instead"
             onClick={() => setMode('phone')}
-            className="press -mr-2 flex h-[26px] shrink-0 items-center gap-1 rounded-full bg-[rgba(212,175,106,0.14)] px-2.5 text-[12px] font-semibold text-[#D4AF6A] active:bg-[rgba(212,175,106,0.24)]"
+            className="press -mr-2 flex h-[26px] shrink-0 items-center gap-1 rounded-md bg-acc/[0.14] px-2.5 text-[12px] font-semibold text-acc active:bg-acc/[0.24]"
           >
             <Smartphone className="h-3.5 w-3.5" strokeWidth={1.6} />
             This phone
@@ -136,7 +136,7 @@ export function RemoteNowPlaying() {
             pulse('sheet');
             setMenu(true);
           }}
-          className="press -m-0.5 flex h-11 w-11 items-center justify-center rounded-full text-[#A09A8E] active:bg-[#1C1B18]"
+          className="press -m-0.5 flex h-11 w-11 items-center justify-center rounded-md text-ink-2 active:bg-soft"
         >
           <MoreVertical className="h-5 w-5" strokeWidth={1.6} />
         </button>
@@ -157,20 +157,20 @@ export function RemoteNowPlaying() {
             kind="current"
             id={track?.id}
             alt={track?.title ?? ''}
-            className="h-full w-full rounded-[24px] bg-[#131210] shadow-[0_30px_60px_-18px_rgba(var(--art-ambient-rgb),0.9)]"
+            className="h-full w-full rounded-md bg-soft"
             iconClassName="h-12 w-12"
           />
         </ArtGestures>
       )}
 
       <div className="relative min-w-0 shrink-0 px-1">
-        <h3 className="truncate text-xl font-bold leading-tight tracking-tight text-[#F4F1EA]">
+        <h3 className="truncate text-xl font-bold leading-tight tracking-tight text-ink">
           {track ? track.title : 'Nothing playing'}
         </h3>
-        <p className="truncate text-sm leading-tight text-[#A09A8E]">
+        <p className="truncate text-sm leading-tight text-ink-2">
           {track ? [track.artists.join(', '), track.album].filter(Boolean).join(' · ') : ' '}
         </p>
-        {playback.error && <p className="text-xs text-[#D96B6B]">{playback.error}</p>}
+        {playback.error && <p className="text-xs text-bad">{playback.error}</p>}
       </div>
 
       <div className="shrink-0 px-1">
@@ -182,8 +182,8 @@ export function RemoteNowPlaying() {
           onScrub={setScrub}
           onSeek={(ms) => void seek(ms)}
         />
-        <div className="flex items-center justify-between text-[11.5px] tabular-nums text-[#6D685E]">
-          <span className="text-[#A09A8E]">{formatDurationMs(positionMs)}</span>
+        <div className="flex items-center justify-between text-[12px] tabular-nums text-ink-3">
+          <span className="text-ink-2">{formatDurationMs(positionMs)}</span>
           <span>{formatRemainingMs(positionMs, durationMs)}</span>
         </div>
       </div>
@@ -197,7 +197,7 @@ export function RemoteNowPlaying() {
             pulse('tap');
             void toggleShuffle();
           }}
-          className={`${side} ${playback.shuffle ? 'text-[#D4AF6A]' : 'text-[#A09A8E]'}`}
+          className={`${side} ${playback.shuffle ? 'text-acc' : 'text-ink-2'}`}
         >
           <Shuffle className="h-5 w-5" strokeWidth={1.6} />
         </button>
@@ -208,7 +208,7 @@ export function RemoteNowPlaying() {
             pulse('skip');
             void prev();
           }}
-          className={`${side} text-[#F4F1EA]`}
+          className={`${side} text-ink`}
         >
           <SkipBack className="h-6 w-6" strokeWidth={1.6} fill="currentColor" />
         </button>
@@ -219,7 +219,7 @@ export function RemoteNowPlaying() {
             pulse('play');
             void toggle();
           }}
-          className="press flex h-16 w-16 items-center justify-center rounded-full bg-gradient-to-br from-[#E6C585] to-[#C69B4F] text-[#14110A] shadow-[0_12px_30px_-8px_rgba(212,175,106,0.6),0_0_0_6px_rgba(212,175,106,0.1)] [@media(min-height:720px)]:h-[72px] [@media(min-height:720px)]:w-[72px]"
+          className="press flex h-16 w-16 items-center justify-center rounded-md bg-gradient-to-br from-acc to-acc text-on-acc [@media(min-height:720px)]:h-[72px] [@media(min-height:720px)]:w-[72px]"
         >
           {loading ? (
             <Loader2 className="h-7 w-7 animate-spin" strokeWidth={1.6} />
@@ -236,7 +236,7 @@ export function RemoteNowPlaying() {
             pulse('skip');
             void next();
           }}
-          className={`${side} text-[#F4F1EA]`}
+          className={`${side} text-ink`}
         >
           <SkipForward className="h-6 w-6" strokeWidth={1.6} fill="currentColor" />
         </button>
@@ -248,13 +248,13 @@ export function RemoteNowPlaying() {
             pulse('tap');
             void setRepeat(NEXT_REPEAT[playback.repeatMode]);
           }}
-          className={`${side} ${repeatOn ? 'text-[#D4AF6A]' : 'text-[#A09A8E]'}`}
+          className={`${side} ${repeatOn ? 'text-acc' : 'text-ink-2'}`}
         >
           <Repeat className="h-5 w-5" strokeWidth={1.6} />
           {playback.repeatMode === 'one' && (
             <span
               data-testid="repeat-one-badge"
-              className="absolute right-0.5 top-0.5 flex h-[15px] w-[15px] items-center justify-center rounded-full bg-[#D4AF6A] text-[9px] font-extrabold text-[#14110A]"
+              className="absolute right-0.5 top-0.5 flex h-[15px] w-[15px] items-center justify-center rounded-full bg-acc text-[12px] font-extrabold text-on-acc"
             >
               1
             </span>
@@ -270,12 +270,12 @@ export function RemoteNowPlaying() {
       />
 
       {showVolume && (
-        <div className="rise flex h-11 shrink-0 items-center gap-3 rounded-full border border-[rgba(244,241,234,0.14)] bg-[#1C1B18] px-4">
+        <div className="rise flex h-11 shrink-0 items-center gap-3 rounded-md border border-ink/[0.14] bg-soft px-4">
           <button
             type="button"
             aria-label={playback.volume === 0 ? 'Unmute' : 'Mute'}
             onClick={() => void setVolume(playback.volume === 0 ? 0.5 : 0)}
-            className="text-[#A09A8E]"
+            className="text-ink-2"
           >
             {playback.volume === 0 ? (
               <VolumeX className="h-4 w-4" strokeWidth={1.6} />
@@ -291,11 +291,11 @@ export function RemoteNowPlaying() {
             value={volumePct}
             onChange={(e) => void setVolume(Number(e.target.value) / 100)}
             style={{
-              background: `linear-gradient(to right, #D4AF6A ${volumePct}%, rgba(244, 241, 234, 0.14) ${volumePct}%)`,
+              background: `linear-gradient(to right, var(--acc) ${volumePct}%, var(--line) ${volumePct}%)`,
             }}
             className="cueform-range h-[3px] w-full rounded-full"
           />
-          <span className="w-7 text-right text-xs tabular-nums text-[#F4F1EA]">{volumePct}</span>
+          <span className="w-7 text-right text-xs tabular-nums text-ink">{volumePct}</span>
         </div>
       )}
 
@@ -323,7 +323,7 @@ export function RemoteNowPlaying() {
           </button>
           <button
             type="button"
-            className={`${sheetAction} text-[#D96B6B]`}
+            className={`${sheetAction} text-bad`}
             onClick={() => {
               setMenu(false);
               disconnect();

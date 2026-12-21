@@ -33,20 +33,20 @@ export function RemoteQuickModal({ open, onClose, isAndroid }: RemoteQuickModalP
       role="dialog"
       aria-modal="true"
       aria-label="Remote Control"
-      className="fixed inset-0 z-50 flex items-end justify-center bg-[#0A0A09]/75 p-0 sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-canvas/75 p-0 sm:items-center sm:p-4"
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[85vh] w-full flex-col overflow-hidden rounded-t-[16px] border border-[rgba(244,241,234,0.1)] bg-[#0E0D0B] sm:max-w-lg sm:rounded-[var(--r-card)]"
+        className="flex max-h-[85vh] w-full flex-col overflow-hidden rounded-t-[16px] border border-ink/[0.1] bg-canvas sm:max-w-lg sm:rounded-[var(--r-card)]"
       >
-        <div className="flex items-center justify-between gap-3 border-b border-[rgba(244,241,234,0.08)] px-4 py-3">
-          <h2 className="text-sm font-semibold text-[#F4F1EA]">Remote Control</h2>
+        <div className="flex items-center justify-between gap-3 border-b border-ink/[0.08] px-4 py-3">
+          <h2 className="text-sm font-semibold text-ink">Remote Control</h2>
           <button
             type="button"
             aria-label="Close remote control dialog"
             onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-full text-[#A09A8E] transition-colors hover:bg-[#1C1B18] hover:text-[#F4F1EA]"
+            className="flex h-8 w-8 items-center justify-center rounded-md text-ink-2 transition-colors hover:bg-soft hover:text-ink"
           >
             <X className="h-4 w-4" strokeWidth={1.5} />
           </button>

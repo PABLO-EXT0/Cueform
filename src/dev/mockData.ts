@@ -51,3 +51,23 @@ export const ALBUMS = [
   ['a6', 'Meridian', 'Anya Lorne'],
 ].map(([id, title, artist]) => ({ id, pluginId: 'mock', title, artists: [artist] }));
 
+
+/** Words for the preview songs, written for this fixture. */
+export const LYRICS = [
+  'Lights come on along the water',
+  'One by one they learn your name',
+  'I keep the radio on softly',
+  'So the quiet stays away',
+  'Hold the line until the morning',
+  'Hold the line and let it ring',
+  'Every window is a signal',
+  'Every signal is a string',
+  'There is salt upon the railing',
+  'There is thunder in the wood',
+  'If you hear me, turn the dial up',
+  'I would find you if I could',
+  'Hold the line until the morning',
+  'Hold the line and let it ring',
+  'And the tape runs on without us',
+  'And the empty rooms still sing',
+];

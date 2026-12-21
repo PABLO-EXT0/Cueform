@@ -1,5 +1,5 @@
-import type { Album, Playlist, PlaybackState, Track, UserPlaylist } from '../types';
-import { ALBUMS, artFor, QUEUE } from './mockData';
+import type { Album, Playlist, PlaybackState, SleepTimerState, Track, UserPlaylist } from '../types';
+import { ALBUMS, artFor, LYRICS, QUEUE } from './mockData';
 
 /**
  * Dev-only fixture host for the local app (`?localMock=1`): fakes the Tauri IPC bridge with an
@@ -52,6 +52,26 @@ export function installLocalMock(): void {
     queue: tracks,
     queueIndex: 1,
   };
+  // Playback time runs for real so moving parts can be watched.
+  let stamp = Date.now();
+  let sleepAt: number | null = null;
+  let sleepMode: SleepTimerState['mode'] = 'off';
+  const advance = () => {
+    const now = Date.now();
+    if (state.status === 'playing') {
+      state = { ...state, positionMs: state.positionMs + now - stamp };
+      if (state.positionMs >= state.durationMs) {
+        if ((state.queueIndex ?? 0) + 1 < state.queue.length) setCurrent((state.queueIndex ?? 0) + 1);
+        else state = { ...state, status: 'paused', positionMs: state.durationMs };
+      }
+    }
+    stamp = now;
+  };
+  const sleepState = (): SleepTimerState => ({
+    mode: sleepMode,
+    remainingSeconds: sleepAt === null ? undefined : Math.max(0, Math.round((sleepAt - Date.now()) / 1000)),
+  });
+  const songsOf = (album: string) => tracks.filter((t) => t.album === album);
   const setCurrent = (i: number) => {
     const t = state.queue[i];
     state = { ...state, queueIndex: i, currentTrack: t, durationMs: t?.durationMs ?? 0, positionMs: 0, status: 'playing' };
@@ -106,21 +126,41 @@ export function installLocalMock(): void {
       return (state = { ...state, queue: q, queueIndex: cur ? q.findIndex((t) => t.id === cur.id) : state.queueIndex });
     },
     clear_queue: () => (state = { ...state, queue: [], queueIndex: undefined, currentTrack: undefined, status: 'idle' }),
-    get_sleep_timer: () => ({ mode: 'off' }),
-    list_plugins: () => [
-      {
-        manifest: {
-          id: 'mock',
-          name: 'Mock Catalog',
-          version: '1.0.0',
-          description: 'Dev fixture',
-          author: 'dev',
-          capabilities: ['catalog', 'stream_resolver', 'lyrics'],
-        },
-        enabled: true,
-        isDefaultResolver: true,
-      },
-    ],
+    enqueue_tracks: (a) => (state = { ...state, queue: [...state.queue, ...(a.tracks as Track[])] }),
+    play_next_tracks: (a) => {
+      const q = [...state.queue];
+      q.splice((state.queueIndex ?? -1) + 1, 0, ...(a.tracks as Track[]));
+      return (state = { ...state, queue: q });
+    },
+    get_sleep_timer: sleepState,
+    set_sleep_timer: (a) => {
+      sleepMode = a.mode as SleepTimerState['mode'];
+      sleepAt = typeof sleepMode === 'object' ? Date.now() + sleepMode.minutes * 60_000 : null;
+      return sleepState();
+    },
+    get_album: (a) => {
+      const album = albums.find((x) => x.id === a.albumId || `album:${x.title}` === a.albumId) ?? albums[0];
+      return { album, tracks: [...songsOf(album.title), ...tracks.filter((t) => t.album !== album.title).slice(0, 5)] };
+    },
+    get_artist: (a) => ({
+      artist: { id: String(a.artistId), pluginId: 'mock', name: 'Halden Row', artworkUrl: artFor('Halden Row') },
+      topTracks: tracks.slice(0, 6),
+      albums: albums.slice(0, 4),
+      singles: albums.slice(4),
+    }),
+    list_plugins: () =>
+      (
+        [
+          ['mock', 'Mock Catalog', 'Finds songs, albums and artists', ['catalog', 'playlist_import']],
+          ['mock-audio', 'Mock Audio', 'Gets the audio for a song', ['stream_resolver']],
+          ['mock-lyrics', 'Mock Lyrics', 'Looks up timed words', ['lyrics']],
+          ['mock-scrobble', 'Mock Scrobbler', 'Keeps a record of what you play', ['scrobbler']],
+        ] as const
+      ).map(([id, name, description, capabilities]) => ({
+        manifest: { id, name, version: '1.0.0', description, author: 'dev', capabilities },
+        enabled: id !== 'mock-scrobble',
+        isDefaultResolver: id === 'mock-audio',
+      })),
     get_home_feed: () => [
       { id: 'quick', title: 'Jump back in', tracks: tracks.slice(0, 8), albums: [], playlists: [] },
       { id: 'albums', title: 'Albums for you', tracks: [], albums, playlists: [] },
@@ -166,7 +206,15 @@ export function installLocalMock(): void {
     get_cloud_sync_status: () => ({ configured: false }),
     get_cache_stats: () => ({ songCacheBytes: 0, songCacheLimitMb: 512, imageCacheBytes: 0, imageCacheLimitMb: 128 }),
     get_storage_stats: () => ({ totalBytes: 0, downloadedTracks: 0, cachedTracks: 0 }),
-    get_track_lyrics: () => null,
+    get_track_lyrics: (a) => {
+      const id = String((a.track as Track | undefined)?.id ?? a.trackId ?? '');
+      return {
+        trackId: id,
+        synced: true,
+        source: 'mock',
+        lines: LYRICS.map((text, i) => ({ timeMs: 9_000 + i * 6_200, text })),
+      };
+    },
     remote_status: () => ({ enabled: false }),
   };
 
@@ -179,6 +227,7 @@ export function installLocalMock(): void {
     convertFileSrc: (p: string) => p,
     invoke: (cmd: string, args: Args = {}) => {
       const h = handlers[cmd];
+      advance();
       if (h) return Promise.resolve(JSON.parse(JSON.stringify(h(args))));
       if (cmd.startsWith('plugin:event|')) return Promise.resolve(cb++);
       if (cmd.startsWith('list_') || cmd.startsWith('get_user')) return Promise.resolve([]);

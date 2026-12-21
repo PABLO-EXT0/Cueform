@@ -32,7 +32,7 @@ export function MiniPlayer({
   const pct = Math.max(0, Math.min(100, progressPct));
   return (
     <div
-      className={`v-glass-capsule relative shrink-0 overflow-hidden rounded-[20px] shadow-[0_12px_32px_rgba(0,0,0,0.52)] ${className}`}
+      className={`v-glass-capsule relative shrink-0 overflow-hidden rounded-md ${className}`}
     >
       <div className="flex items-center gap-2.5 px-2.5 py-2">
         <button
@@ -43,10 +43,10 @@ export function MiniPlayer({
         >
           {art}
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-[13px] font-semibold leading-tight text-[#F4F1EA]">
+            <span className="block truncate text-[13px] font-semibold leading-tight text-ink">
               {title}
             </span>
-            <span className="mt-0.5 block truncate text-[11px] leading-tight text-[#A5A29B]">
+            <span className="mt-0.5 block truncate text-[12px] leading-tight text-ink-2">
               {subtitle}
             </span>
           </span>
@@ -55,7 +55,7 @@ export function MiniPlayer({
           type="button"
           aria-label="Next"
           onClick={onNext}
-          className="press flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[#A5A29B] transition-colors hover:bg-white/[0.08] hover:text-[#F4F1EA]"
+          className="press flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-ink-2 transition-colors hover:bg-ink/[0.08] hover:text-ink"
         >
           <SkipForward className="h-[18px] w-[18px]" strokeWidth={1.65} />
         </button>
@@ -63,7 +63,7 @@ export function MiniPlayer({
           type="button"
           aria-label={playing ? 'Pause' : 'Play'}
           onClick={onToggle}
-          className="v-accent-btn press flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--accent-gold,#E4BE78)] text-[#0B0D12]"
+          className="v-accent-btn press flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-acc text-on-acc"
         >
           {loading ? (
             <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.8} />
@@ -75,11 +75,11 @@ export function MiniPlayer({
         </button>
       </div>
       <div
-        className="pointer-events-none absolute inset-x-4 bottom-0 h-[2px] rounded-full bg-white/[0.10]"
+        className="pointer-events-none absolute inset-x-4 bottom-0 h-[2px] rounded-full bg-ink/[0.10]"
         aria-hidden="true"
       >
         <div
-          className="h-full rounded-full bg-[var(--accent-gold,#E4BE78)] transition-[width] duration-200"
+          className="h-full rounded-full bg-acc transition-[width] duration-200"
           style={{ width: `${pct}%` }}
         />
       </div>

@@ -64,10 +64,17 @@ const SETTING_LIBRARY_SORT = 'library_sort';
 const SETTING_UI_DENSITY = 'ui_density';
 const SETTING_UI_ART_CROP = 'ui_art_crop';
 const SETTING_UI_REDUCE_MOTION = 'ui_reduce_motion';
+const SETTING_UI_THEME = 'ui_theme';
 
 export type UiDensity = 'compact' | 'comfortable' | 'spacious';
 export type ArtCropMode = 'off' | 'fill';
 export type ReduceMotionMode = 'system' | 'on' | 'off';
+
+export type ThemeMode = 'system' | 'light' | 'dark';
+
+function parseTheme(value: string | null): ThemeMode {
+  return value === 'light' || value === 'dark' ? value : 'system';
+}
 
 function parseDensity(value: string | null): UiDensity {
   return value === 'compact' || value === 'spacious' ? value : 'comfortable';
@@ -255,6 +262,7 @@ export interface SettingsStoreState {
   hideVideoSongs: boolean;
   hideShorts: boolean;
   librarySort: LibrarySortOption;
+  theme: ThemeMode;
   density: UiDensity;
   artCrop: ArtCropMode;
   reduceMotion: ReduceMotionMode;
@@ -294,6 +302,7 @@ export interface SettingsStoreState {
   setHideVideoSongs: (enabled: boolean) => Promise<void>;
   setHideShorts: (enabled: boolean) => Promise<void>;
   setLibrarySort: (sort: LibrarySortOption) => Promise<void>;
+  setTheme: (theme: ThemeMode) => Promise<void>;
   setDensity: (density: UiDensity) => Promise<void>;
   setArtCrop: (mode: ArtCropMode) => Promise<void>;
   setReduceMotion: (mode: ReduceMotionMode) => Promise<void>;
@@ -379,6 +388,7 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => {
     hideVideoSongs: false,
     hideShorts: false,
     librarySort: 'recent',
+    theme: 'system',
     density: 'comfortable',
     artCrop: 'fill',
     reduceMotion: 'system',
@@ -422,6 +432,7 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => {
           hideVideoRaw,
           hideShortsRaw,
           librarySortRaw,
+          themeRaw,
           densityRaw,
           artCropRaw,
           reduceMotionRaw,
@@ -452,6 +463,7 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => {
           getSetting(SETTING_HIDE_VIDEO_SONGS),
           getSetting(SETTING_HIDE_SHORTS),
           getSetting(SETTING_LIBRARY_SORT),
+          getSetting(SETTING_UI_THEME),
           getSetting(SETTING_UI_DENSITY),
           getSetting(SETTING_UI_ART_CROP),
           getSetting(SETTING_UI_REDUCE_MOTION),
@@ -490,6 +502,7 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => {
           hideVideoSongs,
           hideShorts,
           librarySort: parseLibrarySort(librarySortRaw),
+          theme: parseTheme(themeRaw),
           density: parseDensity(densityRaw),
           artCrop: parseArtCrop(artCropRaw),
           reduceMotion: parseReduceMotion(reduceMotionRaw),
@@ -865,6 +878,11 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => {
     setLibrarySort: async (sort) => {
       set({ librarySort: sort, error: null });
       await persistSetting(SETTING_LIBRARY_SORT, sort);
+    },
+
+    setTheme: async (theme) => {
+      set({ theme, error: null });
+      await persistSetting(SETTING_UI_THEME, theme);
     },
 
     setDensity: async (density) => {

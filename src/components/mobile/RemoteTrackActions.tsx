@@ -9,9 +9,9 @@ import { ActionSheet } from '../shared/ActionSheet';
 export const SLEEP_PRESETS = [15, 30, 45, 60, 90] as const;
 
 const chip =
-  'press flex h-12 min-w-0 flex-1 flex-col items-center justify-center rounded-2xl border transition-colors disabled:opacity-40';
-const chipOff = 'border-[rgba(244,241,234,0.08)] bg-[#131210] text-[#A09A8E]';
-const chipOn = 'border-[rgba(212,175,106,0.36)] bg-[rgba(212,175,106,0.14)] text-[#D4AF6A]';
+  'press flex h-12 min-w-0 flex-1 flex-col items-center justify-center rounded-md border transition-colors disabled:opacity-40';
+const chipOff = 'border-ink/[0.08] bg-soft text-ink-2';
+const chipOn = 'border-acc/[0.36] bg-acc/[0.14] text-acc';
 
 interface RemoteTrackActionsProps {
   lyricsOpen?: boolean;
@@ -77,7 +77,7 @@ export function RemoteTrackActions({
           className={`${chip} ${sleepLabel ? chipOn : chipOff}`}
         >
           <Moon className="h-5 w-5" strokeWidth={1.6} />
-          {sleepLabel && <span className="-mt-0.5 max-w-full truncate text-[9px] tabular-nums leading-none">{sleepLabel}</span>}
+          {sleepLabel && <span className="-mt-0.5 max-w-full truncate text-[12px] tabular-nums leading-none">{sleepLabel}</span>}
         </button>
         <button
           type="button"
@@ -103,7 +103,7 @@ export function RemoteTrackActions({
 
       {panel === 'sleep' && (
         <ActionSheet label="Sleep timer" onClose={close}>
-          <h3 className="px-2 pb-2 text-base font-semibold text-[#F4F1EA]">Sleep timer</h3>
+          <h3 className="px-2 pb-2 text-base font-semibold text-ink">Sleep timer</h3>
           <div className="flex flex-wrap gap-2 px-1 pb-2">
             {SLEEP_PRESETS.map((m) => (
               <button
@@ -113,7 +113,7 @@ export function RemoteTrackActions({
                   void setSleepTimer(m);
                   close();
                 }}
-                className="press min-h-11 rounded-full border border-[rgba(244,241,234,0.14)] px-4 text-sm text-[#F4F1EA] active:bg-[#24221E]"
+                className="press min-h-11 rounded-md border border-ink/[0.14] px-4 text-sm text-ink active:bg-soft-2"
               >
                 {m} min
               </button>
@@ -124,7 +124,7 @@ export function RemoteTrackActions({
                 void setSleepTimer('endOfTrack');
                 close();
               }}
-              className="press min-h-11 rounded-full border border-[rgba(244,241,234,0.14)] px-4 text-sm text-[#F4F1EA] active:bg-[#24221E]"
+              className="press min-h-11 rounded-md border border-ink/[0.14] px-4 text-sm text-ink active:bg-soft-2"
             >
               End of track
             </button>
@@ -135,7 +135,7 @@ export function RemoteTrackActions({
                   void cancelSleepTimer();
                   close();
                 }}
-                className="press flex min-h-11 items-center gap-1 rounded-full px-4 text-sm text-[#D96B6B] active:bg-[#24221E]"
+                className="press flex min-h-11 items-center gap-1 rounded-md px-4 text-sm text-bad active:bg-soft-2"
               >
                 <X className="h-4 w-4" strokeWidth={1.5} />
                 Cancel timer

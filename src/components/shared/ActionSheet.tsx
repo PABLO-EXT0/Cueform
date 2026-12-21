@@ -36,7 +36,7 @@ export function ActionSheet({ label, onClose, children }: ActionSheetProps) {
         tabIndex={-1}
         className="np-sheet sheet-surface relative max-h-[85%] w-full overflow-y-auto overscroll-contain rounded-t-[var(--r-sheet)] border border-b-0 px-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] pt-2 outline-none md:max-w-md md:rounded-[var(--r-card)] md:border md:pt-4"
       >
-        <div className="mx-auto mb-3 h-1 w-9 rounded-full bg-[rgba(244,241,234,0.2)] md:hidden" aria-hidden="true" />
+        <div className="mx-auto mb-3 h-1 w-9 rounded-full bg-ink/[0.2] md:hidden" aria-hidden="true" />
         {children}
       </div>
     </div>
@@ -45,14 +45,14 @@ export function ActionSheet({ label, onClose, children }: ActionSheetProps) {
 }
 
 export const sheetAction =
-  'press flex min-h-[52px] w-full items-center gap-4 rounded-[var(--r-row)] px-4 text-left text-base text-[#F4F1EA] transition-colors hover:bg-[#24221E] active:bg-[#24221E] md:min-h-[44px] md:text-sm';
+  'press flex min-h-[52px] w-full items-center gap-4 rounded-[var(--r-row)] px-4 text-left text-base text-ink transition-colors hover:bg-soft-2 active:bg-soft-2 md:min-h-[44px] md:text-sm';
 
 type Tone = 'default' | 'primary' | 'danger';
 
 const TONE: Record<Tone, string> = {
   default: '',
-  primary: 'bg-[rgba(212,175,106,0.14)] text-[#D4AF6A] hover:bg-[rgba(212,175,106,0.2)]',
-  danger: 'text-[#D96B6B]',
+  primary: 'bg-acc/[0.14] text-acc hover:bg-acc/[0.2]',
+  danger: 'text-bad',
 };
 
 interface ActionSheetItemProps {
@@ -83,11 +83,11 @@ interface ActionSheetHeaderProps {
 /** Sheet header: artwork, title and a secondary line, with a hairline below. */
 export function ActionSheetHeader({ art, title, subtitle }: ActionSheetHeaderProps) {
   return (
-    <div className="flex items-center gap-4 border-b border-[rgba(244,241,234,0.08)] px-2 pb-3">
+    <div className="flex items-center gap-4 border-b border-ink/[0.08] px-2 pb-3">
       {art}
       <div className="min-w-0">
-        <p className="truncate text-base font-semibold text-[#F4F1EA]">{title}</p>
-        {subtitle && <p className="truncate text-sm text-[#A09A8E]">{subtitle}</p>}
+        <p className="truncate text-base font-semibold text-ink">{title}</p>
+        {subtitle && <p className="truncate text-sm text-ink-2">{subtitle}</p>}
       </div>
     </div>
   );

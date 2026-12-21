@@ -10,7 +10,7 @@ import { RemoteQrScanner } from "./RemoteQrScanner";
 import { wakeLockSupported } from "./useWakeLock";
 
 const INPUT =
-  "w-full rounded-[8px] border border-[rgba(244,241,234,0.08)] bg-[#0E0D0B] px-3 py-2.5 text-sm text-[#F4F1EA] placeholder:text-[#6D685E] focus:border-[rgba(212,175,106,0.5)] focus:outline-none";
+  "w-full rounded-[8px] border border-ink/[0.08] bg-canvas px-3 py-2.5 text-sm text-ink placeholder:text-ink-3 focus:border-acc/[0.5] focus:outline-none";
 
 /** Settings section (Android): pair with a desktop by QR or manual entry, manage paired desktops. */
 export function RemotePhoneSection() {
@@ -63,14 +63,14 @@ export function RemotePhoneSection() {
   );
 
   return (
-    <section className="space-y-4 rounded-[12px] border border-[rgba(244,241,234,0.08)] bg-[#131210] p-4">
+    <section className="space-y-4 rounded-md border border-ink/[0.08] bg-soft p-4">
       <div className="flex items-center gap-2">
-        <Monitor className="h-4 w-4 text-[#D4AF6A]" strokeWidth={1.5} />
-        <h2 className="text-sm font-semibold text-[#F4F1EA]">
+        <Monitor className="h-4 w-4 text-acc" strokeWidth={1.5} />
+        <h2 className="text-sm font-semibold text-ink">
           Control a computer
         </h2>
       </div>
-      <p className="text-xs text-[#A09A8E]">
+      <p className="text-xs text-ink-2">
         On your computer open Settings, Remote Control, then Pair new phone.
         Both devices must be on the same Wi-Fi.
       </p>
@@ -82,11 +82,11 @@ export function RemotePhoneSection() {
             return (
               <li
                 key={h.id}
-                className="flex items-center justify-between gap-2 rounded-[8px] bg-[#0E0D0B] px-3 py-2"
+                className="flex items-center justify-between gap-2 rounded-[8px] bg-canvas px-3 py-2"
               >
                 <div className="min-w-0">
-                  <p className="truncate text-sm text-[#F4F1EA]">{h.name}</p>
-                  <p className="truncate text-xs text-[#6D685E]">
+                  <p className="truncate text-sm text-ink">{h.name}</p>
+                  <p className="truncate text-xs text-ink-3">
                     {active
                       ? status === "unauthorized"
                         ? "Re-pair needed: scan a new code below"
@@ -100,7 +100,7 @@ export function RemotePhoneSection() {
                     onClick={() => {
                       void connect(h.id).then(() => setMode("remote"));
                     }}
-                    className="rounded-[8px] bg-[#F4F1EA] px-3 py-1.5 text-xs font-semibold text-[#0A0A09] active:bg-[#EAE5DA]"
+                    className="rounded-[8px] bg-ink px-3 py-1.5 text-xs font-semibold text-on-acc active:bg-ink"
                   >
                     Control
                   </button>
@@ -108,7 +108,7 @@ export function RemotePhoneSection() {
                     type="button"
                     aria-label={`Forget ${h.name}`}
                     onClick={() => void forgetHost(h.id)}
-                    className="-m-1.5 flex h-11 w-11 items-center justify-center rounded-[8px] text-[#A09A8E] active:bg-[#24221E]"
+                    className="-m-1.5 flex h-11 w-11 items-center justify-center rounded-[8px] text-ink-2 active:bg-soft-2"
                   >
                     <Trash2 className="h-4 w-4" strokeWidth={1.5} />
                   </button>
@@ -129,14 +129,14 @@ export function RemotePhoneSection() {
           <button
             type="button"
             onClick={() => setScanning(true)}
-            className="flex w-full items-center justify-center gap-2 rounded-[8px] border border-[rgba(244,241,234,0.08)] bg-[#1C1B18] px-3 py-2.5 text-sm font-medium text-[#F4F1EA] active:bg-[#24221E]"
+            className="flex w-full items-center justify-center gap-2 rounded-[8px] border border-ink/[0.08] bg-soft px-3 py-2.5 text-sm font-medium text-ink active:bg-soft-2"
           >
             <QrCode className="h-4 w-4" strokeWidth={1.5} />
             Scan QR code
           </button>
         )}
         <div className="space-y-2">
-          <p className="text-xs font-medium text-[#A09A8E]">
+          <p className="text-xs font-medium text-ink-2">
             Or enter manually
           </p>
           <div className="flex gap-2">
@@ -158,7 +158,7 @@ export function RemotePhoneSection() {
             />
           </div>
           <input
-            className={`${INPUT} uppercase tracking-widest`}
+            className={`${INPUT}`}
             placeholder="Pairing code"
             aria-label="Pairing code"
             autoCapitalize="characters"
@@ -171,7 +171,7 @@ export function RemotePhoneSection() {
               type="button"
               disabled={pairing || !host || !code}
               onClick={() => void submitManual()}
-              className="flex flex-1 items-center justify-center gap-2 rounded-[8px] bg-[#F4F1EA] px-3 py-2.5 text-sm font-semibold text-[#0A0A09] active:bg-[#EAE5DA] disabled:opacity-50"
+              className="flex flex-1 items-center justify-center gap-2 rounded-[8px] bg-ink px-3 py-2.5 text-sm font-semibold text-on-acc active:bg-ink disabled:opacity-50"
             >
               {pairing && (
                 <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.5} />
@@ -185,7 +185,7 @@ export function RemotePhoneSection() {
                   cancelPairing();
                   setLocalError(null);
                 }}
-                className="rounded-[8px] border border-[rgba(244,241,234,0.08)] bg-[#1C1B18] px-4 py-2.5 text-sm font-medium text-[#F4F1EA] active:bg-[#24221E]"
+                className="rounded-[8px] border border-ink/[0.08] bg-soft px-4 py-2.5 text-sm font-medium text-ink active:bg-soft-2"
               >
                 Cancel
               </button>
@@ -194,10 +194,10 @@ export function RemotePhoneSection() {
         </div>
       </div>
 
-      <label className="flex min-h-11 items-center justify-between gap-3 rounded-[8px] bg-[#0E0D0B] px-3 py-2">
+      <label className="flex min-h-11 items-center justify-between gap-3 rounded-[8px] bg-canvas px-3 py-2">
         <span className="min-w-0">
-          <span className="block text-sm text-[#F4F1EA]">Keep screen on while remote is open</span>
-          <span className="block text-xs text-[#6D685E]">
+          <span className="block text-sm text-ink">Keep screen on while remote is open</span>
+          <span className="block text-xs text-ink-3">
             {wakeLockSupported()
               ? "Stops the screen from timing out in Remote mode. Uses more battery."
               : "Not supported by this device's browser engine; the screen will time out as usual."}
@@ -209,12 +209,12 @@ export function RemotePhoneSection() {
           aria-label="Keep screen on while remote is open"
           checked={keepAwake}
           onChange={(e) => setKeepAwake(e.target.checked)}
-          className="h-5 w-5 shrink-0 accent-[#D4AF6A]"
+          className="h-5 w-5 shrink-0 accent-acc"
         />
       </label>
 
       {(localError || error) && (
-        <p className="text-xs text-[#D96B6B]">{localError ?? error}</p>
+        <p className="text-xs text-bad">{localError ?? error}</p>
       )}
     </section>
   );

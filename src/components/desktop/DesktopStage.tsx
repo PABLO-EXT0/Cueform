@@ -47,7 +47,7 @@ function computeActiveLyricIndex(
 }
 
 const ICON_BTN =
-  'flex h-9 w-9 items-center justify-center rounded-md text-[#9a9ca0] transition-colors hover:bg-[#292a2c] hover:text-[#ececec] disabled:opacity-40';
+  'flex h-9 w-9 items-center justify-center rounded-md text-ink-2 transition-colors hover:bg-soft hover:text-ink disabled:opacity-40';
 
 /** Large dismissible Now Playing dialog: sleeve, vinyl and transport on the left; Queue and Lyrics on the right. */
 export function DesktopStage() {
@@ -159,12 +159,12 @@ export function DesktopStage() {
 
   function renderLyrics() {
     if (!track) {
-      return <p className="py-10 text-center text-sm text-[#9a9ca0]">Play a track to view lyrics.</p>;
+      return <p className="py-10 text-center text-sm text-ink-2">Play a track to view lyrics.</p>;
     }
     if (lyricsLoading) {
       return (
-        <div className="flex items-center justify-center gap-2 py-10 text-sm text-[#9a9ca0]">
-          <Loader2 className="h-4 w-4 animate-spin text-[#ff783c]" strokeWidth={1.6} />
+        <div className="flex items-center justify-center gap-2 py-10 text-sm text-ink-2">
+          <Loader2 className="h-4 w-4 animate-spin text-acc" strokeWidth={1.6} />
           <span>Loading lyrics…</span>
         </div>
       );
@@ -172,14 +172,14 @@ export function DesktopStage() {
     if (!lyrics || lyrics.trackId !== track.id) {
       return (
         <div className="flex flex-col items-center gap-3 py-10 text-center">
-          <p className="text-sm text-[#9a9ca0]">No lyrics returned for this track.</p>
+          <p className="text-sm text-ink-2">No lyrics returned for this track.</p>
           <button
             type="button"
             onClick={() => {
               lastRequestedTrackIdRef.current = track.id;
               void usePlayerStore.getState().fetchLyrics(track, false);
             }}
-            className="rounded-md bg-[#292a2c] px-3 py-1.5 text-sm font-medium text-[#ececec] hover:bg-[#333437]"
+            className="rounded-md bg-soft px-3 py-1.5 text-sm font-medium text-ink hover:bg-soft-2"
           >
             Retry
           </button>
@@ -189,7 +189,7 @@ export function DesktopStage() {
     if (lyrics.synced && lyrics.lines.length > 0) {
       return (
         <div className="space-y-2">
-          <p className="text-xs text-[#9a9ca0]">{lyrics.source} · Synced, select a line to seek</p>
+          <p className="text-xs text-ink-2">{lyrics.source} · Synced, select a line to seek</p>
           <ul className="space-y-0.5">
             {lyrics.lines.map((line, idx) => {
               const isActive = idx === activeLyricIndex;
@@ -204,17 +204,17 @@ export function DesktopStage() {
                     onClick={() => void seek(line.timeMs)}
                     className={`flex w-full items-baseline justify-between gap-3 rounded-md px-3 py-2 text-left transition-colors ${
                       isActive
-                        ? 'bg-[#292a2c] text-[#ff783c]'
-                        : 'text-[#ececec]/80 hover:bg-[#222325] hover:text-[#ececec]'
+                        ? 'bg-soft text-acc'
+                        : 'text-ink/80 hover:bg-soft-2 hover:text-ink'
                     }`}
                   >
                     <span>
                       <span className="text-sm font-medium leading-relaxed">{line.text}</span>
                       {line.translation && (
-                        <span className="mt-0.5 block text-xs text-[#9a9ca0]">{line.translation}</span>
+                        <span className="mt-0.5 block text-xs text-ink-2">{line.translation}</span>
                       )}
                     </span>
-                    <span className="shrink-0 text-[11px] tabular-nums text-[#6f7176]">
+                    <span className="shrink-0 text-[12px] tabular-nums text-ink-3">
                       {formatDurationMs(line.timeMs)}
                     </span>
                   </button>
@@ -227,8 +227,8 @@ export function DesktopStage() {
     }
     return (
       <div className="space-y-2">
-        <p className="text-xs text-[#9a9ca0]">{lyrics.source} · Plain text</p>
-        <pre className="whitespace-pre-wrap font-sans text-sm leading-relaxed text-[#ececec]/90">
+        <p className="text-xs text-ink-2">{lyrics.source} · Plain text</p>
+        <pre className="whitespace-pre-wrap font-sans text-sm leading-relaxed text-ink/90">
           {lyrics.plainText || 'Lyrics content is empty'}
         </pre>
       </div>
@@ -247,16 +247,16 @@ export function DesktopStage() {
         role="dialog"
         aria-modal="true"
         aria-label="Now Playing"
-        className="flex h-[min(720px,100%)] w-full max-w-[1180px] flex-row overflow-hidden rounded-xl border border-[#2f3032] bg-[#1b1c1e] shadow-2xl"
+        className="flex h-[min(720px,100%)] w-full max-w-[1180px] flex-row overflow-hidden rounded-xl border border-line bg-canvas shadow-2xl"
       >
         {/* Left: sleeve + vinyl + transport */}
         <section className="flex min-w-0 flex-1 flex-col overflow-y-auto p-5 lg:p-8 [@media(max-height:680px)]:p-3">
           <div className="flex items-center justify-between gap-3">
-            <span className="text-xs font-semibold tracking-wide text-[#ececec]">Now playing</span>
+            <span className="text-xs font-semibold text-ink">Now playing</span>
             <div
               role="group"
               aria-label="Media mode"
-              className="inline-flex rounded-md bg-[#292a2c] p-0.5"
+              className="inline-flex rounded-md bg-soft p-0.5"
             >
               {(['song', 'video'] as const).map((mode) => (
                 <button
@@ -266,8 +266,8 @@ export function DesktopStage() {
                   onClick={() => void setMediaMode(mode, mode === 'video')}
                   className={`rounded px-3 py-1 text-xs font-medium capitalize transition-colors ${
                     mediaMode === mode
-                      ? 'bg-[#ff783c] text-[#161719]'
-                      : 'text-[#9a9ca0] hover:text-[#ececec]'
+                      ? 'bg-acc text-on-acc'
+                      : 'text-ink-2 hover:text-ink'
                   }`}
                 >
                   {mode}
@@ -285,18 +285,18 @@ export function DesktopStage() {
               <div className="relative h-[min(300px,40vh)] w-[min(460px,100%)] [@media(max-height:680px)]:h-[min(220px,30vh)] [@media(max-height:680px)]:w-[min(100%,45vh,330px)]">
                 <div
                   aria-hidden="true"
-                  className={`absolute right-0 top-0 aspect-square h-full rounded-full border border-black bg-[repeating-radial-gradient(circle_at_center,#0d0d0e_0,#0d0d0e_2px,#19191b_3px,#0d0d0e_4px)] shadow-[0_12px_32px_-8px_rgba(0,0,0,0.8)] ${
+                  className={`absolute right-0 top-0 aspect-square h-full rounded-full border border-black bg-[repeating-radial-gradient(circle_at_center,#0d0d0e_0,#0d0d0e_2px,#19191b_3px,#0d0d0e_4px)] ${
                     isPlaying ? 'motion-safe:animate-[spin_8s_linear_infinite]' : ''
                   }`}
                 >
-                  <div className="absolute left-1/2 top-1/2 h-[34%] w-[34%] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#ff783c]">
-                    <div className="absolute left-1/2 top-1/2 h-[10%] w-[10%] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#161719]" />
+                  <div className="absolute left-1/2 top-1/2 h-[34%] w-[34%] -translate-x-1/2 -translate-y-1/2 rounded-md bg-acc">
+                    <div className="absolute left-1/2 top-1/2 h-[10%] w-[10%] -translate-x-1/2 -translate-y-1/2 rounded-md bg-canvas" />
                   </div>
                 </div>
                 <TrackArt
                   src={track?.artworkUrl}
                   alt={track?.title}
-                  className="relative aspect-square h-full rounded-md shadow-[0_16px_40px_-10px_rgba(0,0,0,0.85)]"
+                  className="relative aspect-square h-full rounded-md"
                   iconClassName="h-14 w-14"
                 />
               </div>
@@ -305,15 +305,15 @@ export function DesktopStage() {
 
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <h2 className="truncate text-3xl font-semibold tracking-tight text-[#ececec]">
+              <h2 className="truncate text-3xl font-semibold tracking-tight text-ink">
                 {track ? track.title : 'Nothing playing'}
               </h2>
-              <p className="mt-1 truncate text-sm text-[#9a9ca0]">
+              <p className="mt-1 truncate text-sm text-ink-2">
                 {track
                   ? `${track.artists.join(', ')}${track.album ? ` · ${track.album}` : ''}`
                   : 'Choose a track to start'}
                 {qualityBadge && (
-                  <span className="ml-2 rounded bg-[#292a2c] px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-[#ff783c]">
+                  <span className="ml-2 rounded bg-soft px-1.5 py-0.5 text-[12px] font-semibold tabular-nums text-acc">
                     {qualityBadge}
                   </span>
                 )}
@@ -325,7 +325,7 @@ export function DesktopStage() {
                 aria-label={isLiked ? 'Unlike track' : 'Like track'}
                 aria-pressed={isLiked}
                 onClick={() => void toggleLike(track)}
-                className={`${ICON_BTN} shrink-0 ${isLiked ? 'text-[#ff783c]' : ''}`}
+                className={`${ICON_BTN} shrink-0 ${isLiked ? 'text-acc' : ''}`}
               >
                 <Heart className={`h-[18px] w-[18px] ${isLiked ? 'fill-current' : ''}`} strokeWidth={1.6} />
               </button>
@@ -333,7 +333,7 @@ export function DesktopStage() {
           </div>
 
           <div className="mt-4 flex items-center gap-3 [@media(max-height:680px)]:mt-2">
-            <span className="w-10 text-right text-xs tabular-nums text-[#9a9ca0]">
+            <span className="w-10 text-right text-xs tabular-nums text-ink-2">
               {formatDurationMs(positionMs)}
             </span>
             <Waveform
@@ -344,7 +344,7 @@ export function DesktopStage() {
               heightClass="h-7"
               onSeek={(ms) => void seek(ms)}
             />
-            <span className="w-10 text-xs tabular-nums text-[#9a9ca0]">{formatDurationMs(durationMs)}</span>
+            <span className="w-10 text-xs tabular-nums text-ink-2">{formatDurationMs(durationMs)}</span>
           </div>
 
           <div className="mt-3 flex items-center justify-center gap-3 [@media(max-height:680px)]:mt-1">
@@ -353,7 +353,7 @@ export function DesktopStage() {
               aria-label="Toggle shuffle"
               aria-pressed={playback.shuffle}
               onClick={() => void toggleShuffle()}
-              className={`${ICON_BTN} ${playback.shuffle ? 'text-[#ff783c]' : ''}`}
+              className={`${ICON_BTN} ${playback.shuffle ? 'text-acc' : ''}`}
             >
               <Shuffle className="h-[18px] w-[18px]" strokeWidth={1.6} />
             </button>
@@ -365,7 +365,7 @@ export function DesktopStage() {
               aria-label={isPlaying ? 'Pause' : 'Play'}
               disabled={!track && playback.queue.length === 0}
               onClick={() => void togglePlayPause()}
-              className="flex h-14 w-14 items-center justify-center rounded-full bg-[#ff783c] text-[#161719] transition-[filter] hover:brightness-110 disabled:opacity-40"
+              className="flex h-14 w-14 items-center justify-center rounded-md bg-acc text-on-acc transition-[filter] hover:brightness-110 disabled:opacity-40"
             >
               {isLoading ? (
                 <Loader2 className="h-6 w-6 animate-spin" strokeWidth={1.8} />
@@ -388,7 +388,7 @@ export function DesktopStage() {
               type="button"
               aria-label={`Repeat mode: ${playback.repeatMode}`}
               onClick={() => void cycleRepeatMode()}
-              className={`${ICON_BTN} ${playback.repeatMode !== 'off' ? 'text-[#ff783c]' : ''}`}
+              className={`${ICON_BTN} ${playback.repeatMode !== 'off' ? 'text-acc' : ''}`}
             >
               {playback.repeatMode === 'one' ? (
                 <Repeat1 className="h-[18px] w-[18px]" strokeWidth={1.6} />
@@ -398,7 +398,7 @@ export function DesktopStage() {
             </button>
           </div>
 
-          <div className="mt-4 flex items-center justify-end gap-2 border-t border-[#2f3032] pt-3 [@media(max-height:680px)]:mt-2 [@media(max-height:680px)]:pt-1">
+          <div className="mt-4 flex items-center justify-end gap-2 border-t border-line pt-3 [@media(max-height:680px)]:mt-2 [@media(max-height:680px)]:pt-1">
             <button
               type="button"
               aria-label={playback.volume === 0 ? 'Unmute' : 'Mute'}
@@ -420,7 +420,7 @@ export function DesktopStage() {
               value={playback.volume}
               onChange={(e) => void changeVolume(Number(e.target.value))}
               style={{
-                background: `linear-gradient(to right, #ff783c ${volumePct}%, rgba(255,255,255,0.16) ${volumePct}%)`,
+                background: `linear-gradient(to right, var(--acc) ${volumePct}%, var(--line) ${volumePct}%)`,
               }}
               className="cueform-range h-[3px] w-28 rounded-full"
             />
@@ -431,9 +431,9 @@ export function DesktopStage() {
         </section>
 
         {/* Right: Queue / Lyrics */}
-        <section className="flex min-w-0 w-[340px] shrink-0 flex-col border-l border-[#2f3032] bg-[#161719] p-5 lg:w-[420px] lg:p-6">
+        <section className="flex min-w-0 w-[340px] shrink-0 flex-col border-l border-line bg-canvas p-5 lg:w-[420px] lg:p-6">
           <div className="mb-4 flex items-center justify-between gap-3">
-            <div role="tablist" aria-label="Now Playing sections" className="inline-flex rounded-md bg-[#292a2c] p-0.5">
+            <div role="tablist" aria-label="Now Playing sections" className="inline-flex rounded-md bg-soft p-0.5">
               {tabs.map(({ id, label, Icon }) => (
                 <button
                   key={id}
@@ -442,7 +442,7 @@ export function DesktopStage() {
                   aria-selected={tab === id}
                   onClick={() => setTab(id)}
                   className={`inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-xs font-medium transition-colors ${
-                    tab === id ? 'bg-[#ff783c] text-[#161719]' : 'text-[#9a9ca0] hover:text-[#ececec]'
+                    tab === id ? 'bg-acc text-on-acc' : 'text-ink-2 hover:text-ink'
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5" strokeWidth={1.7} />

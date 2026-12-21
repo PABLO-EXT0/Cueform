@@ -64,28 +64,28 @@ type SettingsSection =
   | 'system';
 
 const GLASS_ACCORDION_CLASS =
-  'v-glass-tile rounded-[20px] border border-white/[0.10] bg-white/[0.045]';
+  'v-glass-tile rounded-md border border-ink/[0.10] bg-ink/[0.045]';
 
 const FLAT_SECTION_CLASS =
-  'rounded-[14px] border border-white/[0.06] bg-white/[0.03]';
+  'rounded-md border border-ink/[0.06] bg-ink/[0.03]';
 
 const GLASS_SUBCARD_CLASS =
-  'rounded-[var(--r-row)] border border-white/[0.06] bg-white/[0.03]';
+  'rounded-[var(--r-row)] border border-ink/[0.06] bg-ink/[0.03]';
 
 const GLASS_INPUT_CLASS =
-  'border border-white/[0.12] bg-white/[0.05] text-[#F2F2F0] placeholder:text-[#727377] outline-none transition-colors focus:border-[var(--accent-gold-border)] focus:bg-white/[0.08]';
+  'border border-ink/[0.12] bg-ink/[0.05] text-ink placeholder:text-ink-3 outline-none transition-colors focus:border-acc/[0.4] focus:bg-ink/[0.08]';
 
 const GLASS_BTN_SECONDARY_CLASS =
-  'border border-white/[0.12] bg-white/[0.06] text-[#F2F2F0] transition-colors hover:border-white/[0.18] hover:bg-white/[0.11]';
+  'border border-ink/[0.12] bg-ink/[0.06] text-ink transition-colors hover:border-ink/[0.18] hover:bg-ink/[0.11]';
 
 const GLASS_BTN_ACCENT_CLASS =
-  'bg-[var(--accent-gold)] font-semibold text-[#161719] transition-all hover:brightness-110';
+  'bg-acc font-semibold text-on-acc transition-all hover:brightness-110';
 
 const GLASS_BTN_ACCENT_SOFT_CLASS =
-  'border border-[var(--accent-gold-border)] bg-[var(--accent-gold-soft)] text-[var(--accent-gold)] transition-colors hover:bg-[rgba(var(--accent-rgb,212,175,106),0.22)]';
+  'border border-acc/[0.4] bg-acc/[0.12] text-acc transition-colors hover:bg-acc/[0.22]';
 
 const GLASS_BTN_DANGER_CLASS =
-  'border border-[rgba(217,107,107,0.35)] bg-[rgba(217,107,107,0.12)] text-[#D96B6B] transition-colors hover:bg-[rgba(217,107,107,0.2)]';
+  'border border-bad/[0.35] bg-bad/[0.12] text-bad transition-colors hover:bg-bad/[0.2]';
 
 const QUALITY_OPTIONS: { value: StreamQuality; label: string }[] = [
   { value: 'low', label: 'Low' },
@@ -115,10 +115,10 @@ function QualitySelector({
   return (
     <div className="flex flex-col justify-between gap-3 py-3 sm:flex-row sm:items-center">
       <div className="min-w-0">
-        <p className="text-sm font-medium text-[#F2F2F0]">{label}</p>
-        <p className="text-xs text-[#A4A5A8]">{description}</p>
+        <p className="text-sm font-medium text-ink">{label}</p>
+        <p className="text-xs text-ink-2">{description}</p>
       </div>
-      <div className="inline-flex shrink-0 gap-1 rounded-[var(--r-row)] border border-white/[0.1] bg-white/[0.04] p-1">
+      <div className="inline-flex shrink-0 gap-1 rounded-[var(--r-row)] border border-ink/[0.1] bg-ink/[0.04] p-1">
         {QUALITY_OPTIONS.map((option) => {
           const active = value === option.value;
           return (
@@ -129,8 +129,8 @@ function QualitySelector({
               onClick={() => onChange(option.value)}
               className={`min-h-[34px] rounded-[8px] px-3 py-1 text-xs font-medium transition-colors ${
                 active
-                  ? 'border border-[var(--accent-gold-border)] bg-[var(--accent-gold-soft)] text-[var(--accent-gold)]'
-                  : 'border border-transparent text-[#A4A5A8] hover:bg-white/[0.05] hover:text-[#F2F2F0]'
+                  ? 'border border-acc/[0.4] bg-acc/[0.12] text-acc'
+                  : 'border border-transparent text-ink-2 hover:bg-ink/[0.05] hover:text-ink'
               }`}
             >
               {option.label}
@@ -156,25 +156,25 @@ function ToggleRow({
   return (
     <div className="flex items-center justify-between gap-4 py-3">
       <div className="min-w-0">
-        <p className="text-sm font-medium text-[#F2F2F0]">{label}</p>
-        <p className="text-xs text-[#A4A5A8]">{description}</p>
+        <p className="text-sm font-medium text-ink">{label}</p>
+        <p className="text-xs text-ink-2">{description}</p>
       </div>
       <button
         type="button"
         role="switch"
         aria-checked={checked}
         onClick={() => onChange(!checked)}
-        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border p-0.5 transition-all ${
+        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-md border p-0.5 transition-all ${
           checked
-            ? 'border-[var(--accent-gold-border)] bg-[var(--accent-gold)]'
-            : 'border-white/[0.14] bg-white/[0.08]'
+            ? 'border-acc/[0.4] bg-acc'
+            : 'border-ink/[0.14] bg-ink/[0.08]'
         }`}
       >
         <span
-          className={`h-4 w-4 rounded-full transition-transform ${
+          className={`h-4 w-4 rounded-md transition-transform ${
             checked
-              ? 'translate-x-5 bg-[#161719]'
-              : 'translate-x-0 bg-[#A4A5A8]'
+              ? 'translate-x-5 bg-canvas'
+              : 'translate-x-0 bg-ink-2'
           }`}
         />
       </button>
@@ -201,13 +201,13 @@ function AppearanceControl<T extends string>({
   return (
     <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
       <div className="min-w-0">
-        <p className="text-sm font-medium text-[#F2F2F0]">{label}</p>
-        <p className="text-xs text-[#A4A5A8]">{hint}</p>
+        <p className="text-sm font-medium text-ink">{label}</p>
+        <p className="text-xs text-ink-2">{hint}</p>
       </div>
       <div
         role="radiogroup"
         aria-label={label}
-        className="flex shrink-0 gap-1 rounded-[var(--r-row)] border border-white/[0.1] bg-white/[0.04] p-1"
+        className="flex shrink-0 gap-1 rounded-[var(--r-row)] border border-ink/[0.1] bg-ink/[0.04] p-1"
       >
         {options.map((opt, i) => {
           const selected = opt.value === value;
@@ -243,10 +243,10 @@ function AppearanceControl<T extends string>({
                   );
                 radios?.[next]?.focus();
               }}
-              className={`press min-h-[44px] flex-1 rounded-full border px-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-[var(--accent-gold)] sm:min-h-[36px] ${
+              className={`press min-h-[44px] flex-1 rounded-md border px-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-acc sm:min-h-[36px] ${
                 selected
-                  ? 'border-[var(--accent-gold-border)] bg-[var(--accent-gold-soft)] text-[var(--accent-gold)]'
-                  : 'border-transparent text-[#A4A5A8] hover:bg-white/[0.05] hover:text-[#F2F2F0]'
+                  ? 'border-acc/[0.4] bg-acc/[0.12] text-acc'
+                  : 'border-transparent text-ink-2 hover:bg-ink/[0.05] hover:text-ink'
               }`}
             >
               {opt.label}
@@ -303,15 +303,15 @@ function AccordionCard({
         aria-expanded={isOpen}
         aria-controls={`settings-accordion-panel-${id}`}
         onClick={onToggle}
-        className={`flex w-full items-center gap-3.5 px-4 py-3.5 text-left transition-colors hover:bg-white/[0.03] focus-visible:outline-2 focus-visible:outline-[var(--accent-gold)] md:px-5 ${
-          isOpen ? 'rounded-t-[20px]' : 'rounded-[20px]'
+        className={`flex w-full items-center gap-3.5 px-4 py-3.5 text-left transition-colors hover:bg-ink/[0.03] focus-visible:outline-2 focus-visible:outline-acc md:px-5 ${
+          isOpen ? 'rounded-t-[20px]' : 'rounded-md'
         }`}
       >
         <div
           className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border transition-colors ${
             isOpen
-              ? 'border-[var(--accent-gold-border)] bg-[var(--accent-gold-soft)] text-[var(--accent-gold)]'
-              : 'border-white/[0.10] bg-white/[0.05] text-[#A4A5A8]'
+              ? 'border-acc/[0.4] bg-acc/[0.12] text-acc'
+              : 'border-ink/[0.10] bg-ink/[0.05] text-ink-2'
           }`}
         >
           <Icon className="h-5 w-5" strokeWidth={1.6} />
@@ -319,29 +319,29 @@ function AccordionCard({
 
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-semibold tracking-tight text-[#F2F2F0] sm:text-base">
+            <span className="text-sm font-semibold tracking-tight text-ink sm:text-base">
               {title}
             </span>
             {statusPill && (
               <span
-                className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-medium ${
+                className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[12px] font-medium ${
                   statusTone === 'success'
-                    ? 'border-[rgba(127,182,133,0.35)] bg-[rgba(127,182,133,0.12)] text-[#7FB685]'
+                    ? 'border-ok/[0.35] bg-ok/[0.12] text-ok'
                     : statusTone === 'accent'
-                      ? 'border-[var(--accent-gold-border)] bg-[var(--accent-gold-soft)] text-[var(--accent-gold)]'
-                      : 'border-white/[0.10] bg-white/[0.05] text-[#A4A5A8]'
+                      ? 'border-acc/[0.4] bg-acc/[0.12] text-acc'
+                      : 'border-ink/[0.10] bg-ink/[0.05] text-ink-2'
                 }`}
               >
                 {statusPill}
               </span>
             )}
           </div>
-          <p className="mt-0.5 truncate text-xs text-[#A4A5A8]">{subtitle}</p>
+          <p className="mt-0.5 truncate text-xs text-ink-2">{subtitle}</p>
         </div>
 
         <ChevronDown
           className={`h-4 w-4 shrink-0 transition-transform duration-200 ${
-            isOpen ? 'rotate-180 text-[var(--accent-gold)]' : 'text-[#A4A5A8]'
+            isOpen ? 'rotate-180 text-acc' : 'text-ink-2'
           }`}
           strokeWidth={1.75}
         />
@@ -352,7 +352,7 @@ function AccordionCard({
           id={`settings-accordion-panel-${id}`}
           role="region"
           aria-labelledby={`settings-accordion-header-${id}`}
-          className="screen-in border-t border-white/[0.07] px-4 pb-4 pt-3 md:px-5 md:pb-5"
+          className="screen-in border-t border-ink/[0.07] px-4 pb-4 pt-3 md:px-5 md:pb-5"
         >
           {children}
         </div>
@@ -681,11 +681,11 @@ export function SettingsView() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-5 p-4 md:p-6">
-      <div className="border-b border-white/[0.08] pb-4">
-        <h1 className="text-2xl font-semibold tracking-tight text-[#F2F2F0]">
+      <div className="border-b border-ink/[0.08] pb-4">
+        <h1 className="text-2xl font-semibold tracking-tight text-ink">
           Settings
         </h1>
-        <p className="mt-1 text-xs text-[#A4A5A8]">
+        <p className="mt-1 text-xs text-ink-2">
           Audio quality, appearance, account sync, plugins, storage, and system tools
         </p>
       </div>
@@ -712,15 +712,15 @@ export function SettingsView() {
             <div className={`${FLAT_SECTION_CLASS} p-3.5 md:p-4`}>
               <div className="mb-2 flex items-center gap-2">
                 <Volume2
-                  className="h-4 w-4 text-[var(--accent-gold)]"
+                  className="h-4 w-4 text-acc"
                   strokeWidth={1.5}
                 />
-                <h2 className="text-base font-semibold text-[#F2F2F0]">
+                <h2 className="text-base font-semibold text-ink">
                   Audio quality &amp; playback
                 </h2>
               </div>
 
-              <div className="divide-y divide-white/[0.08]">
+              <div className="divide-y divide-ink/[0.08]">
                 <QualitySelector
                   label="Wi-Fi streaming quality"
                   description="Preferred bitrate when connected to Wi-Fi or Ethernet"
@@ -772,14 +772,14 @@ export function SettingsView() {
 
                 <div className="flex flex-col justify-between gap-3 py-3 sm:flex-row sm:items-center">
                   <div>
-                    <p className="text-sm font-medium text-[#F2F2F0]">
+                    <p className="text-sm font-medium text-ink">
                       Playback speed
                     </p>
-                    <p className="text-xs text-[#A4A5A8]">
+                    <p className="text-xs text-ink-2">
                       Adjust audio tempo without changing pitch
                     </p>
                   </div>
-                  <div className="inline-flex flex-wrap gap-1 rounded-[var(--r-row)] border border-white/[0.1] bg-white/[0.04] p-1">
+                  <div className="inline-flex flex-wrap gap-1 rounded-[var(--r-row)] border border-ink/[0.1] bg-ink/[0.04] p-1">
                     {SPEED_OPTIONS.map((option) => {
                       const active =
                         Math.abs(playbackSpeed - option.value) < 0.01;
@@ -791,8 +791,8 @@ export function SettingsView() {
                           onClick={() => void setPlaybackSpeed(option.value)}
                           className={`min-h-[34px] rounded-[8px] px-2.5 py-1 text-xs font-medium tabular-nums transition-colors ${
                             active
-                              ? 'border border-[var(--accent-gold-border)] bg-[var(--accent-gold-soft)] text-[var(--accent-gold)]'
-                              : 'border border-transparent text-[#A4A5A8] hover:bg-white/[0.05] hover:text-[#F2F2F0]'
+                              ? 'border border-acc/[0.4] bg-acc/[0.12] text-acc'
+                              : 'border border-transparent text-ink-2 hover:bg-ink/[0.05] hover:text-ink'
                           }`}
                         >
                           {option.label}
@@ -805,10 +805,10 @@ export function SettingsView() {
                 {/* Crossfade (0-12s) */}
                 <div className="flex flex-col justify-between gap-3 py-3 sm:flex-row sm:items-center">
                   <div className="min-w-0">
-                    <p className="text-sm font-medium text-[#F2F2F0]">
+                    <p className="text-sm font-medium text-ink">
                       Crossfade
                     </p>
-                    <p className="text-xs text-[#A4A5A8]">
+                    <p className="text-xs text-ink-2">
                       Smoothly blend the end of one track into the next (0–12s)
                     </p>
                   </div>
@@ -824,11 +824,11 @@ export function SettingsView() {
                         void setCrossfade(Number(e.target.value))
                       }
                       style={{
-                        background: `linear-gradient(to right, var(--accent-gold) ${(crossfadeSecs / 12) * 100}%, rgba(255, 255, 255, 0.14) ${(crossfadeSecs / 12) * 100}%)`,
+                        background: `linear-gradient(to right, var(--acc) ${(crossfadeSecs / 12) * 100}%, var(--line) ${(crossfadeSecs / 12) * 100}%)`,
                       }}
                       className="cueform-range h-[3px] flex-1 rounded-full"
                     />
-                    <span className="w-10 text-right text-xs font-medium tabular-nums text-[var(--accent-gold)]">
+                    <span className="w-10 text-right text-xs font-medium tabular-nums text-acc">
                       {crossfadeSecs === 0 ? 'Off' : `${crossfadeSecs}s`}
                     </span>
                   </div>
@@ -879,10 +879,10 @@ export function SettingsView() {
                 {/* Audio Output Device selector */}
                 <div className="flex flex-col justify-between gap-3 py-3 sm:flex-row sm:items-center">
                   <div className="min-w-0">
-                    <p className="text-sm font-medium text-[#F2F2F0]">
+                    <p className="text-sm font-medium text-ink">
                       Audio output device
                     </p>
-                    <p className="text-xs text-[#A4A5A8]">
+                    <p className="text-xs text-ink-2">
                       Route audio to a specific speaker, DAC, or Bluetooth output
                     </p>
                   </div>
@@ -917,7 +917,7 @@ export function SettingsView() {
                           setDevicesLoading(false),
                         );
                       }}
-                      className={`flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[var(--r-row)] text-[#A4A5A8] disabled:opacity-45 ${GLASS_BTN_SECONDARY_CLASS}`}
+                      className={`flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[var(--r-row)] text-ink-2 disabled:opacity-45 ${GLASS_BTN_SECONDARY_CLASS}`}
                     >
                       <RefreshCw
                         className={`h-4 w-4 ${devicesLoading ? 'animate-spin' : ''}`}
@@ -930,20 +930,20 @@ export function SettingsView() {
                 {/* Playback Logs button */}
                 <div className="flex flex-col justify-between gap-3 pt-3 sm:flex-row sm:items-center">
                   <div className="min-w-0">
-                    <p className="text-sm font-medium text-[#F2F2F0]">
+                    <p className="text-sm font-medium text-ink">
                       Playback diagnostics
                     </p>
-                    <p className="text-xs text-[#A4A5A8]">
+                    <p className="text-xs text-ink-2">
                       Inspect recent resolver, stream, and audio engine log entries
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={() => setLogsOpen(true)}
-                    className={`inline-flex min-h-[38px] shrink-0 items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-medium ${GLASS_BTN_SECONDARY_CLASS}`}
+                    className={`inline-flex min-h-[38px] shrink-0 items-center gap-2 rounded-md px-3.5 py-1.5 text-xs font-medium ${GLASS_BTN_SECONDARY_CLASS}`}
                   >
                     <ScrollText
-                      className="h-4 w-4 text-[var(--accent-gold)]"
+                      className="h-4 w-4 text-acc"
                       strokeWidth={1.5}
                     />
                     <span>Open playback logs</span>
@@ -953,20 +953,20 @@ export function SettingsView() {
                 {/* Diagnostics button */}
                 <div className="flex flex-col justify-between gap-3 pt-3 sm:flex-row sm:items-center">
                   <div className="min-w-0">
-                    <p className="text-sm font-medium text-[#F2F2F0]">
+                    <p className="text-sm font-medium text-ink">
                       Diagnostics
                     </p>
-                    <p className="text-xs text-[#A4A5A8]">
+                    <p className="text-xs text-ink-2">
                       Check yt-dlp, stream resolvers and the audio output, then copy a report
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={() => setDiagnosticsOpen(true)}
-                    className={`inline-flex min-h-[38px] shrink-0 items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-medium ${GLASS_BTN_SECONDARY_CLASS}`}
+                    className={`inline-flex min-h-[38px] shrink-0 items-center gap-2 rounded-md px-3.5 py-1.5 text-xs font-medium ${GLASS_BTN_SECONDARY_CLASS}`}
                   >
                     <Stethoscope
-                      className="h-4 w-4 text-[var(--accent-gold)]"
+                      className="h-4 w-4 text-acc"
                       strokeWidth={1.5}
                     />
                     <span>Run diagnostics</span>
@@ -979,15 +979,15 @@ export function SettingsView() {
             <div className={`${FLAT_SECTION_CLASS} space-y-4 p-3.5 md:p-4`}>
               <div className="flex items-center gap-2">
                 <Filter
-                  className="h-4 w-4 text-[var(--accent-gold)]"
+                  className="h-4 w-4 text-acc"
                   strokeWidth={1.5}
                 />
-                <h2 className="text-base font-semibold text-[#F2F2F0]">
+                <h2 className="text-base font-semibold text-ink">
                   Content &amp; discovery filters
                 </h2>
               </div>
 
-              <div className="divide-y divide-white/[0.08]">
+              <div className="divide-y divide-ink/[0.08]">
                 <ToggleRow
                   label="Hide explicit tracks"
                   description="Filter out songs marked as explicit across Home, Search, and Library"
@@ -1008,13 +1008,13 @@ export function SettingsView() {
                 />
               </div>
 
-              <div className="grid gap-4 border-t border-white/[0.08] pt-4 sm:grid-cols-2">
+              <div className="grid gap-4 border-t border-ink/[0.08] pt-4 sm:grid-cols-2">
                 <div className="space-y-2">
-                  <p className="text-xs font-medium text-[#F2F2F0]">
+                  <p className="text-xs font-medium text-ink">
                     Blocked artists ({blockedArtists.length})
                   </p>
                   {blockedArtists.length === 0 ? (
-                    <p className="rounded-[var(--r-row)] border border-dashed border-white/[0.12] bg-white/[0.03] px-3 py-3 text-xs text-[#727377]">
+                    <p className="rounded-[var(--r-row)] border border-dashed border-ink/[0.12] bg-ink/[0.03] px-3 py-3 text-xs text-ink-3">
                       No blocked artists. Use the track menu to block an artist.
                     </p>
                   ) : (
@@ -1022,14 +1022,14 @@ export function SettingsView() {
                       {blockedArtists.map((artist) => (
                         <span
                           key={artist}
-                          className="inline-flex items-center gap-1.5 rounded-[8px] border border-white/[0.1] bg-white/[0.05] px-2.5 py-1 text-xs text-[#F2F2F0]"
+                          className="inline-flex items-center gap-1.5 rounded-[8px] border border-ink/[0.1] bg-ink/[0.05] px-2.5 py-1 text-xs text-ink"
                         >
                           <span>{artist}</span>
                           <button
                             type="button"
                             aria-label={`Unblock ${artist}`}
                             onClick={() => void unblockArtist(artist)}
-                            className="rounded-[4px] p-0.5 text-[#A4A5A8] transition-colors hover:bg-white/[0.1] hover:text-[#F2F2F0]"
+                            className="rounded-[4px] p-0.5 text-ink-2 transition-colors hover:bg-ink/[0.1] hover:text-ink"
                           >
                             <X className="h-3 w-3" strokeWidth={1.5} />
                           </button>
@@ -1040,11 +1040,11 @@ export function SettingsView() {
                 </div>
 
                 <div className="space-y-2">
-                  <p className="text-xs font-medium text-[#F2F2F0]">
+                  <p className="text-xs font-medium text-ink">
                     Disliked songs ({dislikedTracks.length})
                   </p>
                   {dislikedTracks.length === 0 ? (
-                    <p className="rounded-[var(--r-row)] border border-dashed border-white/[0.12] bg-white/[0.03] px-3 py-3 text-xs text-[#727377]">
+                    <p className="rounded-[var(--r-row)] border border-dashed border-ink/[0.12] bg-ink/[0.03] px-3 py-3 text-xs text-ink-3">
                       No disliked tracks. Use the track menu to dislike a song.
                     </p>
                   ) : (
@@ -1062,7 +1062,7 @@ export function SettingsView() {
                         return (
                           <span
                             key={key}
-                            className="inline-flex max-w-full items-center gap-1.5 rounded-[8px] border border-white/[0.1] bg-white/[0.05] px-2.5 py-1 text-xs text-[#F2F2F0]"
+                            className="inline-flex max-w-full items-center gap-1.5 rounded-[8px] border border-ink/[0.1] bg-ink/[0.05] px-2.5 py-1 text-xs text-ink"
                           >
                             <span className="truncate">{label}</span>
                             <button
@@ -1079,7 +1079,7 @@ export function SettingsView() {
                                   },
                                 )
                               }
-                              className="shrink-0 rounded-[4px] p-0.5 text-[#A4A5A8] transition-colors hover:bg-white/[0.1] hover:text-[#F2F2F0]"
+                              className="shrink-0 rounded-[4px] p-0.5 text-ink-2 transition-colors hover:bg-ink/[0.1] hover:text-ink"
                             >
                               <X className="h-3 w-3" strokeWidth={1.5} />
                             </button>
@@ -1169,18 +1169,18 @@ export function SettingsView() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <KeyRound
-                    className="h-4 w-4 text-[var(--accent-gold)]"
+                    className="h-4 w-4 text-acc"
                     strokeWidth={1.5}
                   />
-                  <h2 className="text-base font-semibold text-[#F2F2F0]">
+                  <h2 className="text-base font-semibold text-ink">
                     YouTube Music account
                   </h2>
                 </div>
                 <span
                   className={`inline-flex items-center gap-1.5 rounded-[6px] border px-2.5 py-0.5 text-xs font-medium ${
                     hasYtmusicCookie
-                      ? 'border-[rgba(127,182,133,0.35)] bg-[rgba(127,182,133,0.12)] text-[#7FB685]'
-                      : 'border-white/[0.1] bg-white/[0.05] text-[#A4A5A8]'
+                      ? 'border-ok/[0.35] bg-ok/[0.12] text-ok'
+                      : 'border-ink/[0.1] bg-ink/[0.05] text-ink-2'
                   }`}
                 >
                   {hasYtmusicCookie && (
@@ -1192,7 +1192,7 @@ export function SettingsView() {
                 </span>
               </div>
 
-              <p className="text-xs text-[#A4A5A8]">
+              <p className="text-xs text-ink-2">
                 Sign in to fetch personal YouTube Music playlists for offline download and reduce bot-check interruptions.
               </p>
 
@@ -1202,7 +1202,7 @@ export function SettingsView() {
                     type="button"
                     disabled={!inTauri || busy}
                     onClick={() => void handleSignIn()}
-                    className={`inline-flex min-h-[40px] items-center justify-center gap-2 rounded-full px-4 py-2 text-xs disabled:opacity-45 ${GLASS_BTN_ACCENT_CLASS}`}
+                    className={`inline-flex min-h-[40px] items-center justify-center gap-2 rounded-md px-4 py-2 text-xs disabled:opacity-45 ${GLASS_BTN_ACCENT_CLASS}`}
                   >
                     <LogIn className="h-4 w-4" strokeWidth={1.5} />
                     <span>Sign in to YouTube Music</span>
@@ -1212,7 +1212,7 @@ export function SettingsView() {
                     <button
                       type="button"
                       onClick={() => setActiveTab('library')}
-                      className={`inline-flex min-h-[40px] items-center justify-center gap-2 rounded-full px-4 py-2 text-xs ${GLASS_BTN_ACCENT_CLASS}`}
+                      className={`inline-flex min-h-[40px] items-center justify-center gap-2 rounded-md px-4 py-2 text-xs ${GLASS_BTN_ACCENT_CLASS}`}
                     >
                       <ListMusic className="h-4 w-4" strokeWidth={1.5} />
                       <span>Browse YouTube playlists</span>
@@ -1221,7 +1221,7 @@ export function SettingsView() {
                       type="button"
                       disabled={!inTauri || busy}
                       onClick={() => void handleClearCookie()}
-                      className={`inline-flex min-h-[40px] items-center justify-center gap-2 rounded-full px-4 py-2 text-xs font-medium disabled:opacity-40 ${GLASS_BTN_DANGER_CLASS}`}
+                      className={`inline-flex min-h-[40px] items-center justify-center gap-2 rounded-md px-4 py-2 text-xs font-medium disabled:opacity-40 ${GLASS_BTN_DANGER_CLASS}`}
                     >
                       <LogOut className="h-4 w-4" strokeWidth={1.5} />
                       <span>Sign out</span>
@@ -1234,7 +1234,7 @@ export function SettingsView() {
                 onSubmit={(e) => void handleSaveCookie(e)}
                 className="space-y-2"
               >
-                <p className="text-[11px] font-medium text-[#727377]">
+                <p className="text-[12px] font-medium text-ink-3">
                   Or paste Cookie header manually
                 </p>
                 <div className="flex flex-col gap-2 sm:flex-row">
@@ -1244,13 +1244,13 @@ export function SettingsView() {
                       value={cookieInput}
                       onChange={(e) => setCookieInput(e.target.value)}
                       placeholder="Paste YouTube Music Cookie header"
-                      className={`min-h-[42px] w-full rounded-full py-2 pl-3.5 pr-11 text-sm ${GLASS_INPUT_CLASS}`}
+                      className={`min-h-[42px] w-full rounded-md py-2 pl-3.5 pr-11 text-sm ${GLASS_INPUT_CLASS}`}
                     />
                     <button
                       type="button"
                       aria-label={showCookie ? 'Hide cookie' : 'Show cookie'}
                       onClick={() => setShowCookie((prev) => !prev)}
-                      className="absolute right-1.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-[#A4A5A8] transition-colors hover:bg-white/[0.08] hover:text-[#F2F2F0]"
+                      className="absolute right-1.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-ink-2 transition-colors hover:bg-ink/[0.08] hover:text-ink"
                     >
                       {showCookie ? (
                         <EyeOff className="h-4 w-4" strokeWidth={1.5} />
@@ -1263,7 +1263,7 @@ export function SettingsView() {
                   <button
                     type="submit"
                     disabled={!inTauri || !cookieInput.trim() || busy}
-                    className={`min-h-[42px] rounded-full px-4 py-2 text-xs font-semibold disabled:opacity-40 ${GLASS_BTN_SECONDARY_CLASS}`}
+                    className={`min-h-[42px] rounded-md px-4 py-2 text-xs font-semibold disabled:opacity-40 ${GLASS_BTN_SECONDARY_CLASS}`}
                   >
                     Save cookie
                   </button>
@@ -1273,7 +1273,7 @@ export function SettingsView() {
                       type="button"
                       disabled={!inTauri || busy}
                       onClick={() => void handleClearCookie()}
-                      className={`min-h-[42px] rounded-full px-4 py-2 text-xs font-medium disabled:opacity-40 ${GLASS_BTN_DANGER_CLASS}`}
+                      className={`min-h-[42px] rounded-md px-4 py-2 text-xs font-medium disabled:opacity-40 ${GLASS_BTN_DANGER_CLASS}`}
                     >
                       Clear cookie
                     </button>
@@ -1286,24 +1286,24 @@ export function SettingsView() {
             <div className={`${FLAT_SECTION_CLASS} space-y-4 p-3.5 md:p-4`}>
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--accent-gold-border)] bg-[var(--accent-gold-soft)] text-[var(--accent-gold)]">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-acc/[0.4] bg-acc/[0.12] text-acc">
                     <Cloud className="h-5 w-5" strokeWidth={1.5} />
                   </div>
                   <div>
-                    <h2 className="text-base font-semibold text-[#F2F2F0]">
+                    <h2 className="text-base font-semibold text-ink">
                       Cloud sync across devices
                     </h2>
-                    <p className="text-xs text-[#A4A5A8]">
+                    <p className="text-xs text-ink-2">
                       Sync playlists, liked songs, settings, and downloads via private GitHub Gist
                     </p>
                   </div>
                 </div>
 
                 <span
-                  className={`rounded-[6px] border px-2.5 py-1 text-[11px] font-medium ${
+                  className={`rounded-[6px] border px-2.5 py-1 text-[12px] font-medium ${
                     syncStatus.configured
-                      ? 'border-[rgba(127,182,133,0.35)] bg-[rgba(127,182,133,0.12)] text-[#7FB685]'
-                      : 'border-white/[0.1] bg-white/[0.04] text-[#A4A5A8]'
+                      ? 'border-ok/[0.35] bg-ok/[0.12] text-ok'
+                      : 'border-ink/[0.1] bg-ink/[0.04] text-ink-2'
                   }`}
                 >
                   {syncStatus.configured
@@ -1314,7 +1314,7 @@ export function SettingsView() {
 
               {syncStatus.configured ? (
                 <div className="space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-full border border-white/[0.09] bg-white/[0.035] px-3.5 py-2.5 text-xs tabular-nums text-[#A4A5A8]">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-ink/[0.09] bg-ink/[0.035] px-3.5 py-2.5 text-xs tabular-nums text-ink-2">
                     <span>
                       {syncStatus.syncedPlaylistsCount} playlists ·{' '}
                       {syncStatus.syncedDownloadsCount} synced downloads
@@ -1323,14 +1323,14 @@ export function SettingsView() {
                         : ''}
                     </span>
                     {syncStatus.lastError && (
-                      <span className="text-[#D4A359]">
+                      <span className="text-warn">
                         {syncStatus.lastError}
                       </span>
                     )}
                   </div>
 
                   <div className="grid gap-2.5 sm:grid-cols-2">
-                    <label className="flex cursor-pointer items-center justify-between rounded-full border border-white/[0.09] bg-white/[0.035] px-3.5 py-2.5 text-xs text-[#F2F2F0] transition-colors hover:bg-white/[0.06]">
+                    <label className="flex cursor-pointer items-center justify-between rounded-md border border-ink/[0.09] bg-ink/[0.035] px-3.5 py-2.5 text-xs text-ink transition-colors hover:bg-ink/[0.06]">
                       <span>Auto-download synced tracks</span>
                       <input
                         type="checkbox"
@@ -1341,11 +1341,11 @@ export function SettingsView() {
                             syncStatus.wifiOnlyDownloads,
                           )
                         }
-                        className="h-4 w-4 accent-[var(--accent-gold)]"
+                        className="h-4 w-4 accent-acc"
                       />
                     </label>
 
-                    <label className="flex cursor-pointer items-center justify-between rounded-full border border-white/[0.09] bg-white/[0.035] px-3.5 py-2.5 text-xs text-[#F2F2F0] transition-colors hover:bg-white/[0.06]">
+                    <label className="flex cursor-pointer items-center justify-between rounded-md border border-ink/[0.09] bg-ink/[0.035] px-3.5 py-2.5 text-xs text-ink transition-colors hover:bg-ink/[0.06]">
                       <span>Download over Wi-Fi only</span>
                       <input
                         type="checkbox"
@@ -1357,7 +1357,7 @@ export function SettingsView() {
                             e.target.checked,
                           )
                         }
-                        className="h-4 w-4 accent-[var(--accent-gold)] disabled:opacity-40"
+                        className="h-4 w-4 accent-acc disabled:opacity-40"
                       />
                     </label>
                   </div>
@@ -1374,7 +1374,7 @@ export function SettingsView() {
                           );
                         }
                       }}
-                      className={`inline-flex min-h-[40px] items-center gap-2 rounded-full px-4 py-2 text-xs disabled:opacity-45 ${GLASS_BTN_ACCENT_CLASS}`}
+                      className={`inline-flex min-h-[40px] items-center gap-2 rounded-md px-4 py-2 text-xs disabled:opacity-45 ${GLASS_BTN_ACCENT_CLASS}`}
                     >
                       {syncing ? (
                         <Loader2
@@ -1391,7 +1391,7 @@ export function SettingsView() {
                       type="button"
                       disabled={!inTauri || syncing}
                       onClick={() => void disconnectSync()}
-                      className={`min-h-[40px] rounded-full px-4 py-2 text-xs font-medium disabled:opacity-45 ${GLASS_BTN_DANGER_CLASS}`}
+                      className={`min-h-[40px] rounded-md px-4 py-2 text-xs font-medium disabled:opacity-45 ${GLASS_BTN_DANGER_CLASS}`}
                     >
                       Disconnect
                     </button>
@@ -1435,7 +1435,7 @@ export function SettingsView() {
                             'noopener,noreferrer',
                           );
                         }}
-                        className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium ${GLASS_BTN_ACCENT_SOFT_CLASS}`}
+                        className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium ${GLASS_BTN_ACCENT_SOFT_CLASS}`}
                       >
                         <span>Open GitHub token page</span>
                         <ExternalLink
@@ -1454,13 +1454,13 @@ export function SettingsView() {
                             .then(() => showToast('GitHub token URL copied'))
                             .catch(() => {});
                         }}
-                        className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium text-[#A4A5A8] hover:text-[#F2F2F0] ${GLASS_BTN_SECONDARY_CLASS}`}
+                        className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium text-ink-2 hover:text-ink ${GLASS_BTN_SECONDARY_CLASS}`}
                       >
                         <Copy className="h-3.5 w-3.5" strokeWidth={1.5} />
                         <span>Copy link</span>
                       </button>
                     </div>
-                    <span className="text-[11px] text-[#727377]">
+                    <span className="text-[12px] text-ink-3">
                       Paste the same token on each device
                     </span>
                   </div>
@@ -1472,13 +1472,13 @@ export function SettingsView() {
                         value={syncTokenInput}
                         onChange={(e) => setSyncTokenInput(e.target.value)}
                         placeholder="Paste GitHub Personal Access Token (ghp_...)"
-                        className={`min-h-[42px] w-full rounded-full py-2 pl-3.5 pr-11 text-sm ${GLASS_INPUT_CLASS}`}
+                        className={`min-h-[42px] w-full rounded-md py-2 pl-3.5 pr-11 text-sm ${GLASS_INPUT_CLASS}`}
                       />
                       <button
                         type="button"
                         aria-label={showSyncToken ? 'Hide token' : 'Show token'}
                         onClick={() => setShowSyncToken((prev) => !prev)}
-                        className="absolute right-1.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-[#A4A5A8] transition-colors hover:bg-white/[0.08] hover:text-[#F2F2F0]"
+                        className="absolute right-1.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-ink-2 transition-colors hover:bg-ink/[0.08] hover:text-ink"
                       >
                         {showSyncToken ? (
                           <EyeOff className="h-4 w-4" strokeWidth={1.5} />
@@ -1491,7 +1491,7 @@ export function SettingsView() {
                     <button
                       type="submit"
                       disabled={!inTauri || !syncTokenInput.trim() || syncing}
-                      className={`min-h-[42px] rounded-full px-4 py-2 text-xs disabled:opacity-40 ${GLASS_BTN_ACCENT_CLASS}`}
+                      className={`min-h-[42px] rounded-md px-4 py-2 text-xs disabled:opacity-40 ${GLASS_BTN_ACCENT_CLASS}`}
                     >
                       {syncing ? 'Connecting' : 'Connect & sync'}
                     </button>
@@ -1509,15 +1509,15 @@ export function SettingsView() {
               <div className={`${FLAT_SECTION_CLASS} space-y-4 p-3.5 md:p-4`}>
                 <div className="flex items-center gap-2">
                   <MessageSquare
-                    className="h-4 w-4 text-[var(--accent-gold)]"
+                    className="h-4 w-4 text-acc"
                     strokeWidth={1.5}
                   />
-                  <h2 className="text-base font-semibold text-[#F2F2F0]">
+                  <h2 className="text-base font-semibold text-ink">
                     Discord Rich Presence
                   </h2>
                 </div>
 
-                <div className="divide-y divide-white/[0.08]">
+                <div className="divide-y divide-ink/[0.08]">
                   <ToggleRow
                     label="Share now playing status on Discord"
                     description="Display your active track, elapsed timestamp, or 'In Cueform' idle status on Discord"
@@ -1541,7 +1541,7 @@ export function SettingsView() {
                   >
                     <label
                       htmlFor="discord-app-id"
-                      className="block text-xs font-medium text-[#F2F2F0]"
+                      className="block text-xs font-medium text-ink"
                     >
                       Custom Discord Application ID (optional)
                     </label>
@@ -1552,11 +1552,11 @@ export function SettingsView() {
                         value={discordAppIdInput}
                         onChange={(e) => setDiscordAppIdInput(e.target.value)}
                         placeholder="Default: 1579132044141662360 (leave blank for built-in Cueform)"
-                        className={`min-h-[40px] flex-1 rounded-full px-3.5 py-2 font-mono text-xs ${GLASS_INPUT_CLASS}`}
+                        className={`min-h-[40px] flex-1 rounded-md px-3.5 py-2 font-mono text-xs ${GLASS_INPUT_CLASS}`}
                       />
                       <button
                         type="submit"
-                        className={`min-h-[40px] shrink-0 rounded-full px-4 py-2 text-xs font-medium ${GLASS_BTN_SECONDARY_CLASS}`}
+                        className={`min-h-[40px] shrink-0 rounded-md px-4 py-2 text-xs font-medium ${GLASS_BTN_SECONDARY_CLASS}`}
                       >
                         Save ID
                       </button>
@@ -1602,14 +1602,14 @@ export function SettingsView() {
             <div className={`${FLAT_SECTION_CLASS} space-y-4 p-3.5 md:p-4`}>
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--accent-gold-border)] bg-[var(--accent-gold-soft)] text-[var(--accent-gold)]">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-acc/[0.4] bg-acc/[0.12] text-acc">
                     <HardDrive className="h-5 w-5" strokeWidth={1.5} />
                   </div>
                   <div>
-                    <h2 className="text-base font-semibold text-[#F2F2F0]">
+                    <h2 className="text-base font-semibold text-ink">
                       Storage &amp; cache
                     </h2>
-                    <p className="text-xs tabular-nums text-[#A4A5A8]">
+                    <p className="text-xs tabular-nums text-ink-2">
                       {storageStats.downloadedTracks} downloaded ·{' '}
                       {cacheStats?.songCacheFiles ??
                         cacheStats?.cachedTracks ??
@@ -1631,14 +1631,14 @@ export function SettingsView() {
                           void clearAllDownloads();
                           setConfirmClearStorage(false);
                         }}
-                        className="min-h-[40px] rounded-full bg-[#D96B6B] px-4 py-2 text-xs font-semibold text-[#161719] transition-opacity hover:opacity-90"
+                        className="min-h-[40px] rounded-md bg-bad px-4 py-2 text-xs font-semibold text-on-acc transition-opacity hover:opacity-90"
                       >
                         Confirm delete all
                       </button>
                       <button
                         type="button"
                         onClick={() => setConfirmClearStorage(false)}
-                        className={`min-h-[40px] rounded-full px-3.5 py-2 text-xs ${GLASS_BTN_SECONDARY_CLASS}`}
+                        className={`min-h-[40px] rounded-md px-3.5 py-2 text-xs ${GLASS_BTN_SECONDARY_CLASS}`}
                       >
                         Cancel
                       </button>
@@ -1651,7 +1651,7 @@ export function SettingsView() {
                         storageStats.downloadedTracks === 0
                       }
                       onClick={() => setConfirmClearStorage(true)}
-                      className={`inline-flex min-h-[40px] items-center gap-2 rounded-full px-4 py-2 text-xs font-medium disabled:opacity-40 ${GLASS_BTN_DANGER_CLASS}`}
+                      className={`inline-flex min-h-[40px] items-center gap-2 rounded-md px-4 py-2 text-xs font-medium disabled:opacity-40 ${GLASS_BTN_DANGER_CLASS}`}
                     >
                       <Trash2 className="h-4 w-4" strokeWidth={1.5} />
                       <span>Clear all downloads</span>
@@ -1669,17 +1669,17 @@ export function SettingsView() {
                     showToast('Cache limits updated');
                   });
                 }}
-                className="grid gap-3 border-t border-white/[0.08] pt-4 sm:grid-cols-2"
+                className="grid gap-3 border-t border-ink/[0.08] pt-4 sm:grid-cols-2"
               >
                 <div className={`${GLASS_SUBCARD_CLASS} space-y-2 p-3.5`}>
                   <div className="flex items-center justify-between gap-2">
                     <label
                       htmlFor="song-cache-limit"
-                      className="text-xs font-medium text-[#F2F2F0]"
+                      className="text-xs font-medium text-ink"
                     >
                       Song cache limit (MB)
                     </label>
-                    <span className="text-[11px] tabular-nums text-[#727377]">
+                    <span className="text-[12px] tabular-nums text-ink-3">
                       {cacheStats
                         ? formatBytes(cacheStats.songCacheBytes)
                         : '—'}
@@ -1693,7 +1693,7 @@ export function SettingsView() {
                       max={10240}
                       value={songLimitInput}
                       onChange={(e) => setSongLimitInput(e.target.value)}
-                      className={`min-h-[38px] w-full rounded-full px-3 py-1.5 text-xs tabular-nums ${GLASS_INPUT_CLASS}`}
+                      className={`min-h-[38px] w-full rounded-md px-3 py-1.5 text-xs tabular-nums ${GLASS_INPUT_CLASS}`}
                     />
                     <button
                       type="button"
@@ -1703,7 +1703,7 @@ export function SettingsView() {
                           showToast('Song cache cleared'),
                         )
                       }
-                      className={`min-h-[38px] shrink-0 rounded-full px-3 py-1.5 text-xs font-medium disabled:opacity-40 ${GLASS_BTN_SECONDARY_CLASS}`}
+                      className={`min-h-[38px] shrink-0 rounded-md px-3 py-1.5 text-xs font-medium disabled:opacity-40 ${GLASS_BTN_SECONDARY_CLASS}`}
                     >
                       Clear song cache
                     </button>
@@ -1714,11 +1714,11 @@ export function SettingsView() {
                   <div className="flex items-center justify-between gap-2">
                     <label
                       htmlFor="image-cache-limit"
-                      className="text-xs font-medium text-[#F2F2F0]"
+                      className="text-xs font-medium text-ink"
                     >
                       Image cache limit (MB)
                     </label>
-                    <span className="text-[11px] tabular-nums text-[#727377]">
+                    <span className="text-[12px] tabular-nums text-ink-3">
                       {typeof cacheStats?.imageCacheBytes === 'number'
                         ? formatBytes(cacheStats.imageCacheBytes)
                         : `Max ${imageCacheLimitMb} MB`}
@@ -1732,7 +1732,7 @@ export function SettingsView() {
                       max={2048}
                       value={imageLimitInput}
                       onChange={(e) => setImageLimitInput(e.target.value)}
-                      className={`min-h-[38px] w-full rounded-full px-3 py-1.5 text-xs tabular-nums ${GLASS_INPUT_CLASS}`}
+                      className={`min-h-[38px] w-full rounded-md px-3 py-1.5 text-xs tabular-nums ${GLASS_INPUT_CLASS}`}
                     />
                     <button
                       type="button"
@@ -1741,7 +1741,7 @@ export function SettingsView() {
                           .then(() => queryClient.invalidateQueries())
                           .then(() => showToast('Image cache cleared'))
                       }
-                      className={`min-h-[38px] shrink-0 rounded-full px-3 py-1.5 text-xs font-medium ${GLASS_BTN_SECONDARY_CLASS}`}
+                      className={`min-h-[38px] shrink-0 rounded-md px-3 py-1.5 text-xs font-medium ${GLASS_BTN_SECONDARY_CLASS}`}
                     >
                       Clear image cache
                     </button>
@@ -1751,7 +1751,7 @@ export function SettingsView() {
                 <div className="flex justify-end sm:col-span-2">
                   <button
                     type="submit"
-                    className={`min-h-[38px] rounded-full px-4 py-1.5 text-xs ${GLASS_BTN_ACCENT_CLASS}`}
+                    className={`min-h-[38px] rounded-md px-4 py-1.5 text-xs ${GLASS_BTN_ACCENT_CLASS}`}
                   >
                     Save cache limits
                   </button>
@@ -1761,14 +1761,14 @@ export function SettingsView() {
 
             <div className={`${GLASS_SUBCARD_CLASS} space-y-2 p-4`}>
               <h2 className="text-base font-semibold">Import library archive</h2>
-              <p className="text-xs text-[#A4A5A8]">Choose the ZIP saved with Export for Cueform in the old app. This merges playlists, likes, history and available audio, and fills missing preferences. Keep the old app and review any skipped items.</p>
+              <p className="text-xs text-ink-2">Choose the ZIP saved with Export for Cueform in the old app. This merges playlists, likes, history and available audio, and fills missing preferences. Keep the old app and review any skipped items.</p>
               <div className="flex flex-wrap gap-2">
-                <button type="button" className={`${GLASS_BTN_SECONDARY_CLASS} rounded-full px-4 py-2`}
+                <button type="button" className={`${GLASS_BTN_SECONDARY_CLASS} rounded-md px-4 py-2`}
                   disabled={!inTauri || backupBusy || importingFolder} onClick={() => void transferLibrary(false)}>
                   Choose transfer archive
                 </button>
                 {isAndroid && (
-                  <button type="button" className={`${GLASS_BTN_SECONDARY_CLASS} rounded-full px-4 py-2`}
+                  <button type="button" className={`${GLASS_BTN_SECONDARY_CLASS} rounded-md px-4 py-2`}
                     disabled={!inTauri || backupBusy || importingFolder} onClick={() => void transferLibrary(false)}>
                     Import from Vesper
                   </button>
@@ -1780,7 +1780,7 @@ export function SettingsView() {
             <div className={`${FLAT_SECTION_CLASS} space-y-4 p-3.5 md:p-4`}>
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--accent-gold-border)] bg-[var(--accent-gold-soft)] text-[var(--accent-gold)]">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-acc/[0.4] bg-acc/[0.12] text-acc">
                     {offlineMode ? (
                       <WifiOff className="h-5 w-5" strokeWidth={1.5} />
                     ) : (
@@ -1788,10 +1788,10 @@ export function SettingsView() {
                     )}
                   </div>
                   <div>
-                    <h2 className="text-base font-semibold text-[#F2F2F0]">
+                    <h2 className="text-base font-semibold text-ink">
                       Playlists &amp; likes backup
                     </h2>
-                    <p className="text-xs text-[#A4A5A8]">
+                    <p className="text-xs text-ink-2">
                       Choose the JSON exported from Storage &amp; Backup in the old app. This imports playlists and likes. Settings, history and audio files are outside this backup. Keep your source library and use Import audio folder for accessible files.
                     </p>
                   </div>
@@ -1802,7 +1802,7 @@ export function SettingsView() {
                     type="button"
                     disabled={!inTauri || backupBusy || importingFolder}
                     onClick={() => void handleImportAudioFolder()}
-                    className={`inline-flex min-h-[40px] items-center gap-2 rounded-full px-3.5 py-2 text-xs font-medium disabled:opacity-40 ${GLASS_BTN_ACCENT_SOFT_CLASS}`}
+                    className={`inline-flex min-h-[40px] items-center gap-2 rounded-md px-3.5 py-2 text-xs font-medium disabled:opacity-40 ${GLASS_BTN_ACCENT_SOFT_CLASS}`}
                   >
                     <FolderPlus className="h-4 w-4" strokeWidth={1.5} />
                     <span>
@@ -1815,7 +1815,7 @@ export function SettingsView() {
                     type="button"
                     disabled={!inTauri || backupBusy}
                     onClick={() => void handleExportBackup()}
-                    className={`inline-flex min-h-[40px] items-center gap-2 rounded-full px-4 py-2 text-xs disabled:opacity-40 ${GLASS_BTN_ACCENT_CLASS}`}
+                    className={`inline-flex min-h-[40px] items-center gap-2 rounded-md px-4 py-2 text-xs disabled:opacity-40 ${GLASS_BTN_ACCENT_CLASS}`}
                   >
                     <Download className="h-4 w-4" strokeWidth={1.5} />
                     <span>Export JSON</span>
@@ -1832,7 +1832,7 @@ export function SettingsView() {
                     type="button"
                     disabled={!inTauri || backupBusy}
                     onClick={() => fileInputRef.current?.click()}
-                    className={`inline-flex min-h-[40px] items-center gap-2 rounded-full px-3.5 py-2 text-xs font-medium disabled:opacity-40 ${GLASS_BTN_SECONDARY_CLASS}`}
+                    className={`inline-flex min-h-[40px] items-center gap-2 rounded-md px-3.5 py-2 text-xs font-medium disabled:opacity-40 ${GLASS_BTN_SECONDARY_CLASS}`}
                   >
                     <Upload className="h-4 w-4" strokeWidth={1.5} />
                     <span>Import JSON file</span>
@@ -1841,7 +1841,7 @@ export function SettingsView() {
                   <button
                     type="button"
                     onClick={() => setShowImportPaste((prev) => !prev)}
-                    className={`inline-flex min-h-[40px] items-center gap-2 rounded-full px-3.5 py-2 text-xs font-medium text-[#A4A5A8] hover:text-[#F2F2F0] ${GLASS_BTN_SECONDARY_CLASS}`}
+                    className={`inline-flex min-h-[40px] items-center gap-2 rounded-md px-3.5 py-2 text-xs font-medium text-ink-2 hover:text-ink ${GLASS_BTN_SECONDARY_CLASS}`}
                   >
                     <span>{showImportPaste ? 'Hide paste' : 'Paste JSON'}</span>
                   </button>
@@ -1855,7 +1855,7 @@ export function SettingsView() {
                     onChange={(e) => setImportJsonInput(e.target.value)}
                     rows={5}
                     placeholder="Paste exported Cueform backup JSON"
-                    className={`w-full rounded-[10px] p-2.5 font-mono text-xs ${GLASS_INPUT_CLASS}`}
+                    className={`w-full rounded-md p-2.5 font-mono text-xs ${GLASS_INPUT_CLASS}`}
                   />
                   <div className="flex justify-end">
                     <button
@@ -1864,7 +1864,7 @@ export function SettingsView() {
                         !inTauri || backupBusy || !importJsonInput.trim()
                       }
                       onClick={() => void runImportBackup(importJsonInput)}
-                      className={`min-h-[38px] rounded-full px-4 py-2 text-xs disabled:opacity-40 ${GLASS_BTN_ACCENT_CLASS}`}
+                      className={`min-h-[38px] rounded-md px-4 py-2 text-xs disabled:opacity-40 ${GLASS_BTN_ACCENT_CLASS}`}
                     >
                       Import pasted backup
                     </button>
@@ -1875,13 +1875,13 @@ export function SettingsView() {
               {backupJsonPreview && (
                 <div className={`${GLASS_SUBCARD_CLASS} space-y-2 p-3`}>
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-medium text-[#A4A5A8]">
+                    <span className="text-xs font-medium text-ink-2">
                       Exported backup JSON (copied to clipboard)
                     </span>
                     <button
                       type="button"
                       onClick={() => setBackupJsonPreview(null)}
-                      className="text-xs text-[#A4A5A8] transition-colors hover:text-[#F2F2F0]"
+                      className="text-xs text-ink-2 transition-colors hover:text-ink"
                     >
                       Close
                     </button>
@@ -1891,7 +1891,7 @@ export function SettingsView() {
                     value={backupJsonPreview}
                     rows={4}
                     onFocus={(e) => e.currentTarget.select()}
-                    className="w-full rounded-[10px] border border-white/[0.1] bg-white/[0.04] p-2 font-mono text-[11px] text-[#A4A5A8] outline-none"
+                    className="w-full rounded-md border border-ink/[0.1] bg-ink/[0.04] p-2 font-mono text-[12px] text-ink-2 outline-none"
                   />
                 </div>
               )}
@@ -1919,15 +1919,15 @@ export function SettingsView() {
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Sliders
-                    className="h-4 w-4 text-[var(--accent-gold)]"
+                    className="h-4 w-4 text-acc"
                     strokeWidth={1.5}
                   />
-                  <h2 className="text-base font-semibold text-[#F2F2F0]">
+                  <h2 className="text-base font-semibold text-ink">
                     System tools
                   </h2>
                 </div>
                 {!isAndroid && (
-                  <span className="rounded-[6px] border border-white/[0.1] bg-white/[0.05] px-2 py-0.5 text-[11px] text-[#A4A5A8]">
+                  <span className="rounded-[6px] border border-ink/[0.1] bg-ink/[0.05] px-2 py-0.5 text-[12px] text-ink-2">
                     Desktop mode
                   </span>
                 )}
@@ -1938,10 +1938,10 @@ export function SettingsView() {
                   className={`${GLASS_SUBCARD_CLASS} flex flex-col justify-between gap-3 p-3.5`}
                 >
                   <div>
-                    <p className="text-sm font-medium text-[#F2F2F0]">
+                    <p className="text-sm font-medium text-ink">
                       {isAndroid ? 'System equalizer' : 'Desktop equalizer'}
                     </p>
-                    <p className="mt-0.5 text-xs text-[#A4A5A8]">
+                    <p className="mt-0.5 text-xs text-ink-2">
                       {isAndroid
                         ? 'Launch Android system audio effects and equalizer'
                         : 'Open the 5-band live equalizer and presets'}
@@ -1957,10 +1957,10 @@ export function SettingsView() {
                         setEqOpen(true);
                       }
                     }}
-                    className={`inline-flex min-h-[40px] items-center justify-center gap-2 rounded-full px-3.5 py-2 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-45 ${GLASS_BTN_SECONDARY_CLASS}`}
+                    className={`inline-flex min-h-[40px] items-center justify-center gap-2 rounded-md px-3.5 py-2 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-45 ${GLASS_BTN_SECONDARY_CLASS}`}
                   >
                     <Sliders
-                      className="h-4 w-4 text-[var(--accent-gold)]"
+                      className="h-4 w-4 text-acc"
                       strokeWidth={1.5}
                     />
                     <span>
@@ -1985,10 +1985,10 @@ export function SettingsView() {
                     className={`${GLASS_SUBCARD_CLASS} flex flex-col justify-between gap-3 p-3.5`}
                   >
                     <div>
-                      <p className="text-sm font-medium text-[#F2F2F0]">
+                      <p className="text-sm font-medium text-ink">
                         Battery optimization
                       </p>
-                      <p className="mt-0.5 text-xs text-[#A4A5A8]">
+                      <p className="mt-0.5 text-xs text-ink-2">
                         Allow unrestricted background usage so Android OEM savers do not stop playback when the screen turns off.
                       </p>
                     </div>
@@ -1996,10 +1996,10 @@ export function SettingsView() {
                       type="button"
                       disabled={!inTauri || busy}
                       onClick={() => void openBatteryOptimization()}
-                      className={`inline-flex min-h-[40px] items-center justify-center gap-2 rounded-full px-3.5 py-2 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-45 ${GLASS_BTN_SECONDARY_CLASS}`}
+                      className={`inline-flex min-h-[40px] items-center justify-center gap-2 rounded-md px-3.5 py-2 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-45 ${GLASS_BTN_SECONDARY_CLASS}`}
                     >
                       <BatteryCharging
-                        className="h-4 w-4 text-[var(--accent-gold)]"
+                        className="h-4 w-4 text-acc"
                         strokeWidth={1.5}
                       />
                       <span>Disable battery optimization</span>
@@ -2012,16 +2012,16 @@ export function SettingsView() {
                 className={`${GLASS_SUBCARD_CLASS} flex flex-col justify-between gap-3 p-3.5 sm:flex-row sm:items-center`}
               >
                 <div className="min-w-0">
-                  <p className="text-sm font-medium text-[#F2F2F0]">
+                  <p className="text-sm font-medium text-ink">
                     yt-dlp fallback engine
                   </p>
-                  <p className="text-xs text-[#A4A5A8]">
+                  <p className="text-xs text-ink-2">
                     {isAndroid
                       ? 'Update the embedded Android yt-dlp extractor for reliable stream resolution'
                       : 'Download or update the standalone yt-dlp fallback binary'}
                   </p>
                   {ytdlpStatus && (
-                    <p className="mt-1 font-mono text-xs text-[var(--accent-gold)]">
+                    <p className="mt-1 font-mono text-xs text-acc">
                       {ytdlpStatus}
                     </p>
                   )}
@@ -2030,7 +2030,7 @@ export function SettingsView() {
                   type="button"
                   disabled={!inTauri || busy}
                   onClick={() => void updateYtDlp()}
-                  className={`inline-flex min-h-[40px] shrink-0 items-center justify-center gap-2 rounded-full px-4 py-2 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-45 ${GLASS_BTN_SECONDARY_CLASS}`}
+                  className={`inline-flex min-h-[40px] shrink-0 items-center justify-center gap-2 rounded-md px-4 py-2 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-45 ${GLASS_BTN_SECONDARY_CLASS}`}
                 >
                   <RefreshCw
                     className={`h-4 w-4 ${busy ? 'animate-spin' : ''}`}
@@ -2045,14 +2045,14 @@ export function SettingsView() {
             <div className={`${FLAT_SECTION_CLASS} space-y-3 p-3.5 md:p-4`}>
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--accent-gold-border)] bg-[var(--accent-gold-soft)] text-[var(--accent-gold)]">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-acc/[0.4] bg-acc/[0.12] text-acc">
                     <ArrowUpCircle className="h-5 w-5" strokeWidth={1.5} />
                   </div>
                   <div>
-                    <h2 className="text-base font-semibold text-[#F2F2F0]">
+                    <h2 className="text-base font-semibold text-ink">
                       App updates
                     </h2>
-                    <p className="text-xs tabular-nums text-[#A4A5A8]">
+                    <p className="text-xs tabular-nums text-ink-2">
                       Current: v{updateInfo?.currentVersion ?? '0.1.0'} ·{' '}
                       {updateStatusMessage ??
                         'Automatic updates across Android, Linux, and Windows'}
@@ -2065,7 +2065,7 @@ export function SettingsView() {
                     type="button"
                     disabled={!inTauri || updateChecking || updateInstalling}
                     onClick={() => void checkForUpdates(false)}
-                    className={`inline-flex min-h-[40px] items-center gap-2 rounded-full px-3.5 py-2 text-xs font-medium disabled:opacity-45 ${GLASS_BTN_SECONDARY_CLASS}`}
+                    className={`inline-flex min-h-[40px] items-center gap-2 rounded-md px-3.5 py-2 text-xs font-medium disabled:opacity-45 ${GLASS_BTN_SECONDARY_CLASS}`}
                   >
                     {updateChecking ? (
                       <Loader2
@@ -2085,7 +2085,7 @@ export function SettingsView() {
                       type="button"
                       disabled={!inTauri || updateInstalling}
                       onClick={() => void installUpdate()}
-                      className={`inline-flex min-h-[40px] items-center gap-2 rounded-full px-4 py-2 text-xs disabled:opacity-45 ${GLASS_BTN_ACCENT_CLASS}`}
+                      className={`inline-flex min-h-[40px] items-center gap-2 rounded-md px-4 py-2 text-xs disabled:opacity-45 ${GLASS_BTN_ACCENT_CLASS}`}
                     >
                       {updateInstalling ? (
                         <Loader2
@@ -2106,7 +2106,7 @@ export function SettingsView() {
               </div>
 
               {updateInfo?.available && updateInfo.notes && (
-                <div className="whitespace-pre-wrap rounded-[var(--r-row)] border border-[var(--accent-gold-border)] bg-white/[0.04] p-3 text-xs text-[#A4A5A8]">
+                <div className="whitespace-pre-wrap rounded-[var(--r-row)] border border-acc/[0.4] bg-ink/[0.04] p-3 text-xs text-ink-2">
                   {updateInfo.notes}
                 </div>
               )}

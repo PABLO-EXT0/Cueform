@@ -140,14 +140,14 @@ export function TrackContextMenu() {
     return <LocalPlaylistPicker track={track} onClose={() => setPlaylistMenuOpen(false)} />;
   }
 
-  const icon = 'h-5 w-5 text-[#A09A8E]';
+  const icon = 'h-5 w-5 text-ink-2';
 
   return (
     <ActionSheet label={`Track options for ${track.title}`} onClose={closeContextMenu}>
       <ActionSheetHeader
         title={track.title}
         subtitle={`${track.artists.join(', ')} · ${formatDurationMs(track.durationMs)}`}
-        art={<TrackArt src={track.artworkUrl} alt={track.title} className="h-12 w-12 shrink-0 rounded-[12px]" />}
+        art={<TrackArt src={track.artworkUrl} alt={track.title} className="h-12 w-12 shrink-0 rounded-md" />}
       />
       <div className="pt-2">
         <ActionSheetItem
@@ -176,7 +176,7 @@ export function TrackContextMenu() {
           }}
         />
         <ActionSheetItem
-          icon={<Heart className={`h-5 w-5 ${isLiked ? 'fill-[#D4AF6A] text-[#D4AF6A]' : 'text-[#A09A8E]'}`} strokeWidth={1.6} />}
+          icon={<Heart className={`h-5 w-5 ${isLiked ? 'fill-acc text-acc' : 'text-ink-2'}`} strokeWidth={1.6} />}
           label={isLiked ? 'Unlike track' : 'Like track'}
           onClick={() => {
             void toggleLike(track);
@@ -186,13 +186,13 @@ export function TrackContextMenu() {
         <ActionSheetItem
           icon={<ListPlus className={icon} strokeWidth={1.6} />}
           label="Add to playlist"
-          trailing={<ChevronRight className="h-4 w-4 text-[#6D685E]" strokeWidth={1.6} />}
+          trailing={<ChevronRight className="h-4 w-4 text-ink-3" strokeWidth={1.6} />}
           onClick={() => setPlaylistMenuOpen(true)}
         />
         <ActionSheetItem
           icon={
             isDownloaded ? (
-              <Trash2 className="h-5 w-5 text-[#D96B6B]" strokeWidth={1.6} />
+              <Trash2 className="h-5 w-5 text-bad" strokeWidth={1.6} />
             ) : (
               <Download className={icon} strokeWidth={1.6} />
             )
@@ -226,7 +226,7 @@ export function TrackContextMenu() {
           }}
         />
         <ActionSheetItem
-          icon={<ThumbsDown className={`h-5 w-5 ${isDisliked ? 'text-[#D4A359]' : 'text-[#A09A8E]'}`} strokeWidth={1.6} />}
+          icon={<ThumbsDown className={`h-5 w-5 ${isDisliked ? 'text-warn' : 'text-ink-2'}`} strokeWidth={1.6} />}
           label={isDisliked ? 'Remove dislike' : 'Dislike track'}
           onClick={() => {
             void toggleDislikeTrack(track).then((disliked) => {

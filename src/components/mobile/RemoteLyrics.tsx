@@ -38,17 +38,17 @@ export function RemoteLyrics({ trackId, positionMs, load }: RemoteLyricsProps) {
   }, [active]);
 
   if (state === 'loading') {
-    return <p className="p-4 text-center text-sm text-[#6D685E]">Loading lyrics...</p>;
+    return <p className="p-4 text-center text-sm text-ink-3">Loading lyrics...</p>;
   }
   if (state === 'error') {
-    return <p className="p-4 text-center text-sm text-[#D96B6B]">Could not load lyrics.</p>;
+    return <p className="p-4 text-center text-sm text-bad">Could not load lyrics.</p>;
   }
   if (!lyrics || (lyrics.lines.length === 0 && !lyrics.plainText)) {
-    return <p className="p-4 text-center text-sm text-[#6D685E]">No lyrics for this track.</p>;
+    return <p className="p-4 text-center text-sm text-ink-3">No lyrics for this track.</p>;
   }
   if (!lyrics.synced || lyrics.lines.length === 0) {
     return (
-      <div data-testid="lyrics-plain" className="max-h-64 overflow-y-auto whitespace-pre-wrap p-4 text-sm text-[#A09A8E]">
+      <div data-testid="lyrics-plain" className="max-h-64 overflow-y-auto whitespace-pre-wrap p-4 text-sm text-ink-2">
         {lyrics.plainText ?? lyrics.lines.map((l) => l.text).join('\n')}
       </div>
     );
@@ -60,7 +60,7 @@ export function RemoteLyrics({ trackId, positionMs, load }: RemoteLyricsProps) {
           key={`${line.timeMs}-${i}`}
           ref={i === active ? activeRef : undefined}
           aria-current={i === active ? 'true' : undefined}
-          className={`text-sm ${i === active ? 'font-semibold text-[#D4AF6A]' : 'text-[#6D685E]'}`}
+          className={`text-sm ${i === active ? 'font-semibold text-acc' : 'text-ink-3'}`}
         >
           {line.text || ' '}
         </p>

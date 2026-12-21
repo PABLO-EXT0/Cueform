@@ -53,9 +53,9 @@ export function RemoteControlPanel() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {error && (
-        <div className="flex items-center justify-between gap-2 bg-[#131210] px-4 py-1 text-xs text-[#D96B6B]">
+        <div className="flex items-center justify-between gap-2 bg-soft px-4 py-1 text-xs text-bad">
           <span className="min-w-0 truncate">{error}</span>
-          <button type="button" onClick={clearError} className="shrink-0 text-[#A09A8E]">
+          <button type="button" onClick={clearError} className="shrink-0 text-ink-2">
             Dismiss
           </button>
         </div>
@@ -64,15 +64,15 @@ export function RemoteControlPanel() {
       {!live && (
         <div
           role="status"
-          className="flex items-center justify-between gap-2 bg-[#131210] px-4 py-1.5 text-xs text-[#A09A8E]"
+          className="flex items-center justify-between gap-2 bg-soft px-4 py-1.5 text-xs text-ink-2"
         >
           <span className="flex min-w-0 items-center gap-2">
             {offline ? (
-              <MonitorOff className="h-3.5 w-3.5 shrink-0 text-[#D96B6B]" strokeWidth={1.5} />
+              <MonitorOff className="h-3.5 w-3.5 shrink-0 text-bad" strokeWidth={1.5} />
             ) : trying ? (
-              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[#D4A359]" strokeWidth={1.5} />
+              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-warn" strokeWidth={1.5} />
             ) : (
-              <WifiOff className="h-3.5 w-3.5 shrink-0 text-[#D4A359]" strokeWidth={1.5} />
+              <WifiOff className="h-3.5 w-3.5 shrink-0 text-warn" strokeWidth={1.5} />
             )}
             <span className="min-w-0 truncate">
               {offline
@@ -86,7 +86,7 @@ export function RemoteControlPanel() {
             <button
               type="button"
               onClick={() => void retry()}
-              className="rounded-full border border-[rgba(244,241,234,0.12)] px-2.5 py-1 text-[11px] font-medium text-[#F4F1EA] active:bg-[#1C1B18]"
+              className="rounded-md border border-ink/[0.12] px-2.5 py-1 text-[12px] font-medium text-ink active:bg-soft"
             >
               Retry
             </button>
@@ -94,7 +94,7 @@ export function RemoteControlPanel() {
               type="button"
               aria-label="Cancel remote connection"
               onClick={() => disconnect()}
-              className="rounded-full border border-[rgba(217,107,107,0.4)] bg-[rgba(217,107,107,0.14)] px-2.5 py-1 text-[11px] font-semibold text-[#F4F1EA] active:bg-[rgba(217,107,107,0.25)]"
+              className="rounded-md border border-bad/[0.4] bg-bad/[0.14] px-2.5 py-1 text-[12px] font-semibold text-ink active:bg-bad/[0.25]"
             >
               Cancel
             </button>
@@ -104,25 +104,25 @@ export function RemoteControlPanel() {
 
       {!live && !snapshot ? (
         <div className="flex min-h-0 flex-1 items-center justify-center p-5">
-          <div className="v-glass-tile mx-auto w-full max-w-sm space-y-4 rounded-[22px] p-6 text-center hover:!transform-none">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full border border-white/[0.1] bg-white/[0.04]">
+          <div className="v-glass-tile mx-auto w-full max-w-sm space-y-4 rounded-md p-6 text-center hover:!transform-none">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-md border border-ink/[0.1] bg-ink/[0.04]">
               {trying ? (
-                <Loader2 className="h-7 w-7 animate-spin text-[#D4AF6A]" strokeWidth={1.6} />
+                <Loader2 className="h-7 w-7 animate-spin text-acc" strokeWidth={1.6} />
               ) : offline ? (
-                <MonitorOff className="h-7 w-7 text-[#D96B6B]" strokeWidth={1.6} />
+                <MonitorOff className="h-7 w-7 text-bad" strokeWidth={1.6} />
               ) : (
-                <WifiOff className="h-7 w-7 text-[#D4A359]" strokeWidth={1.6} />
+                <WifiOff className="h-7 w-7 text-warn" strokeWidth={1.6} />
               )}
             </div>
             <div className="space-y-1.5">
-              <h2 className="text-base font-semibold text-[#F4F1EA]">
+              <h2 className="text-base font-semibold text-ink">
                 {trying
                   ? `Connecting to ${name}...`
                   : offline
                     ? `${name} is offline`
                     : `Not connected to ${name}`}
               </h2>
-              <p className="text-xs leading-relaxed text-[#A09A8E]">
+              <p className="text-xs leading-relaxed text-ink-2">
                 {trying
                   ? 'Waiting for desktop Cueform to respond on your local network.'
                   : offline
@@ -141,7 +141,7 @@ export function RemoteControlPanel() {
               <button
                 type="button"
                 onClick={() => void retry()}
-                className="v-glass-pill min-h-[40px] w-full px-5 py-2 text-sm font-medium text-[#F4F1EA]"
+                className="v-glass-pill min-h-[40px] w-full px-5 py-2 text-sm font-medium text-ink"
               >
                 Retry
               </button>

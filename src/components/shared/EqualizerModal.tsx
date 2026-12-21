@@ -41,23 +41,23 @@ export function EqualizerModal({ open, onClose }: EqualizerModalProps) {
       role="dialog"
       aria-modal="true"
       aria-label="Desktop equalizer"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0A0A09]/80 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-canvas/80 p-4"
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-lg rounded-[var(--r-card)] border border-[rgba(244,241,234,0.1)] bg-[#0E0D0B] p-5"
+        className="w-full max-w-lg rounded-[var(--r-card)] border border-ink/[0.1] bg-canvas p-5"
       >
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-full border border-[rgba(244,241,234,0.08)] bg-[#131210] text-[#D4AF6A]">
+            <div className="flex h-9 w-9 items-center justify-center rounded-md border border-ink/[0.08] bg-soft text-acc">
               <Sliders className="h-4 w-4" strokeWidth={1.5} />
             </div>
             <div>
-              <h2 className="text-base font-semibold text-[#F4F1EA]">
+              <h2 className="text-base font-semibold text-ink">
                 Desktop equalizer
               </h2>
-              <p className="text-xs text-[#A09A8E]">
+              <p className="text-xs text-ink-2">
                 5-band live equalizer saved automatically
               </p>
             </div>
@@ -66,7 +66,7 @@ export function EqualizerModal({ open, onClose }: EqualizerModalProps) {
             type="button"
             aria-label="Close equalizer"
             onClick={onClose}
-            className="flex h-9 w-9 items-center justify-center rounded-full text-[#A09A8E] transition-colors hover:bg-[#1C1B18] hover:text-[#F4F1EA]"
+            className="flex h-9 w-9 items-center justify-center rounded-md text-ink-2 transition-colors hover:bg-soft hover:text-ink"
           >
             <X className="h-4 w-4" strokeWidth={1.5} />
           </button>
@@ -80,10 +80,10 @@ export function EqualizerModal({ open, onClose }: EqualizerModalProps) {
                 key={preset}
                 type="button"
                 onClick={() => handlePreset(preset)}
-                className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+                className={`rounded-md border px-3 py-1.5 text-xs font-medium transition-colors ${
                   active
-                    ? 'border-[rgba(212,175,106,0.36)] bg-[#1C1B18] text-[#D4AF6A]'
-                    : 'border-[rgba(244,241,234,0.08)] bg-[#131210] text-[#A09A8E] hover:bg-[#1C1B18] hover:text-[#F4F1EA]'
+                    ? 'border-acc/[0.36] bg-soft text-acc'
+                    : 'border-ink/[0.08] bg-soft text-ink-2 hover:bg-soft hover:text-ink'
                 }`}
               >
                 {preset}
@@ -92,12 +92,12 @@ export function EqualizerModal({ open, onClose }: EqualizerModalProps) {
           })}
         </div>
 
-        <div className="mt-5 grid grid-cols-5 gap-3 rounded-[var(--r-row)] border border-[rgba(244,241,234,0.08)] bg-[#131210] p-4">
+        <div className="mt-5 grid grid-cols-5 gap-3 rounded-[var(--r-row)] border border-ink/[0.08] bg-soft p-4">
           {EQ_BAND_LABELS.map((label, idx) => {
             const gain = bands[idx] ?? 0;
             return (
               <div key={label} className="flex flex-col items-center gap-2">
-                <span className="text-[11px] font-medium tabular-nums text-[#D4AF6A]">
+                <span className="text-[12px] font-medium tabular-nums text-acc">
                   {gain > 0 ? `+${gain}` : `${gain}`} dB
                 </span>
                 <input
@@ -108,9 +108,9 @@ export function EqualizerModal({ open, onClose }: EqualizerModalProps) {
                   value={gain}
                   aria-label={`${label} gain`}
                   onChange={(e) => handleSliderChange(idx, Number(e.target.value))}
-                  className="h-32 w-2 cursor-pointer accent-[#D4AF6A] [writing-mode:vertical-lr] [direction:rtl]"
+                  className="h-32 w-2 cursor-pointer accent-acc [writing-mode:vertical-lr] [direction:rtl]"
                 />
-                <span className="text-[11px] tabular-nums text-[#A09A8E]">
+                <span className="text-[12px] tabular-nums text-ink-2">
                   {label}
                 </span>
               </div>
@@ -122,14 +122,14 @@ export function EqualizerModal({ open, onClose }: EqualizerModalProps) {
           <button
             type="button"
             onClick={() => handlePreset('Flat')}
-            className="rounded-full border border-[rgba(244,241,234,0.08)] bg-[#1C1B18] px-3.5 py-2 text-xs font-medium text-[#F4F1EA] transition-colors hover:bg-[#24221E]"
+            className="rounded-md border border-ink/[0.08] bg-soft px-3.5 py-2 text-xs font-medium text-ink transition-colors hover:bg-soft-2"
           >
             Reset flat
           </button>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-full bg-[#D4AF6A] px-4 py-2 text-xs font-semibold text-[#14110A] transition-colors hover:bg-[#E0BD7C]"
+            className="rounded-md bg-acc px-4 py-2 text-xs font-semibold text-on-acc transition-colors hover:bg-acc"
           >
             Done
           </button>

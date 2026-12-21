@@ -27,8 +27,8 @@ export function FilterChips<T extends string>({ label, options, value, onChange,
             onClick={() => onChange(o.id)}
             className={`press relative h-[38px] shrink-0 before:absolute before:inset-x-0 before:-inset-y-[3px] before:content-[''] md:before:hidden rounded-[8px] border px-4 text-sm transition-colors md:h-9 md:text-[13px] ${
               on
-                ? 'border-[rgba(255,120,60,0.45)] bg-[rgba(255,120,60,0.14)] font-semibold text-[#ff783c]'
-                : 'border-[rgba(255,255,255,0.08)] bg-[#292a2c] text-[#A4A5A8] hover:border-[rgba(255,255,255,0.16)] hover:bg-[#323336] hover:text-[#F2F2F0]'
+                ? 'border-acc/[0.45] bg-acc/[0.14] font-semibold text-acc'
+                : 'border-ink/[0.08] bg-soft text-ink-2 hover:border-ink/[0.16] hover:bg-soft-2 hover:text-ink'
             }`}
           >
             {o.label}

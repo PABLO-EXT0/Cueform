@@ -338,7 +338,7 @@ export function NowPlayingSheet() {
   const chipOff = '';
   const chipOn = 'is-on';
   const side =
-    'press relative flex h-11 w-11 items-center justify-center rounded-lg transition-colors hover:bg-white/[0.08] active:bg-white/[0.12]';
+    'press relative flex h-11 w-11 items-center justify-center rounded-lg transition-colors hover:bg-ink/[0.08] active:bg-ink/[0.12]';
   const repeatOn = playback.repeatMode !== 'off';
   const sleepOn = sleepTimer.mode !== 'off';
   const speedModified = Math.abs(playbackSpeed - 1) >= 0.01;
@@ -346,11 +346,11 @@ export function NowPlayingSheet() {
 
   const speedSection = (
     <div className="space-y-2">
-      <p className="px-1 text-xs font-medium text-[#A5A29B]">Playback speed</p>
+      <p className="px-1 text-xs font-medium text-ink-2">Playback speed</p>
       <div
         role="group"
         aria-label="Playback speed"
-        className="flex items-center gap-1 rounded-full border border-white/[0.10] bg-white/[0.05] p-1 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
+        className="flex items-center gap-1 rounded-md border border-ink/[0.10] bg-ink/[0.05] p-1"
       >
         {PLAYBACK_SPEEDS.map((speed) => {
           const active = Math.abs(playbackSpeed - speed) < 0.01;
@@ -360,10 +360,10 @@ export function NowPlayingSheet() {
               type="button"
               aria-pressed={active}
               onClick={() => void useSettingsStore.getState().setPlaybackSpeed(speed)}
-              className={`flex-1 rounded-full border py-2 text-xs font-medium tabular-nums transition-colors ${
+              className={`flex-1 rounded-md border py-2 text-xs font-medium tabular-nums transition-colors ${
                 active
-                  ? 'border-[rgba(var(--accent-rgb,228,190,120),0.36)] bg-[rgba(var(--accent-rgb,228,190,120),0.18)] text-[var(--accent-gold,#E4BE78)]'
-                  : 'border-transparent text-[#A5A29B] hover:text-[#F4F1EA]'
+                  ? 'border-acc/[0.36] bg-acc/[0.18] text-acc'
+                  : 'border-transparent text-ink-2 hover:text-ink'
               }`}
             >
               {speed}x
@@ -376,9 +376,9 @@ export function NowPlayingSheet() {
 
   const sleepSection = (
     <div className="space-y-2">
-      <p className="px-1 text-xs font-medium text-[#A5A29B]">Sleep timer</p>
+      <p className="px-1 text-xs font-medium text-ink-2">Sleep timer</p>
       {sleepOn && (
-        <p className="rounded-[var(--r-row)] border border-[rgba(var(--accent-rgb,228,190,120),0.36)] bg-[rgba(var(--accent-rgb,228,190,120),0.14)] px-3 py-2 text-xs tabular-nums text-[var(--accent-gold,#E4BE78)]">
+        <p className="rounded-[var(--r-row)] border border-acc/[0.36] bg-acc/[0.14] px-3 py-2 text-xs tabular-nums text-acc">
           {sleepTimer.mode === 'endOfTrack'
             ? 'Pauses at the end of the current track'
             : typeof sleepTimer.remainingSeconds === 'number'
@@ -400,10 +400,10 @@ export function NowPlayingSheet() {
                 void usePlayerStore.getState().setSleepTimer(option.mode);
                 setSheet('none');
               }}
-              className={`v-glass-tile press min-h-11 rounded-full px-4 text-sm ${
+              className={`v-glass-tile press min-h-11 rounded-md px-4 text-sm ${
                 active
-                  ? 'border-[rgba(var(--accent-rgb,228,190,120),0.42)] bg-[rgba(var(--accent-rgb,228,190,120),0.18)] text-[var(--accent-gold,#E4BE78)]'
-                  : 'text-[#F4F1EA]'
+                  ? 'border-acc/[0.42] bg-acc/[0.18] text-acc'
+                  : 'text-ink'
               }`}
             >
               {option.label}
@@ -417,8 +417,8 @@ export function NowPlayingSheet() {
   const audioOutputSection = (
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-2 px-1">
-        <p className="flex items-center gap-1.5 text-xs font-medium text-[#A5A29B]">
-          <Speaker className="h-3.5 w-3.5 text-[var(--accent-gold,#E4BE78)]" strokeWidth={1.6} />
+        <p className="flex items-center gap-1.5 text-xs font-medium text-ink-2">
+          <Speaker className="h-3.5 w-3.5 text-acc" strokeWidth={1.6} />
           <span>Audio output</span>
         </p>
         <button
@@ -426,7 +426,7 @@ export function NowPlayingSheet() {
           aria-label="Refresh audio devices"
           disabled={!inTauri || devicesLoading}
           onClick={refreshAudioDevices}
-          className="v-glass-tile press flex h-8 w-8 items-center justify-center rounded-full text-[#A5A29B] hover:text-[#F4F1EA] disabled:opacity-40"
+          className="v-glass-tile press flex h-8 w-8 items-center justify-center rounded-md text-ink-2 hover:text-ink disabled:opacity-40"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${devicesLoading ? 'animate-spin' : ''}`} strokeWidth={1.6} />
         </button>
@@ -436,7 +436,7 @@ export function NowPlayingSheet() {
         onClick={() => void selectAudioOutputDevice(null)}
         trailing={
           !audioDevices.some((d) => d.isActive && !d.isDefault) ? (
-            <Check className="h-4 w-4 text-[var(--accent-gold,#E4BE78)]" strokeWidth={1.8} />
+            <Check className="h-4 w-4 text-acc" strokeWidth={1.8} />
           ) : undefined
         }
       />
@@ -447,7 +447,7 @@ export function NowPlayingSheet() {
           onClick={() => void selectAudioOutputDevice(device.id)}
           trailing={
             device.isActive ? (
-              <Check className="h-4 w-4 text-[var(--accent-gold,#E4BE78)]" strokeWidth={1.8} />
+              <Check className="h-4 w-4 text-acc" strokeWidth={1.8} />
             ) : undefined
           }
         />
@@ -472,13 +472,13 @@ export function NowPlayingSheet() {
         onTouchCancel={handleSwipeCancel}
         className="flex shrink-0 flex-col items-center gap-2 px-4 pb-1 pt-2"
       >
-        <div className="h-1 w-10 shrink-0 rounded-full bg-white/25" aria-hidden="true" />
+        <div className="h-1 w-10 shrink-0 rounded-full bg-ink/25" aria-hidden="true" />
         <div className="flex w-full items-center justify-between gap-2">
           <button
             type="button"
             aria-label="Collapse now playing"
             onClick={closeNowPlaying}
-            className="press flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#292a2c] text-[#9a9b9e] hover:text-[#f2f2f0]"
+            className="press flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-soft text-ink-2 hover:text-ink"
           >
             <ChevronDown className="h-5 w-5" strokeWidth={1.7} />
           </button>
@@ -506,11 +506,11 @@ export function NowPlayingSheet() {
                 refreshAudioDevices();
               }
             }}
-            className="press relative flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#292a2c] text-[#9a9b9e] hover:text-[#f2f2f0]"
+            className="press relative flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-soft text-ink-2 hover:text-ink"
           >
             <MoreVertical className="h-5 w-5" strokeWidth={1.7} />
             {sleepBadge && (
-              <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-[#ff783c]" />
+              <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-acc" />
             )}
           </button>
         </div>
@@ -547,25 +547,25 @@ export function NowPlayingSheet() {
           className="np-sheet-main mx-auto flex min-h-24 w-full max-w-md flex-1 flex-col px-4 py-2"
         >
           <div className="sig-surface flex min-h-0 flex-1 flex-col p-4">
-            <div className="flex shrink-0 items-center justify-between border-b border-white/[0.08] pb-2.5">
-              <h3 className="text-sm font-semibold text-[#F4F1EA]">Lyrics</h3>
+            <div className="flex shrink-0 items-center justify-between border-b border-ink/[0.08] pb-2.5">
+              <h3 className="text-sm font-semibold text-ink">Lyrics</h3>
             </div>
 
             <div className="mt-3 min-h-0 flex-1 overflow-y-auto overscroll-contain pr-0.5">
               {!track ? (
-                <p className="py-12 text-center text-sm text-[#A5A29B]">Play a track to view lyrics</p>
+                <p className="py-12 text-center text-sm text-ink-2">Play a track to view lyrics</p>
               ) : lyricsLoading ? (
-                <div className="flex flex-col items-center justify-center gap-2 py-12 text-sm text-[#A5A29B]">
-                  <Loader2 className="h-5 w-5 animate-spin text-[var(--accent-gold,#E4BE78)]" strokeWidth={1.6} />
+                <div className="flex flex-col items-center justify-center gap-2 py-12 text-sm text-ink-2">
+                  <Loader2 className="h-5 w-5 animate-spin text-acc" strokeWidth={1.6} />
                   <span>Loading lyrics</span>
                 </div>
               ) : !lyrics || lyrics.trackId !== track.id ? (
-                <p className="py-12 text-center text-sm text-[#A5A29B]">
+                <p className="py-12 text-center text-sm text-ink-2">
                   No lyrics returned by enabled lyrics plugins
                 </p>
               ) : lyrics.synced && lyrics.lines.length > 0 ? (
                 <div className="space-y-3">
-                  <p className="text-xs text-[#72706B]">
+                  <p className="text-xs text-ink-3">
                     {lyrics.source} · Synced (tap a line to seek)
                   </p>
                   <ul className="space-y-1.5">
@@ -582,18 +582,18 @@ export function NowPlayingSheet() {
                             onClick={() => void seek(line.timeMs)}
                             className={`w-full rounded-[var(--r-row)] border px-3.5 py-2.5 text-left transition-colors ${
                               isActive
-                                ? 'border-[rgba(var(--accent-rgb,228,190,120),0.42)] bg-[rgba(var(--accent-rgb,228,190,120),0.16)] text-[var(--accent-gold,#E4BE78)] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
-                                : 'border-transparent text-[#F4F1EA]/90 hover:bg-white/[0.06] hover:text-[#F4F1EA]'
+                                ? 'border-acc/[0.42] bg-acc/[0.16] text-acc'
+                                : 'border-transparent text-ink/90 hover:bg-ink/[0.06] hover:text-ink'
                             }`}
                           >
                             <div className="flex items-baseline justify-between gap-2">
                               <span className="text-sm font-medium">{line.text}</span>
-                              <span className="shrink-0 text-[11px] tabular-nums text-[#72706B]">
+                              <span className="shrink-0 text-[12px] tabular-nums text-ink-3">
                                 {formatDurationMs(line.timeMs)}
                               </span>
                             </div>
                             {line.translation && (
-                              <p className="mt-0.5 text-xs text-[#A5A29B]">{line.translation}</p>
+                              <p className="mt-0.5 text-xs text-ink-2">{line.translation}</p>
                             )}
                           </button>
                         </li>
@@ -603,8 +603,8 @@ export function NowPlayingSheet() {
                 </div>
               ) : (
                 <div className="space-y-3">
-                  <p className="text-xs text-[#72706B]">{lyrics.source} · Plain text</p>
-                  <pre className="whitespace-pre-wrap font-sans text-sm leading-relaxed text-[#F4F1EA]">
+                  <p className="text-xs text-ink-3">{lyrics.source} · Plain text</p>
+                  <pre className="whitespace-pre-wrap font-sans text-sm leading-relaxed text-ink">
                     {lyrics.plainText || 'Lyrics content is empty'}
                   </pre>
                 </div>
@@ -618,8 +618,8 @@ export function NowPlayingSheet() {
           className="np-sheet-main mx-auto flex min-h-24 w-full max-w-md flex-1 flex-col px-4 py-2"
         >
           <div className="sig-surface flex min-h-0 flex-1 flex-col pt-4">
-            <div className="flex shrink-0 items-center justify-between border-b border-white/[0.08] px-4 pb-2.5">
-              <h3 className="text-sm font-semibold text-[#F4F1EA]">Up next</h3>
+            <div className="flex shrink-0 items-center justify-between border-b border-ink/[0.08] px-4 pb-2.5">
+              <h3 className="text-sm font-semibold text-ink">Up next</h3>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pt-1">
               <QueuePanel compact />
@@ -640,7 +640,7 @@ export function NowPlayingSheet() {
           >
             {mediaMode === 'video' ? (
               <div className="flex min-h-24 flex-1 items-center justify-center">
-                <VideoStage className="w-full overflow-hidden rounded-lg border border-white/[0.08] bg-[#121315]" />
+                <VideoStage className="w-full overflow-hidden rounded-lg border border-ink/[0.08] bg-canvas" />
               </div>
             ) : (
               <ArtGestures
@@ -655,7 +655,7 @@ export function NowPlayingSheet() {
                     <TrackArt
                       src={track?.artworkUrl}
                       alt={track?.title}
-                      className="h-full w-full bg-[#292a2c]"
+                      className="h-full w-full bg-soft"
                       iconClassName="h-12 w-12"
                     />
                   </div>
@@ -666,17 +666,17 @@ export function NowPlayingSheet() {
 
           <div className="np-track flex shrink-0 items-center gap-2.5 px-1">
             <div className="min-w-0 flex-1">
-              <h3 className="truncate text-xl font-bold leading-tight tracking-tight text-[#F4F1EA]">
+              <h3 className="truncate text-xl font-bold leading-tight tracking-tight text-ink">
                 {track ? track.title : 'Nothing playing'}
               </h3>
-              <p className="mt-0.5 truncate text-sm leading-tight text-[#A5A29B]">
+              <p className="mt-0.5 truncate text-sm leading-tight text-ink-2">
                 {track
                   ? [track.artists.join(', '), track.album].filter(Boolean).join(' · ')
                   : 'Select a track to listen'}
               </p>
             </div>
             {qualityBadge && (
-              <span className="shrink-0 rounded-full border border-[rgba(var(--accent-rgb,228,190,120),0.38)] bg-[rgba(var(--accent-rgb,228,190,120),0.14)] px-2.5 py-0.5 text-[11px] font-semibold tabular-nums text-[var(--accent-gold,#E4BE78)]">
+              <span className="shrink-0 rounded-md border border-acc/[0.38] bg-acc/[0.14] px-2.5 py-0.5 text-[12px] font-semibold tabular-nums text-acc">
                 {qualityBadge}
               </span>
             )}
@@ -690,8 +690,8 @@ export function NowPlayingSheet() {
                 pulse('tap');
                 void toggleLike(track);
               }}
-              className={`press flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#292a2c] disabled:opacity-40 ${
-                isLiked ? 'text-[#ff783c]' : 'text-[#9a9b9e] hover:text-[#f2f2f0]'
+              className={`press flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-soft disabled:opacity-40 ${
+                isLiked ? 'text-acc' : 'text-ink-2 hover:text-ink'
               }`}
             >
               <Heart className="h-5 w-5" strokeWidth={1.6} fill={isLiked ? 'currentColor' : 'none'} />
@@ -706,8 +706,8 @@ export function NowPlayingSheet() {
               disabled={!track || durationMs === 0}
               onSeek={(ms) => void seek(ms)}
             />
-            <div className="flex items-center justify-between text-[11.5px] tabular-nums text-[#72706B]">
-              <span className="text-[#A5A29B]">{formatDurationMs(positionMs)}</span>
+            <div className="flex items-center justify-between text-[12px] tabular-nums text-ink-3">
+              <span className="text-ink-2">{formatDurationMs(positionMs)}</span>
               <span>{formatRemainingMs(positionMs, durationMs)}</span>
             </div>
           </div>
@@ -721,7 +721,7 @@ export function NowPlayingSheet() {
                 pulse('tap');
                 void toggleShuffle();
               }}
-              className={`${side} ${playback.shuffle ? 'text-[var(--accent-gold,#E4BE78)]' : 'text-[#A5A29B]'}`}
+              className={`${side} ${playback.shuffle ? 'text-acc' : 'text-ink-2'}`}
             >
               <Shuffle className="h-5 w-5" strokeWidth={1.6} />
             </button>
@@ -733,7 +733,7 @@ export function NowPlayingSheet() {
                 pulse('skip');
                 void prev();
               }}
-              className={`${side} text-[#F4F1EA] disabled:opacity-40`}
+              className={`${side} text-ink disabled:opacity-40`}
             >
               <SkipBack className="h-6 w-6" strokeWidth={1.6} fill="currentColor" />
             </button>
@@ -763,7 +763,7 @@ export function NowPlayingSheet() {
                 pulse('skip');
                 void next();
               }}
-              className={`${side} text-[#F4F1EA] disabled:opacity-40`}
+              className={`${side} text-ink disabled:opacity-40`}
             >
               <SkipForward className="h-6 w-6" strokeWidth={1.6} fill="currentColor" />
             </button>
@@ -775,13 +775,13 @@ export function NowPlayingSheet() {
                 pulse('tap');
                 void cycleRepeatMode();
               }}
-              className={`${side} ${repeatOn ? 'text-[var(--accent-gold,#E4BE78)]' : 'text-[#A5A29B]'}`}
+              className={`${side} ${repeatOn ? 'text-acc' : 'text-ink-2'}`}
             >
               <Repeat className="h-5 w-5" strokeWidth={1.6} />
               {playback.repeatMode === 'one' && (
                 <span
                   data-testid="repeat-one-badge"
-                  className="absolute right-0.5 top-0.5 flex h-[15px] w-[15px] items-center justify-center rounded-full bg-[var(--accent-gold,#E4BE78)] text-[9px] font-extrabold text-[#0B0D12]"
+                  className="absolute right-0.5 top-0.5 flex h-[15px] w-[15px] items-center justify-center rounded-full bg-acc text-[12px] font-extrabold text-on-acc"
                 >
                   1
                 </span>
@@ -789,12 +789,12 @@ export function NowPlayingSheet() {
             </button>
           </div>
 
-          <div className="np-volume flex h-10 shrink-0 items-center gap-3 rounded-lg bg-[#292a2c] px-3.5">
+          <div className="np-volume flex h-10 shrink-0 items-center gap-3 rounded-lg bg-soft px-3.5">
             <button
               type="button"
               aria-label={playback.volume === 0 ? 'Unmute' : 'Mute'}
               onClick={() => void changeVolume(playback.volume === 0 ? 0.8 : 0)}
-              className="text-[#A5A29B] transition-colors hover:text-[#F4F1EA]"
+              className="text-ink-2 transition-colors hover:text-ink"
             >
               {playback.volume === 0 ? (
                 <VolumeX className="h-4 w-4" strokeWidth={1.6} />
@@ -811,11 +811,11 @@ export function NowPlayingSheet() {
               value={playback.volume}
               onChange={(e) => void changeVolume(Number(e.target.value))}
               style={{
-                background: `linear-gradient(to right, #ff783c ${volumePct}%, rgba(255, 255, 255, 0.14) ${volumePct}%)`,
+                background: `linear-gradient(to right, var(--acc) ${volumePct}%, var(--line) ${volumePct}%)`,
               }}
               className="cueform-range h-[3px] w-full rounded-full"
             />
-            <span className="w-7 text-right text-xs tabular-nums text-[#A5A29B]">
+            <span className="w-7 text-right text-xs tabular-nums text-ink-2">
               {Math.round(volumePct)}
             </span>
           </div>
@@ -832,7 +832,7 @@ export function NowPlayingSheet() {
               className={`${chip} ${sleepOn ? chipOn : chipOff}`}
             >
               <Moon className="h-4 w-4" strokeWidth={1.6} />
-              <span className="max-w-full truncate text-[9.5px] font-medium tabular-nums leading-none">
+              <span className="max-w-full truncate text-[12px] font-medium tabular-nums leading-none">
                 {sleepBadge ?? 'Sleep'}
               </span>
             </button>
@@ -847,7 +847,7 @@ export function NowPlayingSheet() {
               className={`${chip} ${speedModified ? chipOn : chipOff}`}
             >
               <Gauge className="h-4 w-4" strokeWidth={1.6} />
-              <span className="max-w-full truncate text-[9.5px] font-medium tabular-nums leading-none">
+              <span className="max-w-full truncate text-[12px] font-medium tabular-nums leading-none">
                 {playbackSpeed}x
               </span>
             </button>
@@ -868,7 +868,7 @@ export function NowPlayingSheet() {
                 if (downloading) void cancelDownload(track.pluginId, track.id);
                 else if (!downloaded) void downloadTrack(track);
               }}
-              className={`${chip} ${downloading ? chipOn : downloaded ? 'border-[rgba(127,182,133,0.4)] bg-[rgba(127,182,133,0.14)] text-[#7FB685]' : chipOff}`}
+              className={`${chip} ${downloading ? chipOn : downloaded ? 'border-ok/[0.4] bg-ok/[0.14] text-ok' : chipOff}`}
             >
               {downloading ? (
                 <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.6} />
@@ -877,7 +877,7 @@ export function NowPlayingSheet() {
               ) : (
                 <Download className="h-4 w-4" strokeWidth={1.6} />
               )}
-              <span className="max-w-full truncate text-[9.5px] font-medium tabular-nums leading-none">
+              <span className="max-w-full truncate text-[12px] font-medium tabular-nums leading-none">
                 {downloading
                   ? downloadProgress !== null
                     ? `${downloadProgress}%`
@@ -901,7 +901,7 @@ export function NowPlayingSheet() {
               className={`${chip} ${activeOutputLabel ? chipOn : chipOff}`}
             >
               <Speaker className="h-4 w-4" strokeWidth={1.6} />
-              <span className="max-w-full truncate text-[9.5px] font-medium leading-none">
+              <span className="max-w-full truncate text-[12px] font-medium leading-none">
                 {activeOutputLabel ? 'Device' : 'Output'}
               </span>
             </button>
@@ -919,7 +919,7 @@ export function NowPlayingSheet() {
           />
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-semibold">{track ? track.title : 'Nothing playing'}</p>
-            <p className="truncate text-xs text-[#9a9b9e]">{track?.artists.join(', ')}</p>
+            <p className="truncate text-xs text-ink-2">{track?.artists.join(', ')}</p>
           </div>
           <button
             type="button"
@@ -959,21 +959,21 @@ export function NowPlayingSheet() {
 
       {sheet === 'sleep' && (
         <ActionSheet label="Sleep timer" onClose={() => setSheet('none')}>
-          <h3 className="px-2 pb-2 text-base font-semibold text-[#F4F1EA]">Sleep timer</h3>
+          <h3 className="px-2 pb-2 text-base font-semibold text-ink">Sleep timer</h3>
           {sleepSection}
         </ActionSheet>
       )}
 
       {sheet === 'speed' && (
         <ActionSheet label="Playback speed" onClose={() => setSheet('none')}>
-          <h3 className="px-2 pb-2 text-base font-semibold text-[#F4F1EA]">Playback speed</h3>
+          <h3 className="px-2 pb-2 text-base font-semibold text-ink">Playback speed</h3>
           {speedSection}
         </ActionSheet>
       )}
 
       {sheet === 'audio' && (
         <ActionSheet label="Audio output" onClose={() => setSheet('none')}>
-          <h3 className="px-2 pb-2 text-base font-semibold text-[#F4F1EA]">Audio output</h3>
+          <h3 className="px-2 pb-2 text-base font-semibold text-ink">Audio output</h3>
           {audioOutputSection}
         </ActionSheet>
       )}
@@ -984,16 +984,16 @@ export function NowPlayingSheet() {
 
       {sheet === 'options' && (
         <ActionSheet label="Playback options" onClose={() => setSheet('none')}>
-          <h3 className="px-2 pb-3 text-base font-semibold text-[#F4F1EA]">Playback options</h3>
+          <h3 className="px-2 pb-3 text-base font-semibold text-ink">Playback options</h3>
           <div className="space-y-5">
             {speedSection}
             {sleepSection}
             {audioOutputSection}
 
-            <div className="border-t border-white/[0.08] pt-2">
+            <div className="border-t border-ink/[0.08] pt-2">
               {track && (
                 <ActionSheetItem
-                  icon={<ListPlus className="h-5 w-5 text-[#A5A29B]" strokeWidth={1.6} />}
+                  icon={<ListPlus className="h-5 w-5 text-ink-2" strokeWidth={1.6} />}
                   label="Add to playlist"
                   onClick={() => {
                     pulse('sheet');
@@ -1006,13 +1006,13 @@ export function NowPlayingSheet() {
                   icon={
                     downloading ? (
                       <Loader2
-                        className="h-5 w-5 animate-spin text-[var(--accent-gold,#E4BE78)]"
+                        className="h-5 w-5 animate-spin text-acc"
                         strokeWidth={1.6}
                       />
                     ) : downloaded ? (
-                      <CheckCircle2 className="h-5 w-5 text-[#7FB685]" strokeWidth={1.6} />
+                      <CheckCircle2 className="h-5 w-5 text-ok" strokeWidth={1.6} />
                     ) : (
-                      <Download className="h-5 w-5 text-[#A5A29B]" strokeWidth={1.6} />
+                      <Download className="h-5 w-5 text-ink-2" strokeWidth={1.6} />
                     )
                   }
                   label={
@@ -1030,7 +1030,7 @@ export function NowPlayingSheet() {
                 />
               )}
               <ActionSheetItem
-                icon={<ScrollText className="h-5 w-5 text-[#A5A29B]" strokeWidth={1.6} />}
+                icon={<ScrollText className="h-5 w-5 text-ink-2" strokeWidth={1.6} />}
                 label="Playback logs"
                 onClick={() => {
                   setSheet('none');
@@ -1039,7 +1039,7 @@ export function NowPlayingSheet() {
               />
               {track && (
                 <ActionSheetItem
-                  icon={<MoreHorizontal className="h-5 w-5 text-[#A5A29B]" strokeWidth={1.6} />}
+                  icon={<MoreHorizontal className="h-5 w-5 text-ink-2" strokeWidth={1.6} />}
                   label="Track options & playlists"
                   onClick={() => {
                     setSheet('none');

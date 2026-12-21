@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
-import './styles/inter.css';
+import './styles/archivo.css';
 import './styles/index.css';
 
 const queryClient = new QueryClient({
@@ -24,7 +24,7 @@ async function mount() {
       const { RemoteControlPanel } = await import('./components/mobile/RemoteControlPanel');
       root.render(
         <StrictMode>
-          <div className="flex h-dvh min-h-0 flex-col overflow-hidden bg-[#0A0A09] text-[#F4F1EA]">
+          <div className="flex h-dvh min-h-0 flex-col overflow-hidden bg-canvas text-ink">
             <RemoteControlPanel />
           </div>
         </StrictMode>,

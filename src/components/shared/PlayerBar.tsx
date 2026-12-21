@@ -314,20 +314,20 @@ export function PlayerBar() {
         <div className="pointer-events-none fixed inset-x-0 bottom-[90px] z-30 flex justify-center px-4">
           <section
             aria-label="Video stage"
-            className="pointer-events-auto v-glass-capsule w-full max-w-[680px] rounded-[24px] p-4"
+            className="pointer-events-auto v-glass-capsule w-full max-w-[680px] rounded-md p-4"
           >
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-2">
                   <Film
-                    className="h-4 w-4 shrink-0 text-[var(--accent-gold,#E4BE78)]"
+                    className="h-4 w-4 shrink-0 text-acc"
                     strokeWidth={1.6}
                   />
-                  <span className="truncate text-xs font-medium text-[#F4F1EA]">
+                  <span className="truncate text-xs font-medium text-ink">
                     {track ? `${track.title} — ${track.artists.join(', ')}` : 'Video stage'}
                   </span>
                   {videoInfo && (
-                    <span className="shrink-0 rounded-full border border-[rgba(var(--accent-rgb,228,190,120),0.38)] bg-[rgba(var(--accent-rgb,228,190,120),0.14)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent-gold,#E4BE78)]">
+                    <span className="shrink-0 rounded-md border border-acc/[0.38] bg-acc/[0.14] px-2 py-0.5 text-[12px] font-semibold text-acc">
                       {videoInfo.mode.toUpperCase()}
                     </span>
                   )}
@@ -337,7 +337,7 @@ export function PlayerBar() {
                   <button
                     type="button"
                     onClick={() => void setMediaMode('song', false)}
-                    className="h-7 rounded-full border border-white/[0.12] bg-white/[0.06] px-2.5 text-xs font-medium text-[#A09A8E] transition-colors hover:bg-white/[0.12] hover:text-[#F4F1EA]"
+                    className="h-7 rounded-md border border-ink/[0.12] bg-ink/[0.06] px-2.5 text-xs font-medium text-ink-2 transition-colors hover:bg-ink/[0.12] hover:text-ink"
                   >
                     Switch to Song
                   </button>
@@ -345,7 +345,7 @@ export function PlayerBar() {
                     type="button"
                     aria-label="Collapse video stage"
                     onClick={() => setVideoExpanded(false)}
-                    className="flex h-7 w-7 items-center justify-center rounded-full border border-white/[0.12] bg-white/[0.06] text-[#A09A8E] transition-colors hover:bg-white/[0.12] hover:text-[#F4F1EA]"
+                    className="flex h-7 w-7 items-center justify-center rounded-md border border-ink/[0.12] bg-ink/[0.06] text-ink-2 transition-colors hover:bg-ink/[0.12] hover:text-ink"
                   >
                     <ChevronDown className="h-4 w-4" strokeWidth={1.6} />
                   </button>
@@ -364,7 +364,7 @@ export function PlayerBar() {
       <div className="pointer-events-none fixed bottom-0 left-[68px] right-0 z-30 flex">
         <footer
           ref={footerRef}
-          className="pointer-events-auto flex w-full items-center gap-x-4 gap-y-2 border-t border-[#2a2b2d] bg-[#1b1c1e] px-4 py-2.5 max-lg:flex-wrap"
+          className="pointer-events-auto flex w-full items-center gap-x-4 gap-y-2 border-t border-line bg-canvas px-4 py-2.5 max-lg:flex-wrap"
         >
           {/* Left: circular TrackArt + title/artist + compact quality badge */}
           <button
@@ -373,7 +373,7 @@ export function PlayerBar() {
             aria-haspopup="dialog"
             aria-expanded={nowPlayingOpen}
             onClick={() => (nowPlayingOpen ? closeNowPlaying() : openNowPlaying())}
-            className="press flex min-w-0 shrink-0 items-center max-lg:flex-1 lg:w-[260px] gap-3 rounded-md py-0.5 pr-2 text-left transition-colors hover:bg-[#292a2c]"
+            className="press flex min-w-0 shrink-0 items-center max-lg:flex-1 lg:w-[260px] gap-3 rounded-md py-0.5 pr-2 text-left transition-colors hover:bg-soft"
           >
             <TrackArt
               src={track?.artworkUrl}
@@ -382,11 +382,11 @@ export function PlayerBar() {
             />
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
-                <p className="truncate text-xs font-semibold text-[#F4F1EA]">
+                <p className="truncate text-xs font-semibold text-ink">
                   {track ? track.title : 'Nothing playing'}
                 </p>
                 {qualityBadge && (
-                  <span className="hidden shrink-0 rounded-full border border-[rgba(var(--accent-rgb,228,190,120),0.38)] bg-[rgba(var(--accent-rgb,228,190,120),0.14)] px-1.5 py-0.5 text-[9px] font-semibold tabular-nums text-[var(--accent-gold,#E4BE78)] sm:inline-block">
+                  <span className="hidden shrink-0 rounded-md border border-acc/[0.38] bg-acc/[0.14] px-1.5 py-0.5 text-[12px] font-semibold tabular-nums text-acc sm:inline-block">
                     {qualityBadge}
                   </span>
                 )}
@@ -395,12 +395,12 @@ export function PlayerBar() {
                 <p
                   role="status"
                   title={playbackError}
-                  className="truncate text-[11px] text-[#E0A08A]"
+                  className="truncate text-[12px] text-bad"
                 >
                   {playbackError}
                 </p>
               ) : (
-                <p className="truncate text-[11px] text-[#A09A8E]">
+                <p className="truncate text-[12px] text-ink-2">
                   {track ? track.artists.join(', ') : 'Select a track'}
                 </p>
               )}
@@ -418,10 +418,10 @@ export function PlayerBar() {
                 aria-label="Toggle shuffle"
                 aria-pressed={playback.shuffle}
                 onClick={() => void toggleShuffle()}
-                className={`flex h-7 w-7 items-center justify-center rounded-full transition-colors ${
+                className={`flex h-7 w-7 items-center justify-center rounded-md transition-colors ${
                   playback.shuffle
-                    ? 'text-[var(--accent-gold,#E4BE78)]'
-                    : 'text-[#A09A8E] hover:bg-white/[0.08] hover:text-[#F4F1EA]'
+                    ? 'text-acc'
+                    : 'text-ink-2 hover:bg-ink/[0.08] hover:text-ink'
                 }`}
               >
                 <Shuffle className="h-3.5 w-3.5" strokeWidth={1.6} />
@@ -435,7 +435,7 @@ export function PlayerBar() {
                   void prev();
                 }}
                 disabled={!track}
-                className="flex h-7 w-7 items-center justify-center rounded-full text-[#F4F1EA] transition-colors hover:bg-white/[0.08] disabled:opacity-40"
+                className="flex h-7 w-7 items-center justify-center rounded-md text-ink transition-colors hover:bg-ink/[0.08] disabled:opacity-40"
               >
                 <SkipBack className="h-3.5 w-3.5 fill-current" strokeWidth={1.6} />
               </button>
@@ -448,7 +448,7 @@ export function PlayerBar() {
                   void togglePlayPause();
                 }}
                 disabled={!track && playback.queue.length === 0}
-                className="v-accent-btn press flex h-9 w-9 items-center justify-center rounded-full bg-[var(--accent-gold,#E4BE78)] text-[#0B0D12]"
+                className="v-accent-btn press flex h-9 w-9 items-center justify-center rounded-full bg-acc text-on-acc"
               >
                 {isLoading ? (
                   <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.7} />
@@ -468,7 +468,7 @@ export function PlayerBar() {
                   void next();
                 }}
                 disabled={!track && playback.queue.length === 0}
-                className="flex h-7 w-7 items-center justify-center rounded-full text-[#F4F1EA] transition-colors hover:bg-white/[0.08] disabled:opacity-40"
+                className="flex h-7 w-7 items-center justify-center rounded-md text-ink transition-colors hover:bg-ink/[0.08] disabled:opacity-40"
               >
                 <SkipForward className="h-3.5 w-3.5 fill-current" strokeWidth={1.6} />
               </button>
@@ -477,10 +477,10 @@ export function PlayerBar() {
                 type="button"
                 aria-label={`Repeat mode: ${playback.repeatMode}`}
                 onClick={() => void cycleRepeatMode()}
-                className={`flex h-7 w-7 items-center justify-center rounded-full transition-colors ${
+                className={`flex h-7 w-7 items-center justify-center rounded-md transition-colors ${
                   playback.repeatMode !== 'off'
-                    ? 'text-[var(--accent-gold,#E4BE78)]'
-                    : 'text-[#A09A8E] hover:bg-white/[0.08] hover:text-[#F4F1EA]'
+                    ? 'text-acc'
+                    : 'text-ink-2 hover:bg-ink/[0.08] hover:text-ink'
                 }`}
               >
                 {playback.repeatMode === 'one' ? (
@@ -492,7 +492,7 @@ export function PlayerBar() {
             </div>
 
             <div className="flex w-full items-center gap-2">
-              <span className="w-8 text-right text-[10px] tabular-nums text-[#8A857B]">
+              <span className="w-8 text-right text-[12px] tabular-nums text-ink-3">
                 {formatDurationMs(positionMs)}
               </span>
               <Waveform
@@ -503,7 +503,7 @@ export function PlayerBar() {
                 heightClass="h-5"
                 onSeek={(ms) => void seek(ms)}
               />
-              <span className="w-8 text-[10px] tabular-nums text-[#8A857B]">
+              <span className="w-8 text-[12px] tabular-nums text-ink-3">
                 {formatDurationMs(durationMs)}
               </span>
             </div>
@@ -517,16 +517,16 @@ export function PlayerBar() {
             <div
               role="group"
               aria-label="Media mode"
-              className="inline-flex shrink-0 rounded-full border border-white/[0.11] bg-white/[0.06] p-0.5"
+              className="inline-flex shrink-0 rounded-md border border-ink/[0.11] bg-ink/[0.06] p-0.5"
             >
               <button
                 type="button"
                 aria-pressed={mediaMode === 'song'}
                 onClick={() => void setMediaMode('song', false)}
-                className={`rounded-full px-2 py-0.5 text-[10px] font-medium transition-colors ${
+                className={`rounded-md px-2 py-0.5 text-[12px] font-medium transition-colors ${
                   mediaMode === 'song'
-                    ? 'bg-white/[0.14] text-[#F4F1EA]'
-                    : 'text-[#A09A8E] hover:text-[#F4F1EA]'
+                    ? 'bg-ink/[0.14] text-ink'
+                    : 'text-ink-2 hover:text-ink'
                 }`}
               >
                 Song
@@ -535,10 +535,10 @@ export function PlayerBar() {
                 type="button"
                 aria-pressed={mediaMode === 'video'}
                 onClick={() => void setMediaMode('video', true)}
-                className={`rounded-full px-2 py-0.5 text-[10px] font-medium transition-colors ${
+                className={`rounded-md px-2 py-0.5 text-[12px] font-medium transition-colors ${
                   mediaMode === 'video'
-                    ? 'bg-[rgba(var(--accent-rgb,228,190,120),0.18)] text-[var(--accent-gold,#E4BE78)]'
-                    : 'text-[#A09A8E] hover:text-[#F4F1EA]'
+                    ? 'bg-acc/[0.18] text-acc'
+                    : 'text-ink-2 hover:text-ink'
                 }`}
               >
                 Video
@@ -551,7 +551,7 @@ export function PlayerBar() {
                 aria-label="Expand video stage"
                 title="Expand video stage"
                 onClick={() => setVideoExpanded(true)}
-                className="flex h-7 w-7 items-center justify-center rounded-full border border-[rgba(var(--accent-rgb,228,190,120),0.38)] bg-white/[0.06] text-[var(--accent-gold,#E4BE78)] transition-colors hover:bg-white/[0.12]"
+                className="flex h-7 w-7 items-center justify-center rounded-md border border-acc/[0.38] bg-ink/[0.06] text-acc transition-colors hover:bg-ink/[0.12]"
               >
                 <ChevronUp className="h-3.5 w-3.5" strokeWidth={1.6} />
               </button>
@@ -565,10 +565,10 @@ export function PlayerBar() {
                   aria-pressed={isLiked}
                   title={isLiked ? 'Unlike' : 'Like'}
                   onClick={() => void toggleLike(track)}
-                  className={`flex h-7 w-7 items-center justify-center rounded-full transition-colors hover:bg-white/[0.08] ${
+                  className={`flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-ink/[0.08] ${
                     isLiked
-                      ? 'text-[var(--accent-gold,#E4BE78)]'
-                      : 'text-[#A09A8E] hover:text-[#F4F1EA]'
+                      ? 'text-acc'
+                      : 'text-ink-2 hover:text-ink'
                   }`}
                 >
                   <Heart
@@ -582,7 +582,7 @@ export function PlayerBar() {
                   aria-label="Open lyrics"
                   title="Lyrics"
                   onClick={() => openStage('lyrics')}
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[#A09A8E] transition-colors hover:bg-white/[0.08] hover:text-[#F4F1EA]"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-2 transition-colors hover:bg-ink/[0.08] hover:text-ink"
                 >
                   <MicVocal className="h-3.5 w-3.5" strokeWidth={1.6} />
                 </button>
@@ -600,7 +600,7 @@ export function PlayerBar() {
                   setEqOpen(true);
                 }
               }}
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[#A09A8E] transition-colors hover:bg-white/[0.08] hover:text-[#F4F1EA]"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-2 transition-colors hover:bg-ink/[0.08] hover:text-ink"
             >
               <Sliders className="h-3.5 w-3.5" strokeWidth={1.6} />
             </button>
@@ -616,10 +616,10 @@ export function PlayerBar() {
                     : 'Audio output device'
                 }
                 onClick={handleToggleDevicePopover}
-                className={`flex h-7 w-7 items-center justify-center rounded-full transition-colors hover:bg-white/[0.08] ${
+                className={`flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-ink/[0.08] ${
                   devicePopoverOpen || activeOutputDevice
-                    ? 'text-[var(--accent-gold,#E4BE78)]'
-                    : 'text-[#A09A8E] hover:text-[#F4F1EA]'
+                    ? 'text-acc'
+                    : 'text-ink-2 hover:text-ink'
                 }`}
               >
                 <Speaker className="h-3.5 w-3.5" strokeWidth={1.6} />
@@ -631,12 +631,12 @@ export function PlayerBar() {
                   aria-label="Select audio output device"
                   className="v-menu absolute bottom-full right-0 z-40 mb-3 w-72 p-3"
                 >
-                  <div className="mb-2 flex items-center justify-between gap-2 border-b border-white/[0.1] pb-2">
+                  <div className="mb-2 flex items-center justify-between gap-2 border-b border-ink/[0.1] pb-2">
                     <div className="min-w-0">
-                      <p className="text-xs font-semibold text-[#F4F1EA]">
+                      <p className="text-xs font-semibold text-ink">
                         Audio output
                       </p>
-                      <p className="truncate text-[11px] text-[#A09A8E]">
+                      <p className="truncate text-[12px] text-ink-2">
                         {activeOutputDevice
                           ? `Active: ${activeOutputDevice.name}`
                           : 'System default speaker'}
@@ -647,7 +647,7 @@ export function PlayerBar() {
                       aria-label="Refresh audio output devices"
                       disabled={!inTauri || devicesLoading}
                       onClick={() => void handleRefreshDevices()}
-                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-white/[0.1] bg-white/[0.06] text-[#A09A8E] hover:bg-white/[0.1] hover:text-[#F4F1EA] disabled:opacity-40"
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-ink/[0.1] bg-ink/[0.06] text-ink-2 hover:bg-ink/[0.1] hover:text-ink disabled:opacity-40"
                     >
                       <RefreshCw
                         className={`h-3.5 w-3.5 ${devicesLoading ? 'animate-spin' : ''}`}
@@ -663,19 +663,19 @@ export function PlayerBar() {
                         void selectAudioOutputDevice(null);
                         setDevicePopoverOpen(false);
                       }}
-                      className="flex w-full items-center justify-between gap-2 rounded-full px-2.5 py-2 text-left text-xs text-[#F4F1EA] transition-colors hover:bg-white/[0.08]"
+                      className="flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left text-xs text-ink transition-colors hover:bg-ink/[0.08]"
                     >
                       <span className="truncate">System default</span>
                       {!audioDevices.some((d) => d.isActive && !d.isDefault) && (
                         <Check
-                          className="h-3.5 w-3.5 shrink-0 text-[var(--accent-gold,#E4BE78)]"
+                          className="h-3.5 w-3.5 shrink-0 text-acc"
                           strokeWidth={1.5}
                         />
                       )}
                     </button>
 
                     {audioDevices.length === 0 ? (
-                      <p className="px-2.5 py-2 text-[11px] text-[#6D685E]">
+                      <p className="px-2.5 py-2 text-[12px] text-ink-3">
                         {inTauri
                           ? 'No alternate output devices detected'
                           : 'Available in native Tauri runtime'}
@@ -689,20 +689,20 @@ export function PlayerBar() {
                             void selectAudioOutputDevice(device.id);
                             setDevicePopoverOpen(false);
                           }}
-                          className="flex w-full items-center justify-between gap-2 rounded-full px-2.5 py-2 text-left transition-colors hover:bg-white/[0.08]"
+                          className="flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-ink/[0.08]"
                         >
                           <div className="min-w-0">
-                            <p className="truncate text-xs font-medium text-[#F4F1EA]">
+                            <p className="truncate text-xs font-medium text-ink">
                               {device.name}
                             </p>
-                            <p className="truncate text-[10px] text-[#6D685E]">
+                            <p className="truncate text-[12px] text-ink-3">
                               {device.kind}
                               {device.isDefault ? ' · Default' : ''}
                             </p>
                           </div>
                           {device.isActive && (
                             <Check
-                              className="h-3.5 w-3.5 shrink-0 text-[var(--accent-gold,#E4BE78)]"
+                              className="h-3.5 w-3.5 shrink-0 text-acc"
                               strokeWidth={1.5}
                             />
                           )}
@@ -719,7 +719,7 @@ export function PlayerBar() {
               aria-label={playback.volume === 0 ? 'Unmute' : 'Mute'}
               title={playback.volume === 0 ? 'Unmute' : 'Mute'}
               onClick={() => void changeVolume(playback.volume === 0 ? 0.8 : 0)}
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[#A09A8E] transition-colors hover:bg-white/[0.08] hover:text-[#F4F1EA]"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-2 transition-colors hover:bg-ink/[0.08] hover:text-ink"
             >
               {playback.volume === 0 ? (
                 <VolumeX className="h-3.5 w-3.5" strokeWidth={1.6} />
@@ -737,7 +737,7 @@ export function PlayerBar() {
               value={playback.volume}
               onChange={(e) => void changeVolume(Number(e.target.value))}
               style={{
-                background: `linear-gradient(to right, var(--accent-gold, #E4BE78) ${volumePct}%, rgba(255, 255, 255, 0.16) ${volumePct}%)`,
+                background: `linear-gradient(to right, var(--acc) ${volumePct}%, var(--line) ${volumePct}%)`,
               }}
               className="cueform-range h-[3px] w-14 shrink-0 rounded-full"
             />
@@ -749,7 +749,7 @@ export function PlayerBar() {
               aria-expanded={nowPlayingOpen}
               title="Open Now Playing"
               onClick={openNowPlaying}
-              className="ml-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-[#9a9ca0] transition-colors hover:bg-[#292a2c] hover:text-[#ececec]"
+              className="ml-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-ink-2 transition-colors hover:bg-soft hover:text-ink"
             >
               <Maximize2 className="h-4 w-4" strokeWidth={1.6} />
             </button>

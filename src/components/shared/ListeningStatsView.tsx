@@ -106,10 +106,10 @@ export function ListeningStatsView() {
       {/* Header & Period Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-base font-semibold text-[#F4F1EA]">
+          <h2 className="text-base font-semibold text-ink">
             Listening stats
           </h2>
-          <p className="text-xs text-[#A09A8E]">
+          <p className="text-xs text-ink-2">
             Your local playback summary, top artists, and daily cadence
           </p>
         </div>
@@ -118,7 +118,7 @@ export function ListeningStatsView() {
           <div
             role="group"
             aria-label="Stats period"
-            className="inline-flex flex-wrap rounded-[var(--r-row)] border border-[rgba(244,241,234,0.08)] bg-[#0E0D0B] p-1"
+            className="inline-flex flex-wrap rounded-[var(--r-row)] border border-ink/[0.08] bg-canvas p-1"
           >
             {PERIOD_OPTIONS.map((option) => {
               const active = period === option.id;
@@ -130,8 +130,8 @@ export function ListeningStatsView() {
                   onClick={() => setPeriod(option.id)}
                   className={`min-h-[32px] rounded-[6px] px-2.5 py-1 text-xs font-medium transition-colors ${
                     active
-                      ? 'border border-[rgba(255,120,60,0.36)] bg-[#1C1B18] text-[#ff783c]'
-                      : 'border border-transparent text-[#A09A8E] hover:text-[#F4F1EA]'
+                      ? 'border border-acc/[0.36] bg-soft text-acc'
+                      : 'border border-transparent text-ink-2 hover:text-ink'
                   }`}
                 >
                   {option.label}
@@ -146,7 +146,7 @@ export function ListeningStatsView() {
               aria-label="Refresh listening stats"
               disabled={statsQuery.isFetching}
               onClick={() => void statsQuery.refetch()}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-[rgba(244,241,234,0.08)] bg-[#131210] text-[#A09A8E] transition-colors hover:bg-[#1C1B18] hover:text-[#F4F1EA] disabled:opacity-45"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-ink/[0.08] bg-soft text-ink-2 transition-colors hover:bg-soft hover:text-ink disabled:opacity-45"
             >
               <RefreshCw
                 className={`h-4 w-4 ${statsQuery.isFetching ? 'animate-spin' : ''}`}
@@ -158,12 +158,12 @@ export function ListeningStatsView() {
       </div>
 
       {!inTauri ? (
-        <div className="rounded-[var(--r-card)] border border-dashed border-[rgba(244,241,234,0.1)] bg-[#131210] px-4 py-12 text-center">
-          <BarChart3 className="mx-auto mb-2 h-6 w-6 text-[#6D685E]" strokeWidth={1.5} />
-          <p className="text-sm font-medium text-[#F4F1EA]">
+        <div className="rounded-[var(--r-card)] border border-dashed border-ink/[0.1] bg-soft px-4 py-12 text-center">
+          <BarChart3 className="mx-auto mb-2 h-6 w-6 text-ink-3" strokeWidth={1.5} />
+          <p className="text-sm font-medium text-ink">
             Listening stats require native SQLite storage
           </p>
-          <p className="mt-1 text-xs text-[#A09A8E]">
+          <p className="mt-1 text-xs text-ink-2">
             Launch the Tauri desktop or Android app to view your playback history and Wrapped summary
           </p>
         </div>
@@ -173,23 +173,23 @@ export function ListeningStatsView() {
             {Array.from({ length: 4 }).map((_, idx) => (
               <div
                 key={idx}
-                className="h-24 rounded-[var(--r-card)] border border-[rgba(244,241,234,0.08)] bg-[#131210]"
+                className="h-24 rounded-[var(--r-card)] border border-ink/[0.08] bg-soft"
               />
             ))}
           </div>
-          <div className="h-44 rounded-[var(--r-card)] border border-[rgba(244,241,234,0.08)] bg-[#131210]" />
+          <div className="h-44 rounded-[var(--r-card)] border border-ink/[0.08] bg-soft" />
         </div>
       ) : statsQuery.isError ? (
-        <div className="rounded-[var(--r-row)] border border-[rgba(217,107,107,0.35)] bg-[rgba(217,107,107,0.1)] p-4 text-xs text-[#D96B6B]">
+        <div className="rounded-[var(--r-row)] border border-bad/[0.35] bg-bad/[0.1] p-4 text-xs text-bad">
           {toErrorMessage(statsQuery.error)}
         </div>
       ) : !stats || stats.totalPlays === 0 ? (
-        <div className="rounded-[var(--r-card)] border border-dashed border-[rgba(244,241,234,0.1)] bg-[#131210] px-4 py-12 text-center">
-          <BarChart3 className="mx-auto mb-2 h-6 w-6 text-[#6D685E]" strokeWidth={1.5} />
-          <p className="text-sm font-medium text-[#F4F1EA]">
+        <div className="rounded-[var(--r-card)] border border-dashed border-ink/[0.1] bg-soft px-4 py-12 text-center">
+          <BarChart3 className="mx-auto mb-2 h-6 w-6 text-ink-3" strokeWidth={1.5} />
+          <p className="text-sm font-medium text-ink">
             No plays recorded in this period
           </p>
-          <p className="mt-1 text-xs text-[#A09A8E]">
+          <p className="mt-1 text-xs text-ink-2">
             Listen to tracks to build your top artists, albums, and 24-hour cadence chart
           </p>
         </div>
@@ -221,18 +221,18 @@ export function ListeningStatsView() {
           </div>
 
           {/* 24-Hour Listening Cadence Bar Chart */}
-          <div className="rounded-[var(--r-card)] border border-[rgba(244,241,234,0.08)] bg-[#131210] p-4 sm:p-5">
+          <div className="rounded-[var(--r-card)] border border-ink/[0.08] bg-soft p-4 sm:p-5">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <div>
-                <h3 className="text-sm font-semibold text-[#F4F1EA]">
+                <h3 className="text-sm font-semibold text-ink">
                   24-hour listening cadence
                 </h3>
-                <p className="text-xs text-[#A09A8E]">
+                <p className="text-xs text-ink-2">
                   Plays distributed across local hours of the day
                 </p>
               </div>
               {peakHour !== null && (
-                <span className="text-xs tabular-nums text-[#ff783c]">
+                <span className="text-xs tabular-nums text-acc">
                   Peak at {formatHourLabel(peakHour)} ({maxHourlyPlays}{' '}
                   {maxHourlyPlays === 1 ? 'play' : 'plays'})
                 </span>
@@ -240,10 +240,10 @@ export function ListeningStatsView() {
             </div>
 
             <div className="mt-5">
-              <div className="relative flex h-32 items-end gap-1 border-b border-[rgba(244,241,234,0.08)] pb-1">
+              <div className="relative flex h-32 items-end gap-1 border-b border-ink/[0.08] pb-1">
                 {/* Subtle muted horizontal grid lines */}
-                <div className="pointer-events-none absolute inset-x-0 top-0 border-t border-[rgba(244,241,234,0.05)]" />
-                <div className="pointer-events-none absolute inset-x-0 top-1/2 border-t border-[rgba(244,241,234,0.05)]" />
+                <div className="pointer-events-none absolute inset-x-0 top-0 border-t border-ink/[0.05]" />
+                <div className="pointer-events-none absolute inset-x-0 top-1/2 border-t border-ink/[0.05]" />
 
                 {hourly.map((count, hour) => {
                   const pct =
@@ -264,10 +264,10 @@ export function ListeningStatsView() {
                         style={{ height: `${heightPx}px` }}
                         className={`w-full rounded-t-[3px] transition-colors ${
                           isPeak
-                            ? 'bg-[#ff783c]'
+                            ? 'bg-acc'
                             : count > 0
-                              ? 'bg-[#3D372B] hover:bg-[#574D3A]'
-                              : 'bg-[#1C1B18]'
+                              ? 'bg-ink hover:bg-acc'
+                              : 'bg-soft'
                         }`}
                       />
                     </div>
@@ -275,7 +275,7 @@ export function ListeningStatsView() {
                 })}
               </div>
 
-              <div className="mt-2 flex items-center justify-between text-[11px] tabular-nums text-[#6D685E]">
+              <div className="mt-2 flex items-center justify-between text-[12px] tabular-nums text-ink-3">
                 <span>00:00</span>
                 <span>06:00</span>
                 <span>12:00</span>
@@ -288,17 +288,17 @@ export function ListeningStatsView() {
           {/* Ranked Lists */}
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
             {/* Top Tracks */}
-            <div className="rounded-[var(--r-card)] border border-[rgba(244,241,234,0.08)] bg-[#131210] p-4">
+            <div className="rounded-[var(--r-card)] border border-ink/[0.08] bg-soft p-4">
               <div className="mb-3 flex items-center justify-between">
-                <h3 className="text-sm font-semibold text-[#F4F1EA]">
+                <h3 className="text-sm font-semibold text-ink">
                   Top tracks
                 </h3>
-                <span className="text-[11px] tabular-nums text-[#6D685E]">
+                <span className="text-[12px] tabular-nums text-ink-3">
                   {stats.topTracks.length} ranked
                 </span>
               </div>
               {stats.topTracks.length === 0 ? (
-                <p className="py-6 text-center text-xs text-[#6D685E]">
+                <p className="py-6 text-center text-xs text-ink-3">
                   No track data yet
                 </p>
               ) : (
@@ -314,17 +314,17 @@ export function ListeningStatsView() {
                         <button
                           type="button"
                           onClick={() => void play(item.track, trackQueue)}
-                          className="group w-full rounded-[var(--r-row)] border border-transparent p-2 text-left transition-colors hover:border-[rgba(244,241,234,0.08)] hover:bg-[#1C1B18]"
+                          className="group w-full rounded-[var(--r-row)] border border-transparent p-2 text-left transition-colors hover:border-ink/[0.08] hover:bg-soft"
                         >
                           <div className="flex items-center gap-2.5">
                             <span
                               className={`w-5 shrink-0 text-xs font-medium tabular-nums ${
-                                idx === 0 ? 'text-[#ff783c]' : 'text-[#6D685E]'
+                                idx === 0 ? 'text-acc' : 'text-ink-3'
                               }`}
                             >
                               {idx + 1}
                             </span>
-                            <div className="relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-[10px] border border-[rgba(244,241,234,0.08)] bg-[#1C1B18]">
+                            <div className="relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-md border border-ink/[0.08] bg-soft">
                               {item.track.artworkUrl ? (
                                 <Art
                                   src={item.track.artworkUrl}
@@ -333,29 +333,29 @@ export function ListeningStatsView() {
                                   className="h-full w-full object-cover"
                                 />
                               ) : (
-                                <Music2 className="h-4 w-4 text-[#6D685E]" strokeWidth={1.5} />
+                                <Music2 className="h-4 w-4 text-ink-3" strokeWidth={1.5} />
                               )}
-                              <span className="absolute inset-0 hidden items-center justify-center bg-[#0A0A09]/65 group-hover:flex">
-                                <Play className="h-3.5 w-3.5 fill-[#F4F1EA] text-[#F4F1EA]" strokeWidth={1.5} />
+                              <span className="absolute inset-0 hidden items-center justify-center bg-canvas/65 group-hover:flex">
+                                <Play className="h-3.5 w-3.5 fill-ink text-ink" strokeWidth={1.5} />
                               </span>
                             </div>
                             <div className="min-w-0 flex-1">
-                              <p className="truncate text-xs font-medium text-[#F4F1EA]">
+                              <p className="truncate text-xs font-medium text-ink">
                                 {item.track.title}
                               </p>
-                              <p className="truncate text-[11px] text-[#A09A8E]">
+                              <p className="truncate text-[12px] text-ink-2">
                                 {item.track.artists.join(', ')}
                               </p>
                             </div>
-                            <span className="shrink-0 text-xs font-medium tabular-nums text-[#ff783c]">
+                            <span className="shrink-0 text-xs font-medium tabular-nums text-acc">
                               {item.playCount}
                             </span>
                           </div>
-                          <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-[#1C1B18]">
+                          <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-soft">
                             <div
                               style={{ width: `${barPct}%` }}
                               className={`h-full rounded-full ${
-                                idx === 0 ? 'bg-[#ff783c]' : 'bg-[#4A4439]'
+                                idx === 0 ? 'bg-acc' : 'bg-ink-3'
                               }`}
                             />
                           </div>
@@ -368,17 +368,17 @@ export function ListeningStatsView() {
             </div>
 
             {/* Top Artists */}
-            <div className="rounded-[var(--r-card)] border border-[rgba(244,241,234,0.08)] bg-[#131210] p-4">
+            <div className="rounded-[var(--r-card)] border border-ink/[0.08] bg-soft p-4">
               <div className="mb-3 flex items-center justify-between">
-                <h3 className="text-sm font-semibold text-[#F4F1EA]">
+                <h3 className="text-sm font-semibold text-ink">
                   Top artists
                 </h3>
-                <span className="text-[11px] tabular-nums text-[#6D685E]">
+                <span className="text-[12px] tabular-nums text-ink-3">
                   {stats.topArtists.length} ranked
                 </span>
               </div>
               {stats.topArtists.length === 0 ? (
-                <p className="py-6 text-center text-xs text-[#6D685E]">
+                <p className="py-6 text-center text-xs text-ink-3">
                   No artist data yet
                 </p>
               ) : (
@@ -396,12 +396,12 @@ export function ListeningStatsView() {
                         <div className="flex items-center gap-2.5">
                           <span
                             className={`w-5 shrink-0 text-xs font-medium tabular-nums ${
-                              idx === 0 ? 'text-[#ff783c]' : 'text-[#6D685E]'
+                              idx === 0 ? 'text-acc' : 'text-ink-3'
                             }`}
                           >
                             {idx + 1}
                           </span>
-                          <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[rgba(244,241,234,0.08)] bg-[#1C1B18]">
+                          <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-md border border-ink/[0.08] bg-soft">
                             {artist.artworkUrl ? (
                               <Art
                                 src={artist.artworkUrl}
@@ -410,26 +410,26 @@ export function ListeningStatsView() {
                                 className="h-full w-full object-cover"
                               />
                             ) : (
-                              <User className="h-4 w-4 text-[#6D685E]" strokeWidth={1.5} />
+                              <User className="h-4 w-4 text-ink-3" strokeWidth={1.5} />
                             )}
                           </div>
                           <div className="min-w-0 flex-1">
-                            <p className="truncate text-xs font-medium text-[#F4F1EA]">
+                            <p className="truncate text-xs font-medium text-ink">
                               {artist.name}
                             </p>
-                            <p className="text-[11px] tabular-nums text-[#A09A8E]">
+                            <p className="text-[12px] tabular-nums text-ink-2">
                               {formatListeningDuration(artist.totalMs)}
                             </p>
                           </div>
-                          <span className="shrink-0 text-xs font-medium tabular-nums text-[#ff783c]">
+                          <span className="shrink-0 text-xs font-medium tabular-nums text-acc">
                             {artist.playCount}
                           </span>
                         </div>
-                        <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-[#1C1B18]">
+                        <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-soft">
                           <div
                             style={{ width: `${barPct}%` }}
                             className={`h-full rounded-full ${
-                              idx === 0 ? 'bg-[#ff783c]' : 'bg-[#4A4439]'
+                              idx === 0 ? 'bg-acc' : 'bg-ink-3'
                             }`}
                           />
                         </div>
@@ -441,17 +441,17 @@ export function ListeningStatsView() {
             </div>
 
             {/* Top Albums */}
-            <div className="rounded-[var(--r-card)] border border-[rgba(244,241,234,0.08)] bg-[#131210] p-4">
+            <div className="rounded-[var(--r-card)] border border-ink/[0.08] bg-soft p-4">
               <div className="mb-3 flex items-center justify-between">
-                <h3 className="text-sm font-semibold text-[#F4F1EA]">
+                <h3 className="text-sm font-semibold text-ink">
                   Top albums
                 </h3>
-                <span className="text-[11px] tabular-nums text-[#6D685E]">
+                <span className="text-[12px] tabular-nums text-ink-3">
                   {stats.topAlbums.length} ranked
                 </span>
               </div>
               {stats.topAlbums.length === 0 ? (
-                <p className="py-6 text-center text-xs text-[#6D685E]">
+                <p className="py-6 text-center text-xs text-ink-3">
                   No album data yet
                 </p>
               ) : (
@@ -478,17 +478,17 @@ export function ListeningStatsView() {
                               });
                             }
                           }}
-                          className="w-full rounded-[var(--r-row)] border border-transparent p-2 text-left transition-colors enabled:hover:border-[rgba(244,241,234,0.08)] enabled:hover:bg-[#1C1B18]"
+                          className="w-full rounded-[var(--r-row)] border border-transparent p-2 text-left transition-colors enabled:hover:border-ink/[0.08] enabled:hover:bg-soft"
                         >
                           <div className="flex items-center gap-2.5">
                             <span
                               className={`w-5 shrink-0 text-xs font-medium tabular-nums ${
-                                idx === 0 ? 'text-[#ff783c]' : 'text-[#6D685E]'
+                                idx === 0 ? 'text-acc' : 'text-ink-3'
                               }`}
                             >
                               {idx + 1}
                             </span>
-                            <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-[10px] border border-[rgba(244,241,234,0.08)] bg-[#1C1B18]">
+                            <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-md border border-ink/[0.08] bg-soft">
                               {album.artworkUrl ? (
                                 <Art
                                   src={album.artworkUrl}
@@ -497,26 +497,26 @@ export function ListeningStatsView() {
                                   className="h-full w-full object-cover"
                                 />
                               ) : (
-                                <Disc className="h-4 w-4 text-[#6D685E]" strokeWidth={1.5} />
+                                <Disc className="h-4 w-4 text-ink-3" strokeWidth={1.5} />
                               )}
                             </div>
                             <div className="min-w-0 flex-1">
-                              <p className="truncate text-xs font-medium text-[#F4F1EA]">
+                              <p className="truncate text-xs font-medium text-ink">
                                 {album.title}
                               </p>
-                              <p className="truncate text-[11px] text-[#A09A8E]">
+                              <p className="truncate text-[12px] text-ink-2">
                                 {album.artists.join(', ') || 'Unknown artist'}
                               </p>
                             </div>
-                            <span className="shrink-0 text-xs font-medium tabular-nums text-[#ff783c]">
+                            <span className="shrink-0 text-xs font-medium tabular-nums text-acc">
                               {album.playCount}
                             </span>
                           </div>
-                          <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-[#1C1B18]">
+                          <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-soft">
                             <div
                               style={{ width: `${barPct}%` }}
                               className={`h-full rounded-full ${
-                                idx === 0 ? 'bg-[#ff783c]' : 'bg-[#4A4439]'
+                                idx === 0 ? 'bg-acc' : 'bg-ink-3'
                               }`}
                             />
                           </div>
@@ -546,16 +546,16 @@ function StatSummaryCard({
   accent?: boolean;
 }) {
   return (
-    <div className="rounded-[var(--r-card)] border border-[rgba(244,241,234,0.08)] bg-[#131210] p-4">
-      <p className="text-xs text-[#A09A8E]">{label}</p>
+    <div className="rounded-[var(--r-card)] border border-ink/[0.08] bg-soft p-4">
+      <p className="text-xs text-ink-2">{label}</p>
       <p
         className={`mt-1.5 text-2xl font-semibold tracking-tight tabular-nums ${
-          accent ? 'text-[#ff783c]' : 'text-[#F4F1EA]'
+          accent ? 'text-acc' : 'text-ink'
         }`}
       >
         {value}
       </p>
-      <p className="mt-1 text-[11px] text-[#6D685E]">{subtext}</p>
+      <p className="mt-1 text-[12px] text-ink-3">{subtext}</p>
     </div>
   );
 }
