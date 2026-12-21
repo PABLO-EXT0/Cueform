@@ -6,7 +6,7 @@ import {
   Heart,
   Loader2,
   MicVocal,
-  PanelRight,
+  Maximize2,
   Pause,
   Play,
   RefreshCw,
@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { type TouchEvent, useEffect, useRef, useState } from 'react';
 import { usePlatform } from '../../hooks/usePlatform';
+import { openStage } from '../desktop/stageTab';
 import { isTauriRuntime } from '../../services/tauri';
 import { useLibraryStore } from '../../stores/useLibraryStore';
 import { usePlayerStore } from '../../stores/usePlayerStore';
@@ -44,13 +45,8 @@ interface HorizontalTouchMeta {
   swiping: boolean;
 }
 
-interface PlayerBarProps {
-  stageOpen?: boolean;
-  onToggleStage?: () => void;
-}
-
-/** Centered Floating Glass Capsule player on desktop and swipeable MiniPlayer on mobile. */
-export function PlayerBar({ stageOpen, onToggleStage }: PlayerBarProps = {}) {
+/** Full-width Signal player bar on desktop and swipeable MiniPlayer on mobile. */
+export function PlayerBar() {
   const { isMobileLayout, isAndroid } = usePlatform();
   const playback = usePlayerStore((s) => s.playback);
   const mediaMode = usePlayerStore((s) => s.mediaMode);
@@ -66,7 +62,6 @@ export function PlayerBar({ stageOpen, onToggleStage }: PlayerBarProps = {}) {
   const changeVolume = usePlayerStore((s) => s.changeVolume);
   const toggleShuffle = usePlayerStore((s) => s.toggleShuffle);
   const cycleRepeatMode = usePlayerStore((s) => s.cycleRepeatMode);
-  const fetchLyrics = usePlayerStore((s) => s.fetchLyrics);
   const refreshState = usePlayerStore((s) => s.refreshState);
   const openNowPlaying = usePlayerStore((s) => s.openNowPlaying);
   const closeNowPlaying = usePlayerStore((s) => s.closeNowPlaying);
@@ -285,13 +280,13 @@ export function PlayerBar({ stageOpen, onToggleStage }: PlayerBarProps = {}) {
             <TrackArt
               src={track.artworkUrl}
               alt={track.title}
-              className="h-11 w-11 shrink-0 rounded-[12px]"
+              className="h-11 w-11 shrink-0 rounded-md"
             />
           }
           playing={isPlaying}
           loading={isLoading}
           progressPct={progressPct}
-          className="w-full"
+          className="mx-2 mt-2 !rounded-lg !shadow-none"
           onOpen={() => {
             if (suppressOpenClickRef.current) {
               suppressOpenClickRef.current = false;
@@ -315,7 +310,7 @@ export function PlayerBar({ stageOpen, onToggleStage }: PlayerBarProps = {}) {
   return (
     <>
       {/* Floating desktop VideoStage above the centered capsule */}
-      {mediaMode === 'video' && videoExpanded && (
+      {mediaMode === 'video' && videoExpanded && !nowPlayingOpen && (
         <div className="pointer-events-none fixed inset-x-0 bottom-[90px] z-30 flex justify-center px-4">
           <section
             aria-label="Video stage"
@@ -366,23 +361,24 @@ export function PlayerBar({ stageOpen, onToggleStage }: PlayerBarProps = {}) {
       )}
 
       {/* Centered Floating Glass Capsule */}
-      <div className="pointer-events-none fixed inset-x-0 bottom-3.5 z-30 flex justify-center px-4">
+      <div className="pointer-events-none fixed bottom-0 left-[68px] right-0 z-30 flex">
         <footer
           ref={footerRef}
-          className="pointer-events-auto v-glass-capsule flex w-full max-w-[860px] items-center gap-3 rounded-full px-3.5 py-2"
+          className="pointer-events-auto flex w-full items-center gap-x-4 gap-y-2 border-t border-[#2a2b2d] bg-[#1b1c1e] px-4 py-2.5 max-lg:flex-wrap"
         >
           {/* Left: circular TrackArt + title/artist + compact quality badge */}
           <button
             type="button"
-            aria-label="Toggle now playing panel"
+            aria-label="Open Now Playing"
+            aria-haspopup="dialog"
             aria-expanded={nowPlayingOpen}
             onClick={() => (nowPlayingOpen ? closeNowPlaying() : openNowPlaying())}
-            className="press flex min-w-0 max-w-[205px] shrink-0 items-center gap-2.5 rounded-full py-0.5 pr-1.5 text-left transition-colors hover:bg-white/[0.06]"
+            className="press flex min-w-0 shrink-0 items-center max-lg:flex-1 lg:w-[260px] gap-3 rounded-md py-0.5 pr-2 text-left transition-colors hover:bg-[#292a2c]"
           >
             <TrackArt
               src={track?.artworkUrl}
               alt={track?.title}
-              className="h-10 w-10 shrink-0 rounded-full shadow-[0_6px_16px_-6px_rgba(var(--art-ambient-rgb,196,138,68),0.85)]"
+              className="h-11 w-11 shrink-0 rounded-md"
             />
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
@@ -414,7 +410,7 @@ export function PlayerBar({ stageOpen, onToggleStage }: PlayerBarProps = {}) {
           {/* Center: Shuffle, Prev, Chameleon Play-Pause, Next, Repeat + inline Waveform */}
           <div
             data-testid="player-center-controls"
-            className="flex min-w-0 flex-1 flex-col items-center gap-1"
+            className="flex min-w-0 flex-1 flex-col items-center gap-1 max-lg:order-last max-lg:basis-full"
           >
             <div className="flex items-center gap-1">
               <button
@@ -585,7 +581,7 @@ export function PlayerBar({ stageOpen, onToggleStage }: PlayerBarProps = {}) {
                   type="button"
                   aria-label="Open lyrics"
                   title="Lyrics"
-                  onClick={() => void fetchLyrics(track)}
+                  onClick={() => openStage('lyrics')}
                   className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[#A09A8E] transition-colors hover:bg-white/[0.08] hover:text-[#F4F1EA]"
                 >
                   <MicVocal className="h-3.5 w-3.5" strokeWidth={1.6} />
@@ -746,22 +742,17 @@ export function PlayerBar({ stageOpen, onToggleStage }: PlayerBarProps = {}) {
               className="cueform-range h-[3px] w-14 shrink-0 rounded-full"
             />
 
-            {onToggleStage && (
-              <button
-                type="button"
-                aria-label={stageOpen ? 'Hide side stage' : 'Show side stage'}
-                aria-pressed={Boolean(stageOpen)}
-                title={stageOpen ? 'Hide side stage' : 'Show side stage'}
-                onClick={onToggleStage}
-                className={`ml-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border transition-colors ${
-                  stageOpen
-                    ? 'border-[rgba(var(--accent-rgb,228,190,120),0.36)] bg-[rgba(var(--accent-rgb,228,190,120),0.14)] text-[var(--accent-gold,#E4BE78)]'
-                    : 'border-transparent text-[#A09A8E] hover:bg-white/[0.08] hover:text-[#F4F1EA]'
-                }`}
-              >
-                <PanelRight className="h-3.5 w-3.5" strokeWidth={1.6} />
-              </button>
-            )}
+            <button
+              type="button"
+              aria-label="Open Now Playing"
+              aria-haspopup="dialog"
+              aria-expanded={nowPlayingOpen}
+              title="Open Now Playing"
+              onClick={openNowPlaying}
+              className="ml-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-[#9a9ca0] transition-colors hover:bg-[#292a2c] hover:text-[#ececec]"
+            >
+              <Maximize2 className="h-4 w-4" strokeWidth={1.6} />
+            </button>
           </div>
         </footer>
       </div>

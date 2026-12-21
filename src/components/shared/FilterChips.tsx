@@ -25,10 +25,10 @@ export function FilterChips<T extends string>({ label, options, value, onChange,
             role="tab"
             aria-selected={on}
             onClick={() => onChange(o.id)}
-            className={`press relative h-[38px] shrink-0 before:absolute before:inset-x-0 before:-inset-y-[3px] before:content-[''] md:before:hidden rounded-full border px-4 text-sm transition-colors md:h-9 md:text-[13px] ${
+            className={`press relative h-[38px] shrink-0 before:absolute before:inset-x-0 before:-inset-y-[3px] before:content-[''] md:before:hidden rounded-[8px] border px-4 text-sm transition-colors md:h-9 md:text-[13px] ${
               on
-                ? 'border-[rgba(212,175,106,0.36)] bg-[rgba(212,175,106,0.14)] font-semibold text-[#D4AF6A]'
-                : 'border-[rgba(244,241,234,0.08)] bg-[#131210] text-[#A09A8E] hover:border-[rgba(244,241,234,0.16)] hover:bg-[#1C1B18] hover:text-[#F4F1EA]'
+                ? 'border-[rgba(255,120,60,0.45)] bg-[rgba(255,120,60,0.14)] font-semibold text-[#ff783c]'
+                : 'border-[rgba(255,255,255,0.08)] bg-[#292a2c] text-[#A4A5A8] hover:border-[rgba(255,255,255,0.16)] hover:bg-[#323336] hover:text-[#F2F2F0]'
             }`}
           >
             {o.label}

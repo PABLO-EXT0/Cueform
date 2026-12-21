@@ -165,6 +165,7 @@ export function installLocalMock(): void {
     list_audio_output_devices: () => [],
     get_cloud_sync_status: () => ({ configured: false }),
     get_cache_stats: () => ({ songCacheBytes: 0, songCacheLimitMb: 512, imageCacheBytes: 0, imageCacheLimitMb: 128 }),
+    get_storage_stats: () => ({ totalBytes: 0, downloadedTracks: 0, cachedTracks: 0 }),
     get_track_lyrics: () => null,
     remote_status: () => ({ enabled: false }),
   };

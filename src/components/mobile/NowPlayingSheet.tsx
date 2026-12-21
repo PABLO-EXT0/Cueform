@@ -5,10 +5,8 @@ import {
   Download,
   Gauge,
   Heart,
-  ListMusic,
   ListPlus,
   Loader2,
-  MicVocal,
   Moon,
   MoreHorizontal,
   MoreVertical,
@@ -24,7 +22,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { type TouchEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { type ComponentProps, type TouchEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { isTauriRuntime } from '../../services/tauri';
 import { useDownloadStore } from '../../stores/useDownloadStore';
 import { useLibraryStore } from '../../stores/useLibraryStore';
@@ -34,7 +32,7 @@ import { useSettingsStore } from '../../stores/useSettingsStore';
 import { mediaKey } from '../../stores/utils';
 import type { SleepTimerMode, SleepTimerState } from '../../types';
 import { pulse } from '../../utils/pulse';
-import { ActionSheet, ActionSheetItem } from '../shared/ActionSheet';
+import { ActionSheet as BaseSheet, ActionSheetItem } from '../shared/ActionSheet';
 import { ArtGestures } from '../shared/ArtGestures';
 import { formatDurationMs, formatStreamQualityBadge } from '../shared/format';
 import { LocalPlaylistPicker } from '../shared/LocalPlaylistPicker';
@@ -44,6 +42,7 @@ import { TrackArt } from '../shared/TrackArt';
 import { applySeekDelta, formatRemainingMs } from '../shared/uiMath';
 import { VideoStage } from '../shared/VideoStage';
 import { Waveform } from '../shared/Waveform';
+import './signal.css';
 
 type DrawerTab = 'none' | 'lyrics' | 'queue';
 type SheetModal = 'none' | 'options' | 'sleep' | 'speed' | 'audio' | 'playlist';
@@ -60,13 +59,6 @@ const SLEEP_TIMER_OPTIONS: { label: string; mode: SleepTimerMode }[] = [
 ];
 
 const SWIPE_DISMISS_THRESHOLD_PX = 85;
-
-const CHAMELEON_MESH_BACKDROP = [
-  'radial-gradient(ellipse 90% 80% at 50% 42%, transparent 22%, rgba(7, 8, 13, 0.54) 76%, rgba(7, 8, 13, 0.88) 100%)',
-  'radial-gradient(64% 58% at 14% 12%, rgba(var(--art-ambient-rgb, 228, 190, 120), 0.36) 0%, rgba(var(--art-ambient-rgb, 228, 190, 120), 0.16) 34%, rgba(var(--art-ambient-rgb, 228, 190, 120), 0.04) 64%, transparent 84%)',
-  'radial-gradient(58% 54% at 86% 24%, rgba(var(--art-glow-2-rgb, 124, 155, 255), 0.30) 0%, rgba(var(--art-glow-2-rgb, 124, 155, 255), 0.12) 36%, rgba(var(--art-glow-2-rgb, 124, 155, 255), 0.03) 66%, transparent 86%)',
-  'radial-gradient(62% 52% at 36% 92%, rgba(var(--art-glow-3-rgb, 180, 130, 220), 0.28) 0%, rgba(var(--art-glow-3-rgb, 180, 130, 220), 0.11) 36%, rgba(var(--art-glow-3-rgb, 180, 130, 220), 0.025) 66%, transparent 86%)',
-].join(', ');
 
 function isSameSleepMode(a: SleepTimerMode, b: SleepTimerMode): boolean {
   if (a === b) {
@@ -102,6 +94,15 @@ function formatRemainingCountdown(seconds: number): string {
   return `${mins}:${secs.toString().padStart(2, '0')}`;
 }
 
+/** ActionSheet portals to <body>, outside `.sig`, so re-scope the Signal tokens inside it. */
+function ActionSheet({ children, ...rest }: ComponentProps<typeof BaseSheet>) {
+  return (
+    <BaseSheet {...rest}>
+      <div className="sig">{children}</div>
+    </BaseSheet>
+  );
+}
+
 interface VerticalSwipeMeta {
   startX: number;
   startY: number;
@@ -110,12 +111,8 @@ interface VerticalSwipeMeta {
 }
 
 /**
- * Full-screen mobile Now Playing sheet in 60fps Frosted Glass + Dynamic Album-Art Chameleon:
- * - Pure CSS multi-stop radial-gradient mesh backdrop on `#07080D` (zero GPU blur cost)
- * - Crisp grab handle, frosted dismiss/options buttons, and Song | Video segmented toggle
- * - Generous `rounded-[24px]` artwork / VideoStage hero with chameleon ambient glow
- * - Chameleon `.v-accent-btn` Play/Pause, transport controls, clean volume bar, and `.v-glass-tile` quick action chips
- * - Zero-blur `.v-glass-tile` Lyrics & Queue drawers and frosted ActionSheets
+ * Full-screen phone Now Playing in the Signal theme: Record Room vinyl sleeve artwork,
+ * Playing / Lyrics / Queue segmented switch, Song | Video toggle and full transport.
  */
 export function NowPlayingSheet() {
   const nowPlayingOpen = usePlayerStore((s) => s.nowPlayingOpen);
@@ -337,13 +334,11 @@ export function NowPlayingSheet() {
     return null;
   }
 
-  const chip =
-    'v-glass-tile press flex h-12 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl px-1 disabled:opacity-40';
-  const chipOff = 'text-[#A5A29B] hover:text-[#F4F1EA]';
-  const chipOn =
-    'border-[rgba(var(--accent-rgb,228,190,120),0.42)] bg-[rgba(var(--accent-rgb,228,190,120),0.16)] text-[var(--accent-gold,#E4BE78)]';
+  const chip = 'sig-chip press px-1';
+  const chipOff = '';
+  const chipOn = 'is-on';
   const side =
-    'press relative flex h-11 w-11 items-center justify-center rounded-full transition-colors hover:bg-white/[0.08] active:bg-white/[0.12]';
+    'press relative flex h-11 w-11 items-center justify-center rounded-lg transition-colors hover:bg-white/[0.08] active:bg-white/[0.12]';
   const repeatOn = playback.repeatMode !== 'off';
   const sleepOn = sleepTimer.mode !== 'off';
   const speedModified = Math.abs(playbackSpeed - 1) >= 0.01;
@@ -465,14 +460,10 @@ export function NowPlayingSheet() {
       role="dialog"
       aria-label="Now Playing"
       style={{
-        backgroundImage: CHAMELEON_MESH_BACKDROP,
         transform: dragOffsetY > 0 ? `translateY(${dragOffsetY}px)` : undefined,
-        transition:
-          dragOffsetY > 0
-            ? 'none'
-            : 'transform 200ms var(--ease-cueform), background-image 900ms var(--ease-cueform)',
+        transition: dragOffsetY > 0 ? 'none' : 'transform 200ms var(--ease-cueform)',
       }}
-      className="np-sheet np-dock pt-safe pb-safe fixed inset-0 isolate z-50 flex flex-col bg-[#07080D] text-[#F4F1EA] md:bottom-[var(--playerbar-h,96px)] md:left-auto md:w-[440px] md:border-l md:border-white/[0.10] md:shadow-[-24px_0_60px_-24px_rgba(0,0,0,0.85)]"
+      className="sig np-sheet np-dock pt-safe pb-safe fixed inset-0 isolate z-50 flex flex-col"
     >
       <header
         onTouchStart={handleSwipeStart}
@@ -487,27 +478,18 @@ export function NowPlayingSheet() {
             type="button"
             aria-label="Collapse now playing"
             onClick={closeNowPlaying}
-            className="v-glass-tile press flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#A5A29B] hover:text-[#F4F1EA]"
+            className="press flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#292a2c] text-[#9a9b9e] hover:text-[#f2f2f0]"
           >
             <ChevronDown className="h-5 w-5" strokeWidth={1.7} />
           </button>
 
-          <div
-            role="group"
-            aria-label="Media mode"
-            className="inline-flex h-[36px] items-center rounded-full border border-white/[0.12] bg-white/[0.05] p-0.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
-          >
+          <div role="group" aria-label="Media mode" className="sig-seg">
             {(['song', 'video'] as const).map((m) => (
               <button
                 key={m}
                 type="button"
                 aria-pressed={mediaMode === m}
                 onClick={() => void setMediaMode(m, m === 'video')}
-                className={`h-full rounded-full border px-4 text-[12.5px] font-medium transition-colors ${
-                  mediaMode === m
-                    ? 'border-[rgba(var(--accent-rgb,228,190,120),0.36)] bg-[rgba(var(--accent-rgb,228,190,120),0.18)] text-[var(--accent-gold,#E4BE78)] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
-                    : 'border-transparent text-[#A5A29B] hover:text-[#F4F1EA]'
-                }`}
               >
                 {m === 'song' ? 'Song' : 'Video'}
               </button>
@@ -524,31 +506,49 @@ export function NowPlayingSheet() {
                 refreshAudioDevices();
               }
             }}
-            className="v-glass-tile press relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#A5A29B] hover:text-[#F4F1EA]"
+            className="press relative flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#292a2c] text-[#9a9b9e] hover:text-[#f2f2f0]"
           >
             <MoreVertical className="h-5 w-5" strokeWidth={1.7} />
             {sleepBadge && (
-              <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-[var(--accent-gold,#E4BE78)] shadow-[0_0_8px_rgba(var(--accent-rgb,228,190,120),0.75)]" />
+              <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-[#ff783c]" />
             )}
           </button>
+        </div>
+        <div role="group" aria-label="Now playing view" className="sig-seg sig-view-seg w-full max-w-md">
+          {(
+            [
+              ['none', 'Playing'],
+              ['lyrics', 'Lyrics'],
+              ['queue', 'Queue'],
+            ] as const
+          ).map(([id, text]) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={drawerTab === id}
+              onClick={() => {
+                pulse('tap');
+                setDrawerTab(id);
+              }}
+            >
+              {id === 'queue' && playback.queue.length > 0 ? (
+                <>
+                  Queue <span className="sig-queue-count">· {playback.queue.length}</span>
+                </>
+              ) : text}
+            </button>
+          ))}
         </div>
       </header>
 
       {drawerTab === 'lyrics' ? (
         <div
           ref={bodyScrollRef}
-          className="mx-auto flex min-h-24 w-full max-w-md flex-1 flex-col px-4 py-2"
+          className="np-sheet-main mx-auto flex min-h-24 w-full max-w-md flex-1 flex-col px-4 py-2"
         >
-          <div className="v-glass-tile flex min-h-0 flex-1 flex-col rounded-2xl p-4 hover:!transform-none hover:!border-white/[0.09] hover:!bg-transparent">
+          <div className="sig-surface flex min-h-0 flex-1 flex-col p-4">
             <div className="flex shrink-0 items-center justify-between border-b border-white/[0.08] pb-2.5">
               <h3 className="text-sm font-semibold text-[#F4F1EA]">Lyrics</h3>
-              <button
-                type="button"
-                onClick={() => setDrawerTab('none')}
-                className="text-xs font-semibold text-[var(--accent-gold,#E4BE78)]"
-              >
-                Done
-              </button>
             </div>
 
             <div className="mt-3 min-h-0 flex-1 overflow-y-auto overscroll-contain pr-0.5">
@@ -615,18 +615,11 @@ export function NowPlayingSheet() {
       ) : drawerTab === 'queue' ? (
         <div
           ref={bodyScrollRef}
-          className="mx-auto flex min-h-24 w-full max-w-md flex-1 flex-col px-4 py-2"
+          className="np-sheet-main mx-auto flex min-h-24 w-full max-w-md flex-1 flex-col px-4 py-2"
         >
-          <div className="v-glass-tile flex min-h-0 flex-1 flex-col rounded-2xl pt-4 hover:!transform-none hover:!border-white/[0.09] hover:!bg-transparent">
+          <div className="sig-surface flex min-h-0 flex-1 flex-col pt-4">
             <div className="flex shrink-0 items-center justify-between border-b border-white/[0.08] px-4 pb-2.5">
-              <h3 className="text-sm font-semibold text-[#F4F1EA]">Queue</h3>
-              <button
-                type="button"
-                onClick={() => setDrawerTab('none')}
-                className="text-xs font-semibold text-[var(--accent-gold,#E4BE78)]"
-              >
-                Done
-              </button>
+              <h3 className="text-sm font-semibold text-[#F4F1EA]">Up next</h3>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pt-1">
               <QueuePanel compact />
@@ -636,18 +629,18 @@ export function NowPlayingSheet() {
       ) : (
         <div
           ref={bodyScrollRef}
-          className="mx-auto flex min-h-0 w-full max-w-md flex-1 flex-col gap-2.5 px-5 pb-2 pt-1"
+          className="np-sheet-main np-playing-layout mx-auto flex min-h-0 w-full max-w-md flex-1 flex-col gap-2.5 px-5 pb-2 pt-1"
         >
           <div
             onTouchStart={handleSwipeStart}
             onTouchMove={handleSwipeMove}
             onTouchEnd={handleSwipeEnd}
             onTouchCancel={handleSwipeCancel}
-            className="flex min-h-0 flex-1 flex-col"
+            className="np-art flex min-h-0 flex-1 flex-col"
           >
             {mediaMode === 'video' ? (
               <div className="flex min-h-24 flex-1 items-center justify-center">
-                <VideoStage className="w-full overflow-hidden rounded-[24px] border border-white/[0.14] bg-white/[0.04] shadow-[0_24px_64px_-12px_rgba(var(--art-ambient-rgb,228,190,120),0.34)]" />
+                <VideoStage className="w-full overflow-hidden rounded-lg border border-white/[0.08] bg-[#121315]" />
               </div>
             ) : (
               <ArtGestures
@@ -656,17 +649,22 @@ export function NowPlayingSheet() {
                 canSeek={durationMs > 0}
                 onSeekBy={(delta) => void seek(applySeekDelta(positionMs, delta, durationMs))}
               >
-                <TrackArt
-                  src={track?.artworkUrl}
-                  alt={track?.title}
-                  className="h-full w-full rounded-[24px] border border-white/[0.14] bg-white/[0.05] shadow-[0_24px_64px_-12px_rgba(var(--art-ambient-rgb,228,190,120),0.34)]"
-                  iconClassName="h-12 w-12"
-                />
+                <div className="sig-sleeve">
+                  <div className={`sig-record ${isPlaying ? 'is-spinning' : ''}`} aria-hidden="true" />
+                  <div className="sig-sleeve-cover">
+                    <TrackArt
+                      src={track?.artworkUrl}
+                      alt={track?.title}
+                      className="h-full w-full bg-[#292a2c]"
+                      iconClassName="h-12 w-12"
+                    />
+                  </div>
+                </div>
               </ArtGestures>
             )}
           </div>
 
-          <div className="flex shrink-0 items-center gap-2.5 px-1">
+          <div className="np-track flex shrink-0 items-center gap-2.5 px-1">
             <div className="min-w-0 flex-1">
               <h3 className="truncate text-xl font-bold leading-tight tracking-tight text-[#F4F1EA]">
                 {track ? track.title : 'Nothing playing'}
@@ -692,17 +690,15 @@ export function NowPlayingSheet() {
                 pulse('tap');
                 void toggleLike(track);
               }}
-              className={`v-glass-tile press flex h-10 w-10 shrink-0 items-center justify-center rounded-full disabled:opacity-40 ${
-                isLiked
-                  ? 'border-[rgba(var(--accent-rgb,228,190,120),0.45)] bg-[rgba(var(--accent-rgb,228,190,120),0.18)] text-[var(--accent-gold,#E4BE78)]'
-                  : 'text-[#A5A29B] hover:text-[#F4F1EA]'
+              className={`press flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#292a2c] disabled:opacity-40 ${
+                isLiked ? 'text-[#ff783c]' : 'text-[#9a9b9e] hover:text-[#f2f2f0]'
               }`}
             >
               <Heart className="h-5 w-5" strokeWidth={1.6} fill={isLiked ? 'currentColor' : 'none'} />
             </button>
           </div>
 
-          <div className="shrink-0 px-1">
+          <div className="np-waveform shrink-0 px-1">
             <Waveform
               trackId={track?.id}
               positionMs={positionMs}
@@ -716,7 +712,7 @@ export function NowPlayingSheet() {
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center justify-between px-1">
+          <div className="np-transport flex shrink-0 items-center justify-between px-1">
             <button
               type="button"
               aria-label="Toggle shuffle"
@@ -749,7 +745,7 @@ export function NowPlayingSheet() {
                 pulse('play');
                 void togglePlayPause();
               }}
-              className="v-accent-btn press flex h-16 w-16 items-center justify-center rounded-full [@media(min-height:720px)]:h-[72px] [@media(min-height:720px)]:w-[72px]"
+              className="sig-play press h-16 w-16 [@media(min-height:720px)]:h-[72px] [@media(min-height:720px)]:w-[72px]"
             >
               {isLoading ? (
                 <Loader2 className="h-7 w-7 animate-spin" strokeWidth={1.7} />
@@ -793,7 +789,7 @@ export function NowPlayingSheet() {
             </button>
           </div>
 
-          <div className="flex h-10 shrink-0 items-center gap-3 rounded-full border border-white/[0.10] bg-white/[0.05] px-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
+          <div className="np-volume flex h-10 shrink-0 items-center gap-3 rounded-lg bg-[#292a2c] px-3.5">
             <button
               type="button"
               aria-label={playback.volume === 0 ? 'Unmute' : 'Mute'}
@@ -815,7 +811,7 @@ export function NowPlayingSheet() {
               value={playback.volume}
               onChange={(e) => void changeVolume(Number(e.target.value))}
               style={{
-                background: `linear-gradient(to right, var(--accent-gold, #E4BE78) ${volumePct}%, rgba(255, 255, 255, 0.14) ${volumePct}%)`,
+                background: `linear-gradient(to right, #ff783c ${volumePct}%, rgba(255, 255, 255, 0.14) ${volumePct}%)`,
               }}
               className="cueform-range h-[3px] w-full rounded-full"
             />
@@ -824,37 +820,7 @@ export function NowPlayingSheet() {
             </span>
           </div>
 
-          <div className="flex shrink-0 items-stretch gap-1.5">
-            <button
-              type="button"
-              aria-label="Lyrics"
-              aria-pressed={false}
-              onClick={() => {
-                pulse('tap');
-                setDrawerTab('lyrics');
-              }}
-              className={`${chip} ${chipOff}`}
-            >
-              <MicVocal className="h-4 w-4" strokeWidth={1.6} />
-              <span className="max-w-full truncate text-[9.5px] font-medium leading-none">
-                Lyrics
-              </span>
-            </button>
-            <button
-              type="button"
-              aria-label="Queue"
-              aria-pressed={false}
-              onClick={() => {
-                pulse('tap');
-                setDrawerTab('queue');
-              }}
-              className={`${chip} ${chipOff}`}
-            >
-              <ListMusic className="h-4 w-4" strokeWidth={1.6} />
-              <span className="max-w-full truncate text-[9.5px] font-medium tabular-nums leading-none">
-                {playback.queue.length > 0 ? `Queue · ${playback.queue.length}` : 'Queue'}
-              </span>
-            </button>
+          <div className="np-secondary flex shrink-0 items-stretch gap-1.5">
             <button
               type="button"
               aria-label="Sleep timer"
@@ -940,6 +906,54 @@ export function NowPlayingSheet() {
               </span>
             </button>
           </div>
+        </div>
+      )}
+
+      {drawerTab !== 'none' && (
+        <div className="mx-auto flex w-full max-w-md shrink-0 items-center gap-3 px-4 pb-2 pt-1">
+          <TrackArt
+            src={track?.artworkUrl}
+            alt={track?.title}
+            className="h-11 w-11 shrink-0 rounded"
+            iconClassName="h-5 w-5"
+          />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-semibold">{track ? track.title : 'Nothing playing'}</p>
+            <p className="truncate text-xs text-[#9a9b9e]">{track?.artists.join(', ')}</p>
+          </div>
+          <button
+            type="button"
+            aria-label="Previous track"
+            disabled={!track}
+            onClick={() => void prev()}
+            className={`${side} disabled:opacity-40`}
+          >
+            <SkipBack className="h-5 w-5" fill="currentColor" strokeWidth={1.6} />
+          </button>
+          <button
+            type="button"
+            aria-label={isPlaying ? 'Pause' : 'Play'}
+            disabled={!track && playback.queue.length === 0}
+            onClick={() => void togglePlayPause()}
+            className="sig-play press h-11 w-11"
+          >
+            {isLoading ? (
+              <Loader2 className="h-5 w-5 animate-spin" strokeWidth={1.7} />
+            ) : isPlaying ? (
+              <Pause className="h-5 w-5" fill="currentColor" strokeWidth={1.7} />
+            ) : (
+              <Play className="h-5 w-5" fill="currentColor" strokeWidth={1.7} />
+            )}
+          </button>
+          <button
+            type="button"
+            aria-label="Next track"
+            disabled={!track && playback.queue.length === 0}
+            onClick={() => void next()}
+            className={`${side} disabled:opacity-40`}
+          >
+            <SkipForward className="h-5 w-5" fill="currentColor" strokeWidth={1.6} />
+          </button>
         </div>
       )}
 

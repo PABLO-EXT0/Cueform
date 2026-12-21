@@ -1,5 +1,5 @@
 import { Disc3, Library, ListMusic } from 'lucide-react';
-import { TabBar } from '../shared/TabBar';
+import { SignalNav } from './SignalNav';
 
 export type RemoteTab = 'now' | 'queue' | 'library';
 
@@ -11,5 +11,5 @@ const ITEMS = [
 
 /** Bottom navigation of the remote: Now Playing, Queue, Library. */
 export function RemoteBottomNav({ tab, onSelect }: { tab: RemoteTab; onSelect: (t: RemoteTab) => void }) {
-  return <TabBar label="Remote navigation" items={ITEMS} active={tab} onSelect={onSelect} />;
+  return <SignalNav label="Remote navigation" items={ITEMS} active={tab} onSelect={onSelect} />;
 }

@@ -1,3 +1,4 @@
+import { Shuffle } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { usePlayerStore } from '../../stores/usePlayerStore';
 import { clearPlayedLocal, restoreRemovedLocal, saveQueueAsLocalPlaylist } from '../../stores/localQueueActions';
@@ -14,6 +15,9 @@ export function QueuePanel({ compact = false, headerActions }: { compact?: boole
   const removeFromQueue = usePlayerStore((s) => s.removeFromQueue);
   const clearQueue = usePlayerStore((s) => s.clearQueue);
 
+  const shuffle = usePlayerStore((s) => s.playback.shuffle);
+  const toggleShuffle = usePlayerStore((s) => s.toggleShuffle);
+
   const activeIndex =
     queueIndex ??
     (currentTrack
@@ -26,7 +30,14 @@ export function QueuePanel({ compact = false, headerActions }: { compact?: boole
       currentIndex={activeIndex >= 0 ? activeIndex : null}
       positionMs={0}
       compact={compact}
-      headerActions={headerActions}
+      headerActions={
+        headerActions ??
+        (compact ? undefined : (
+          <button type="button" className="q-icon-btn" aria-label="Shuffle" aria-pressed={shuffle} onClick={() => void toggleShuffle()}>
+            <Shuffle className="h-[18px] w-[18px]" strokeWidth={1.7} />
+          </button>
+        ))
+      }
       emptyText="Queue is empty. Play or add tracks to build your up-next list."
       renderArt={(track, _kind, className) => <TrackArt src={track.artworkUrl} alt={track.title} className={className} />}
       onPlayIndex={(i) => void play(queue[i], queue)}

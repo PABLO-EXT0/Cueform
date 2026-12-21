@@ -130,7 +130,7 @@ export function ListeningStatsView() {
                   onClick={() => setPeriod(option.id)}
                   className={`min-h-[32px] rounded-[6px] px-2.5 py-1 text-xs font-medium transition-colors ${
                     active
-                      ? 'border border-[rgba(212,175,106,0.36)] bg-[#1C1B18] text-[#D4AF6A]'
+                      ? 'border border-[rgba(255,120,60,0.36)] bg-[#1C1B18] text-[#ff783c]'
                       : 'border border-transparent text-[#A09A8E] hover:text-[#F4F1EA]'
                   }`}
                 >
@@ -232,7 +232,7 @@ export function ListeningStatsView() {
                 </p>
               </div>
               {peakHour !== null && (
-                <span className="text-xs tabular-nums text-[#D4AF6A]">
+                <span className="text-xs tabular-nums text-[#ff783c]">
                   Peak at {formatHourLabel(peakHour)} ({maxHourlyPlays}{' '}
                   {maxHourlyPlays === 1 ? 'play' : 'plays'})
                 </span>
@@ -264,7 +264,7 @@ export function ListeningStatsView() {
                         style={{ height: `${heightPx}px` }}
                         className={`w-full rounded-t-[3px] transition-colors ${
                           isPeak
-                            ? 'bg-[#D4AF6A]'
+                            ? 'bg-[#ff783c]'
                             : count > 0
                               ? 'bg-[#3D372B] hover:bg-[#574D3A]'
                               : 'bg-[#1C1B18]'
@@ -319,7 +319,7 @@ export function ListeningStatsView() {
                           <div className="flex items-center gap-2.5">
                             <span
                               className={`w-5 shrink-0 text-xs font-medium tabular-nums ${
-                                idx === 0 ? 'text-[#D4AF6A]' : 'text-[#6D685E]'
+                                idx === 0 ? 'text-[#ff783c]' : 'text-[#6D685E]'
                               }`}
                             >
                               {idx + 1}
@@ -347,7 +347,7 @@ export function ListeningStatsView() {
                                 {item.track.artists.join(', ')}
                               </p>
                             </div>
-                            <span className="shrink-0 text-xs font-medium tabular-nums text-[#D4AF6A]">
+                            <span className="shrink-0 text-xs font-medium tabular-nums text-[#ff783c]">
                               {item.playCount}
                             </span>
                           </div>
@@ -355,7 +355,7 @@ export function ListeningStatsView() {
                             <div
                               style={{ width: `${barPct}%` }}
                               className={`h-full rounded-full ${
-                                idx === 0 ? 'bg-[#D4AF6A]' : 'bg-[#4A4439]'
+                                idx === 0 ? 'bg-[#ff783c]' : 'bg-[#4A4439]'
                               }`}
                             />
                           </div>
@@ -396,7 +396,7 @@ export function ListeningStatsView() {
                         <div className="flex items-center gap-2.5">
                           <span
                             className={`w-5 shrink-0 text-xs font-medium tabular-nums ${
-                              idx === 0 ? 'text-[#D4AF6A]' : 'text-[#6D685E]'
+                              idx === 0 ? 'text-[#ff783c]' : 'text-[#6D685E]'
                             }`}
                           >
                             {idx + 1}
@@ -421,7 +421,7 @@ export function ListeningStatsView() {
                               {formatListeningDuration(artist.totalMs)}
                             </p>
                           </div>
-                          <span className="shrink-0 text-xs font-medium tabular-nums text-[#D4AF6A]">
+                          <span className="shrink-0 text-xs font-medium tabular-nums text-[#ff783c]">
                             {artist.playCount}
                           </span>
                         </div>
@@ -429,7 +429,7 @@ export function ListeningStatsView() {
                           <div
                             style={{ width: `${barPct}%` }}
                             className={`h-full rounded-full ${
-                              idx === 0 ? 'bg-[#D4AF6A]' : 'bg-[#4A4439]'
+                              idx === 0 ? 'bg-[#ff783c]' : 'bg-[#4A4439]'
                             }`}
                           />
                         </div>
@@ -483,7 +483,7 @@ export function ListeningStatsView() {
                           <div className="flex items-center gap-2.5">
                             <span
                               className={`w-5 shrink-0 text-xs font-medium tabular-nums ${
-                                idx === 0 ? 'text-[#D4AF6A]' : 'text-[#6D685E]'
+                                idx === 0 ? 'text-[#ff783c]' : 'text-[#6D685E]'
                               }`}
                             >
                               {idx + 1}
@@ -508,7 +508,7 @@ export function ListeningStatsView() {
                                 {album.artists.join(', ') || 'Unknown artist'}
                               </p>
                             </div>
-                            <span className="shrink-0 text-xs font-medium tabular-nums text-[#D4AF6A]">
+                            <span className="shrink-0 text-xs font-medium tabular-nums text-[#ff783c]">
                               {album.playCount}
                             </span>
                           </div>
@@ -516,7 +516,7 @@ export function ListeningStatsView() {
                             <div
                               style={{ width: `${barPct}%` }}
                               className={`h-full rounded-full ${
-                                idx === 0 ? 'bg-[#D4AF6A]' : 'bg-[#4A4439]'
+                                idx === 0 ? 'bg-[#ff783c]' : 'bg-[#4A4439]'
                               }`}
                             />
                           </div>
@@ -550,7 +550,7 @@ function StatSummaryCard({
       <p className="text-xs text-[#A09A8E]">{label}</p>
       <p
         className={`mt-1.5 text-2xl font-semibold tracking-tight tabular-nums ${
-          accent ? 'text-[#D4AF6A]' : 'text-[#F4F1EA]'
+          accent ? 'text-[#ff783c]' : 'text-[#F4F1EA]'
         }`}
       >
         {value}

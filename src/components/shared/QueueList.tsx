@@ -1,5 +1,5 @@
-import { Check, ChevronDown, ListMusic, Save, Trash2, X } from 'lucide-react';
-import { useCallback, useRef, useState } from 'react';
+import { Check, ChevronDown, ListMusic, ListPlus, MoreHorizontal, Trash2, X } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Track } from '../../types';
 import { pulse } from '../../utils/pulse';
@@ -9,6 +9,7 @@ import { ReorderHandle, type DragState } from './ReorderHandle';
 import { Snackbar } from './Snackbar';
 import { SwipeRow } from './SwipeRow';
 import { dragShiftRows, formatRemainingLong, playedDropIndex, playNextTarget, summarizeQueue } from './uiMath';
+import './queue.css';
 
 export type QueueArtKind = 'current' | 'track';
 
@@ -29,10 +30,10 @@ export interface QueueListProps {
   onClearQueue: () => void;
   /** Resolves true when saved. Omit to hide "Save as playlist". */
   onSave?: (name: string) => Promise<boolean>;
-  /** Hide the big title + summary header (when embedded in another screen). */
+  /** Hide the title + summary and the now-playing card (when embedded in another screen). */
   compact?: boolean;
   emptyText?: string;
-  /** Right-aligned controls in the header row (desktop shuffle, etc.). */
+  /** Right-aligned controls in the header row (shuffle, etc.), next to the overflow menu. */
   headerActions?: ReactNode;
 }
 
@@ -42,12 +43,10 @@ interface Removed {
   key: number;
 }
 
-const chipBase = 'press flex h-[34px] shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-[12.5px] transition-colors disabled:opacity-40';
-
 /**
  * Queue screen body shared by the phone remote, the local phone queue and the desktop queue:
- * summary, Save / Clear played / Clear queue, played group, now-playing card, and the up-next list
- * with swipe actions, drag reorder and an Undo snackbar.
+ * slim "Up next" header with an overflow menu, played group, now-playing card (hidden inside the
+ * desktop stage) and flat rows with swipe actions, drag reorder and an Undo snackbar.
  */
 export function QueueList(props: QueueListProps) {
   const {
@@ -121,18 +120,17 @@ export function QueueList(props: QueueListProps) {
     return undefined;
   };
 
-  const renderRow = (track: Track, index: number, opts: { draggable: boolean; played?: boolean }) => (
+  const renderRow = (track: Track, index: number, played?: boolean) => (
     <QueueRow
       key={`${track.pluginId}:${track.id}:${index}`}
       track={track}
       index={index}
-      played={opts.played}
-      draggable={opts.draggable}
+      played={played}
       dragMin={upNextStart}
       dragMax={queue.length - 1}
       dropLine={dropLine(index)}
-      resolveTarget={opts.played ? (y) => playedDropTarget(y) : undefined}
-      onRequeue={opts.played && current !== null ? () => playNext(index) : undefined}
+      resolveTarget={played ? (y) => playedDropTarget(y) : undefined}
+      onRequeue={played && current !== null ? () => playNext(index) : undefined}
       shiftPx={drag && !draggingPlayed ? dragShiftRows(index, drag.from, drag.to) * drag.h : 0}
       renderArt={renderArt}
       onDrag={setDrag}
@@ -146,111 +144,88 @@ export function QueueList(props: QueueListProps) {
     />
   );
 
+  const actions = (
+    <div className="q-actions">
+      {headerActions}
+      <OverflowMenu
+        canClearPlayed={playedCount > 0}
+        canClearQueue={queue.length > 0}
+        onSave={onSave && queue.length > 0 ? () => setSaving(true) : undefined}
+        onClearPlayed={() => {
+          pulse('remove');
+          onClearPlayed();
+        }}
+        onClearQueue={() => {
+          pulse('remove');
+          onClearQueue();
+        }}
+      />
+    </div>
+  );
+
   return (
-    <div className="relative px-3 pb-3 pt-2 md:px-0">
-      {!compact && (
-        <header className="flex items-end justify-between gap-3 px-2 pt-1 md:px-0">
+    <div className="q-root">
+      {compact ? (
+        <div className="q-head q-head-compact">{actions}</div>
+      ) : (
+        <header className="q-head">
           <div>
-            <h2 className="text-[26px] font-bold leading-tight tracking-tight text-[#F4F1EA] md:text-[32px]">Queue</h2>
-            <p className="mt-0.5 text-[13px] text-[#A09A8E]">
+            <h2 className="q-title">Up next</h2>
+            <p className="q-sub">
               {summary.left} {summary.left === 1 ? 'track' : 'tracks'} left
               {queue.length > 0 && <> · {formatRemainingLong(summary.remainingMs)}</>}
             </p>
           </div>
-          {headerActions}
+          {actions}
         </header>
       )}
 
-      <div className="flex flex-wrap gap-2 px-2 pb-1 pt-3 md:px-0">
-        {onSave && (
-          <button
-            type="button"
-            disabled={queue.length === 0}
-            onClick={() => setSaving(true)}
-            className={`${chipBase} border-[rgba(212,175,106,0.36)] bg-[rgba(212,175,106,0.14)] text-[#D4AF6A] hover:bg-[rgba(212,175,106,0.2)]`}
-          >
-            <Save className="h-4 w-4" strokeWidth={1.6} />
-            Save as playlist
-          </button>
-        )}
-        <button
-          type="button"
-          disabled={playedCount === 0}
-          onClick={() => {
-            pulse('remove');
-            onClearPlayed();
-          }}
-          className={`${chipBase} border-[rgba(244,241,234,0.14)] bg-[#131210] text-[#F4F1EA] hover:bg-[#1C1B18]`}
-        >
-          <Check className="h-4 w-4" strokeWidth={1.6} />
-          Clear played
-        </button>
-        <button
-          type="button"
-          disabled={queue.length === 0}
-          onClick={() => {
-            pulse('remove');
-            onClearQueue();
-          }}
-          className={`${chipBase} border-[rgba(217,107,107,0.4)] bg-[#131210] text-[#D96B6B] hover:bg-[rgba(217,107,107,0.1)]`}
-        >
-          <Trash2 className="h-4 w-4" strokeWidth={1.6} />
-          Clear queue
-        </button>
-      </div>
-
       {staleNotice && (
-        <p role="status" className="mt-2 rounded-[var(--r-row)] bg-[#131210] px-3 py-2 text-xs text-[#D4A359]">
+        <p role="status" className="q-notice">
           The queue changed on the desktop. Showing the latest version; try again.
         </p>
       )}
 
       {queue.length === 0 ? (
-        <div className="flex flex-col items-center gap-2 p-10 text-sm text-[#6D685E]">
+        <div className="q-empty">
           <ListMusic className="h-8 w-8" strokeWidth={1.5} />
           {emptyText}
         </div>
       ) : (
         <>
           {playedCount > 0 && (
-            <div className="mt-2">
-              <button
-                type="button"
-                aria-expanded={showPlayed}
-                onClick={() => setShowPlayed((v) => !v)}
-                className="press -my-1 flex min-h-11 items-center gap-1 px-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#6D685E] hover:text-[#A09A8E]"
-              >
+            <div>
+              <button type="button" aria-expanded={showPlayed} onClick={() => setShowPlayed((v) => !v)} className="q-played-toggle press">
                 Played · {playedCount}
                 <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showPlayed ? 'rotate-180' : ''}`} strokeWidth={1.8} />
               </button>
-              {showPlayed && (
-                <ul className="space-y-0.5">
-                  {queue.slice(0, playedCount).map((t, i) => renderRow(t, i, { draggable: true, played: true }))}
-                </ul>
-              )}
+              {showPlayed && <ul className="q-list">{queue.slice(0, playedCount).map((t, i) => renderRow(t, i, true))}</ul>}
             </div>
           )}
 
-          {current !== null && queue[current] && (
-            <div className="mt-3 flex items-center gap-3 rounded-[var(--r-card)] border border-[rgba(212,175,106,0.36)] bg-[#131210] p-2.5 shadow-[var(--shadow-glow)]">
-              {renderArt(queue[current], 'current', 'h-12 w-12 shrink-0 rounded-[12px]')}
-              <span className="min-w-0 flex-1">
-                <span className="block text-[10.5px] font-bold uppercase tracking-[0.14em] text-[#D4AF6A]">Now playing</span>
-                <span className="block truncate text-[15px] font-semibold text-[#F4F1EA]">{queue[current].title}</span>
+          {!compact && current !== null && queue[current] && (
+            <div className="q-now">
+              {renderArt(queue[current], 'current', 'q-art')}
+              <span className="q-text">
+                <span className="q-now-label">Now playing</span>
+                <span className="q-name">{queue[current].title}</span>
               </span>
-              <span className="pr-1 text-xs tabular-nums text-[#6D685E]">{formatDurationMs(queue[current].durationMs)}</span>
+              <span className="q-dur">{formatDurationMs(queue[current].durationMs)}</span>
             </div>
           )}
 
-          <div className="mt-4 flex items-center justify-between px-2 md:px-0">
-            <h3 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#6D685E]">Up next</h3>
-            <span className="text-xs tabular-nums text-[#6D685E]">
-              {summary.left} {summary.left === 1 ? 'track' : 'tracks'}
-            </span>
-          </div>
-          <ul ref={upNextRef} className="mt-1 space-y-0.5" aria-label="Up next">
-            {queue.slice(upNextStart).map((t, i) => renderRow(t, upNextStart + i, { draggable: true }))}
+          <ul ref={upNextRef} className="q-list" aria-label="Up next">
+            {queue.slice(upNextStart).map((t, i) => renderRow(t, upNextStart + i))}
           </ul>
+
+          {onSave && (
+            <div className="q-foot">
+              <button type="button" className="q-link press" onClick={() => setSaving(true)}>
+                <ListPlus className="h-4 w-4" strokeWidth={1.6} />
+                Save as playlist
+              </button>
+            </div>
+          )}
         </>
       )}
 
@@ -268,7 +243,7 @@ export function QueueList(props: QueueListProps) {
         />
       )}
 
-      <div className="pointer-events-none sticky bottom-2 z-20 mt-2 space-y-2">
+      <div className="q-toasts pointer-events-none sticky bottom-2 z-20 mt-2 space-y-2">
         {note && <Snackbar message={note} onDismiss={() => setNote(null)} />}
         {removed && (
           <Snackbar
@@ -289,25 +264,110 @@ export function QueueList(props: QueueListProps) {
   );
 }
 
+/** "..." menu for the rarely used actions; Clear queue needs a second tap to confirm. */
+function OverflowMenu(props: {
+  canClearPlayed: boolean;
+  canClearQueue: boolean;
+  onSave?: () => void;
+  onClearPlayed: () => void;
+  onClearQueue: () => void;
+}) {
+  const { canClearPlayed, canClearQueue, onSave, onClearPlayed, onClearQueue } = props;
+  const [open, setOpen] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const close = useCallback(() => {
+    setOpen(false);
+    setConfirm(false);
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (!ref.current?.contains(e.target as Node)) close();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close();
+    };
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open, close]);
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        className="q-icon-btn"
+        aria-label="Queue actions"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => (open ? close() : setOpen(true))}
+      >
+        <MoreHorizontal className="h-[18px] w-[18px]" strokeWidth={1.7} />
+      </button>
+      {/* Always mounted (hidden when closed) so the actions stay in the markup. */}
+      {(
+        <div role="menu" aria-label="Queue actions" className="q-menu" hidden={!open}>
+          {onSave && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                close();
+                onSave();
+              }}
+            >
+              <ListPlus className="h-4 w-4" strokeWidth={1.6} />
+              Save as playlist
+            </button>
+          )}
+          <button
+            type="button"
+            role="menuitem"
+            disabled={!canClearPlayed}
+            onClick={() => {
+              close();
+              onClearPlayed();
+            }}
+          >
+            <Check className="h-4 w-4" strokeWidth={1.6} />
+            Clear played
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="q-danger"
+            disabled={!canClearQueue}
+            onClick={() => {
+              if (!confirm) {
+                setConfirm(true);
+                return;
+              }
+              close();
+              onClearQueue();
+            }}
+          >
+            <Trash2 className="h-4 w-4" strokeWidth={1.6} />
+            {confirm ? 'Tap again to clear queue' : 'Clear queue'}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function SaveSheet({ onClose, onSave }: { onClose: () => void; onSave: (name: string) => void }) {
   const [name, setName] = useState(() => `Queue ${new Date().toLocaleDateString()}`);
   const trimmed = name.trim();
   return (
     <ActionSheet label="Save as playlist" onClose={onClose}>
-      <h3 className="px-2 pb-3 text-base font-semibold text-[#F4F1EA]">Save queue as playlist</h3>
-      <input
-        aria-label="Playlist name"
-        value={name}
-        maxLength={100}
-        onChange={(e) => setName(e.target.value)}
-        className="min-h-12 w-full rounded-[var(--r-row)] border border-[rgba(244,241,234,0.14)] bg-[#131210] px-4 text-base text-[#F4F1EA] outline-none focus:border-[rgba(212,175,106,0.5)]"
-      />
-      <button
-        type="button"
-        disabled={!trimmed}
-        onClick={() => onSave(trimmed)}
-        className="press mt-3 min-h-12 w-full rounded-[var(--r-row)] bg-[#D4AF6A] text-base font-semibold text-[#14110A] disabled:opacity-40"
-      >
+      <h3 className="q-save-title">Save queue as playlist</h3>
+      <input aria-label="Playlist name" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} className="q-save-input" />
+      <button type="button" disabled={!trimmed} onClick={() => onSave(trimmed)} className="q-save-btn press">
         Save
       </button>
     </ActionSheet>
@@ -318,7 +378,6 @@ interface QueueRowProps {
   track: Track;
   index: number;
   played?: boolean;
-  draggable: boolean;
   dragMin: number;
   dragMax: number;
   /** Vertical shift while a sibling is dragged over this row. */
@@ -335,7 +394,7 @@ interface QueueRowProps {
   onRequeue?: () => void;
 }
 
-function QueueRow({ track, index, played, draggable, dragMin, dragMax, shiftPx, dropLine, resolveTarget, onRequeue, renderArt, onDrag, onPlay, onRemove, onPlayNext, onMove }: QueueRowProps) {
+function QueueRow({ track, index, played, dragMin, dragMax, shiftPx, dropLine, resolveTarget, onRequeue, renderArt, onDrag, onPlay, onRemove, onPlayNext, onMove }: QueueRowProps) {
   const [dragDy, setDragDy] = useState<number | null>(null);
   const rowRef = useRef<HTMLLIElement>(null);
   const dragging = dragDy !== null;
@@ -345,44 +404,14 @@ function QueueRow({ track, index, played, draggable, dragMin, dragMax, shiftPx, 
       ref={rowRef}
       onSwipeRemove={onRemove}
       onSwipePlayNext={played ? undefined : onPlayNext}
-      className={`${dragging ? 'z-10' : ''} ${dropLine === 'top' ? 'shadow-[inset_0_2px_0_#D4AF6A]' : dropLine === 'bottom' ? 'shadow-[inset_0_-2px_0_#D4AF6A]' : ''}`}
+      className={`${dragging ? 'z-10' : ''} ${dropLine === 'top' ? 'q-drop-top' : dropLine === 'bottom' ? 'q-drop-bottom' : ''}`}
       style={{
         transform: dragging ? `translateY(${dragDy}px)` : shiftPx ? `translateY(${shiftPx}px)` : undefined,
         transition: dragging ? 'none' : 'transform var(--dur-fast) var(--ease-cueform)',
       }}
-      surfaceClassName={`${dragging ? '!bg-[#1C1B18] shadow-[var(--shadow-pop)]' : 'hover:bg-[#131210]'} `}
+      surfaceClassName={dragging ? 'q-dragging' : ''}
     >
-      <button type="button" onClick={onPlay} className="press flex min-w-0 flex-1 items-center gap-3 rounded-[var(--r-row)] p-2 text-left">
-        <span className={`flex min-w-0 flex-1 items-center gap-3 ${played ? 'opacity-55' : ''}`}>
-        {renderArt(track, 'track', 'h-11 w-11 shrink-0 rounded-[10px]')}
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-[15px] font-semibold text-[#F4F1EA]">{track.title}</span>
-          <span className="block truncate text-[13px] text-[#A09A8E]">{track.artists.join(', ')}</span>
-        </span>
-        <span className="hidden pr-1 text-xs tabular-nums text-[#6D685E] md:block">{formatDurationMs(track.durationMs)}</span>
-        </span>
-      </button>
-      {played && (
-        <button
-          type="button"
-          aria-label={`Remove ${track.title} from queue`}
-          onClick={onRemove}
-          className="flex h-11 w-9 shrink-0 items-center justify-center text-[#6D685E] hover:text-[#D96B6B] active:text-[#D96B6B]"
-        >
-          <X className="h-4 w-4" strokeWidth={1.6} />
-        </button>
-      )}
-      {draggable && !played && (
-        <button
-          type="button"
-          aria-label={`Remove ${track.title} from queue`}
-          onClick={onRemove}
-          className="hidden h-11 w-9 shrink-0 items-center justify-center text-[#6D685E] transition-colors hover:text-[#D96B6B] md:flex"
-        >
-          <X className="h-4 w-4" strokeWidth={1.6} />
-        </button>
-      )}
-      {draggable ? (
+      <span className="q-handle flex">
         <ReorderHandle
           label={played ? `Move ${track.title} to up next` : `Reorder ${track.title}`}
           index={index}
@@ -399,16 +428,20 @@ function QueueRow({ track, index, played, draggable, dragMin, dragMax, shiftPx, 
           onMove={onMove}
           onRemove={onRemove}
         />
-      ) : (
-        <button
-          type="button"
-          aria-label={`Remove ${track.title} from queue`}
-          onClick={onRemove}
-          className="flex h-11 w-11 shrink-0 items-center justify-center text-[#6D685E] hover:text-[#D96B6B] active:text-[#D96B6B]"
-        >
-          <X className="h-4 w-4" strokeWidth={1.6} />
-        </button>
-      )}
+      </span>
+      <button type="button" onClick={onPlay} className="q-play press">
+        <span className={`flex min-w-0 flex-1 items-center gap-3 ${played ? 'q-played' : ''}`}>
+          {renderArt(track, 'track', 'q-art')}
+          <span className="q-text">
+            <span className="q-name">{track.title}</span>
+            <span className="q-artist">{track.artists.join(', ')}</span>
+          </span>
+          <span className="q-dur">{formatDurationMs(track.durationMs)}</span>
+        </span>
+      </button>
+      <button type="button" aria-label={`Remove ${track.title} from queue`} onClick={onRemove} className="q-remove">
+        <X className="h-4 w-4" strokeWidth={1.6} />
+      </button>
     </SwipeRow>
   );
 }

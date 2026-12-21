@@ -1,6 +1,6 @@
 import { Home, Library, ListMusic, Search, Settings } from 'lucide-react';
 import type { AppTab } from '../../stores/useNavigationStore';
-import { TabBar } from '../shared/TabBar';
+import { SignalNav } from './SignalNav';
 
 interface BottomNavProps {
   activeTab: AppTab;
@@ -26,7 +26,7 @@ export function BottomNav({
     { id: 'settings' as const, label: 'Settings', Icon: Settings },
   ];
   return (
-    <TabBar
+    <SignalNav
       label="Mobile navigation"
       items={items}
       active={activeTab}

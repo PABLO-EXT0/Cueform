@@ -46,7 +46,7 @@ function ReleaseGrid({
             key={`${album.pluginId}:${album.id}`}
             type="button"
             onClick={() => onOpenAlbum(album)}
-            className="rounded-[6px] border border-[rgba(244,241,234,0.08)] bg-[#131210] p-3 text-left transition-colors hover:border-[rgba(212,175,106,0.36)] hover:bg-[#1C1B18]"
+            className="rounded-[6px] border border-[rgba(244,241,234,0.08)] bg-[#131210] p-3 text-left transition-colors hover:border-[rgba(255,120,60,0.36)] hover:bg-[#1C1B18]"
           >
             <div className="mb-2.5 flex aspect-square items-center justify-center overflow-hidden rounded-[4px] bg-[#1C1B18]">
               {album.artworkUrl ? (
@@ -137,7 +137,7 @@ export function ArtistDetailView({
 
         <div className="min-w-0 flex-1 space-y-3">
           <div className="space-y-1">
-            <p className="text-xs font-medium text-[#D4AF6A]">Artist</p>
+            <p className="text-xs font-medium text-[#ff783c]">Artist</p>
             <h1 className="text-2xl font-semibold tracking-tight text-[#F4F1EA] md:text-3xl">
               {artist?.name ?? 'Loading artist'}
             </h1>
@@ -153,7 +153,7 @@ export function ArtistDetailView({
               type="button"
               disabled={topTracks.length === 0}
               onClick={() => void play(topTracks[0], topTracks)}
-              className="inline-flex min-h-[40px] items-center gap-2 rounded-full bg-[#D4AF6A] px-5 py-2 text-sm font-semibold text-[#14110A] transition-colors hover:bg-[#E0BD7C] disabled:opacity-40"
+              className="inline-flex min-h-[40px] items-center gap-2 rounded-full bg-[#ff783c] px-5 py-2 text-sm font-semibold text-[#161719] transition-colors hover:bg-[#ff8f5c] disabled:opacity-40"
             >
               <Play className="h-4 w-4 fill-current" strokeWidth={1.5} />
               <span>Play top songs</span>
@@ -166,7 +166,7 @@ export function ArtistDetailView({
                 onClick={() => void toggleSaveArtist(artist)}
                 className={`inline-flex min-h-[40px] items-center gap-2 rounded-full border px-4 py-2 text-sm font-medium transition-colors ${
                   isSaved
-                    ? 'border-[rgba(212,175,106,0.36)] bg-[rgba(212,175,106,0.14)] text-[#D4AF6A]'
+                    ? 'border-[rgba(255,120,60,0.36)] bg-[rgba(255,120,60,0.14)] text-[#ff783c]'
                     : 'border-[rgba(244,241,234,0.08)] bg-[#1C1B18] text-[#F4F1EA] hover:bg-[#24221E]'
                 }`}
               >
