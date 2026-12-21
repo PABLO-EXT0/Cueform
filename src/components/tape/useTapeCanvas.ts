@@ -134,7 +134,7 @@ export function useTapeCanvas(ref: RefObject<HTMLCanvasElement | null>, { axis, 
       redraw();
     });
     themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-    void document.fonts?.load('condensed 750 19px Archivo').then(redraw, () => undefined);
+    void Promise.all(['750 19px "Archivo Condensed"', '600 13px Archivo'].map((f) => document.fonts.load(f))).then(redraw, () => undefined);
     return () => {
       cancelAnimationFrame(raf);
       stops.forEach((stop) => stop());

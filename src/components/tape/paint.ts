@@ -54,7 +54,7 @@ export function fit(canvas: HTMLCanvasElement): { ctx: Ctx; w: number; h: number
 }
 
 const font = (x: Ctx, weight: number, size: number, condensed = true): void => {
-  x.font = `${condensed ? 'condensed ' : ''}${weight} ${size}px Archivo, system-ui, sans-serif`;
+  x.font = `${weight} ${size}px ${condensed ? '"Archivo Condensed"' : 'Archivo'}, system-ui, sans-serif`;
 };
 
 function clip(x: Ctx, text: string, width: number): string {
