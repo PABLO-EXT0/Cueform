@@ -198,6 +198,11 @@ export function App() {
   }, [theme, settingsLoaded, inTauri]);
   const toggleTheme = () => void setTheme(dark ? 'light' : 'dark');
 
+  // The sheet exists only on phones: widening the window must not leave it open and unseen.
+  useEffect(() => {
+    if (!isMobileLayout) usePlayerStore.getState().closeNowPlaying();
+  }, [isMobileLayout]);
+
   const rootRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (isMobileLayout || !rootRef.current) return;
@@ -209,6 +214,7 @@ export function App() {
     const onKey = (e: KeyboardEvent) => {
       if (e.code !== 'Space' || e.repeat || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.target instanceof Element && e.target.closest(SPACE_OWNERS)) return;
+      if (document.querySelector('[aria-modal="true"]')) return;
       const player = usePlayerStore.getState();
       if (!player.playback.currentTrack && player.playback.queue.length === 0) return;
       e.preventDefault();
@@ -420,6 +426,11 @@ export function App() {
       : `artist:${detailRoute.artistId}`
     : activeTab;
 
+  const mainRef = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    mainRef.current?.scrollTo(0, 0);
+  }, [screenKey]);
+
   function renderMainContent() {
     if (detailRoute?.kind === 'album') {
       return (
@@ -555,6 +566,7 @@ export function App() {
       {/* Not a stacking context: toasts must be able to rise above full-screen sheets. */}
       <div className="relative flex min-h-0 flex-1 flex-col">
         <main
+          ref={mainRef}
           className={`min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain ${
             showRemotePanel ? 'flex flex-col' : ''
           }`}

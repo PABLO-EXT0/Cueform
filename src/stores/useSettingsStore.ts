@@ -32,7 +32,6 @@ import type {
   StreamQuality,
   Track,
 } from '../types';
-import { clearArtworkAmbientCache } from '../utils/extractArtworkColor';
 import { useSyncStore } from './useSyncStore';
 import { mediaKey, toErrorMessage } from './utils';
 
@@ -794,7 +793,6 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => {
     clearImageCache: async () => {
       set({ error: null });
       try {
-        clearArtworkAmbientCache();
         if (typeof globalThis !== 'undefined' && 'caches' in globalThis) {
           const cacheStorage = globalThis.caches;
           const keys = await cacheStorage.keys();

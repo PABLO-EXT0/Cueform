@@ -20,6 +20,7 @@ function bounded<V>(max: number) {
   const map = new Map<string, V>();
   return {
     get: (k: string) => map.get(k),
+    drop: (k: string) => map.delete(k),
     has: (k: string) => map.has(k),
     set: (k: string, v: V) => {
       if (!map.has(k) && map.size >= max) map.delete(map.keys().next().value as string);
@@ -28,6 +29,7 @@ function bounded<V>(max: number) {
   };
 }
 
+export const RETRY_MS = 60_000;
 const covers = bounded<HTMLImageElement>(200);
 
 /** The cover, once it has loaded. */
@@ -39,6 +41,8 @@ export function coverOf(track: Track): HTMLImageElement | null {
     img = new Image();
     img.decoding = 'async';
     img.onload = tapeDataChanged;
+    // Offline now does not mean offline for good: allow another try later.
+    img.onerror = () => setTimeout(() => covers.drop(url), RETRY_MS);
     img.src = url;
     covers.set(url, img);
   }

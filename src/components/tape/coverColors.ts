@@ -122,7 +122,10 @@ export function coverColors(url: string | undefined, seed: string, onReady?: () 
       done(fallbackColors(seed));
     }
   };
-  img.onerror = () => done(fallbackColors(seed));
+  img.onerror = () => {
+    done(fallbackColors(seed));
+    setTimeout(() => cache.delete(url), 60_000);
+  };
   img.src = url;
   return fallbackColors(seed);
 }

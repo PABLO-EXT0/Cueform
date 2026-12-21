@@ -96,8 +96,10 @@ export function formatSpan(ms: number): string {
 }
 
 /** What happens after the last song, in words. */
-export function afterTheEnd(repeat: RepeatMode, autoplay: boolean): string {
+export function afterTheEnd(repeat: RepeatMode, autoplay: boolean, shuffle = false): string {
   if (repeat === 'one') return 'This song keeps repeating';
+  // The player draws the next song at random from the whole queue, so there is no fixed end.
+  if (shuffle) return 'Shuffle keeps picking from these songs';
   if (repeat === 'all') return 'Then the queue starts again';
   return autoplay ? 'Then similar songs keep playing' : 'The music stops here';
 }

@@ -231,6 +231,8 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
             prev.repeatMode === playback.repeatMode &&
             prev.queueIndex === playback.queueIndex &&
             prev.queue.length === playback.queue.length &&
+            // Another device can reorder the queue without changing its length.
+            prev.queue.every((t, i) => t.id === playback.queue[i].id && t.pluginId === playback.queue[i].pluginId) &&
             prev.currentTrack?.id === playback.currentTrack?.id &&
             prev.currentTrack?.pluginId === playback.currentTrack?.pluginId &&
             prev.currentStream?.url === playback.currentStream?.url &&

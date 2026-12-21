@@ -43,6 +43,7 @@ import { TrackArt } from '../shared/TrackArt';
 import { classifyArtSwipe } from '../shared/uiMath';
 import { VideoStage } from '../shared/VideoStage';
 import { useCoverColors } from '../tape/coverColors';
+import { TapeStrip } from '../tape/TapeStrip';
 import { UprightTape } from '../tape/UprightTape';
 import { BottomNav } from './BottomNav';
 import './signal.css';
@@ -572,8 +573,11 @@ export function NowPlayingSheet() {
         <div className="np-playing">
           <div className="np-stage">
             {video ? (
-              <div className="flex h-full items-center justify-center bg-soft px-3 pt-12" {...sheetSwipe}>
-                <VideoStage className="w-full overflow-hidden rounded-md bg-canvas" />
+              <div className="flex h-full flex-col bg-soft">
+                <div className="flex min-h-0 flex-1 items-center justify-center px-3 pt-12" {...sheetSwipe}>
+                  <VideoStage className="w-full overflow-hidden rounded-md bg-canvas" />
+                </div>
+                <TapeStrip mini />
               </div>
             ) : (
               <UprightTape />

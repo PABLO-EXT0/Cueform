@@ -1,5 +1,6 @@
 import type { Track } from '../../types';
 import { create } from 'zustand';
+import { keyOf } from './tapeData';
 import { usePlayerStore } from '../../stores/usePlayerStore';
 import { useSelectionStore } from '../../stores/useSelectionStore';
 import { useToastStore } from '../../stores/useToastStore';
@@ -36,6 +37,16 @@ export async function insertAt(tracks: Track[], index: number): Promise<void> {
   for (let k = 0; k < arrived; k += 1) {
     await reorderQueue(length + k, index + k);
   }
+}
+
+/** Where the gap is by now: loading an album takes time and the queue can move on meanwhile. */
+function placeNow(index: number, before: Track | undefined): number {
+  const { queue, queueIndex } = usePlayerStore.getState().playback;
+  if (!before) return queue.length;
+  const next = (queueIndex ?? -1) + 1;
+  if (queue[index] && keyOf(queue[index]) === keyOf(before)) return Math.max(index, next);
+  const found = queue.findIndex((t, i) => i >= next && keyOf(t) === keyOf(before));
+  return found >= 0 ? found : Math.max(next, Math.min(index, queue.length));
 }
 
 interface Target {
@@ -97,6 +108,7 @@ export function installTapeDrag(root: HTMLElement): () => void {
     window.addEventListener('click', swallow, { capture: true, once: true });
     setTimeout(() => window.removeEventListener('click', swallow, true), 0);
     if (index === null) return;
+    const before = usePlayerStore.getState().playback.queue[index];
     void (async () => {
       try {
         const tracks = await s.source.load();
@@ -104,7 +116,7 @@ export function installTapeDrag(root: HTMLElement): () => void {
           useToastStore.getState().showToast('No songs found to add');
           return;
         }
-        await insertAt(tracks, index);
+        await insertAt(tracks, placeNow(index, before));
         useToastStore.getState().showToast(tracks.length === 1 ? `Added "${tracks[0].title}"` : `Added ${tracks.length} songs`);
       } catch {
         useToastStore.getState().showToast(`Could not add "${s.source.label}"`);

@@ -53,6 +53,7 @@ export function TopNav({ dark, onToggleTheme, onOpenRemote, catalogName }: TopNa
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return;
+      if (document.querySelector('[aria-modal="true"]')) return;
       e.preventDefault();
       openSearch();
     };
@@ -96,7 +97,10 @@ export function TopNav({ dark, onToggleTheme, onOpenRemote, catalogName }: TopNa
         aria-current={activeTab === 'search' && !detailOpen ? 'page' : undefined}
         title={catalogName ? `Search ${catalogName}` : 'Search'}
         onClick={openSearch}
-        className="ml-auto flex h-[42px] min-w-0 max-w-[380px] flex-1 items-center gap-2.5 rounded-md bg-soft px-3 text-left text-ink-2 hover:bg-soft-2"
+        className={`ml-auto flex h-[42px] min-w-0 max-w-[380px] flex-1 items-center gap-2.5 rounded-md bg-soft px-3 text-left text-ink-2 hover:bg-soft-2 ${
+          // The search page has its own field; two would be one too many.
+          activeTab === 'search' && !detailOpen ? 'invisible' : ''
+        }`}
       >
         <Search className="h-[18px] w-[18px] shrink-0 text-ink" strokeWidth={1.8} />
         <span className="topbar-find-long min-w-0 flex-1 truncate text-base">Search songs, albums, artists</span>

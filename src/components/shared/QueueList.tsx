@@ -18,6 +18,8 @@ export interface QueueListProps {
   /** Index of the playing track, or null. */
   currentIndex: number | null;
   positionMs: number;
+  /** The player picks at random, so rows have no known start time. */
+  shuffle?: boolean;
   /** Playback speed, so the clock times match how fast the music really runs. */
   speed?: number;
   /** Shown when an edit was rejected because the queue changed elsewhere (remote). */
@@ -56,6 +58,7 @@ export function QueueList(props: QueueListProps) {
     currentIndex: current,
     positionMs,
     speed = 1,
+    shuffle = false,
     staleNotice,
     renderArt,
     onPlayIndex,
@@ -140,7 +143,7 @@ export function QueueList(props: QueueListProps) {
       track={track}
       index={index}
       played={played}
-      when={played ? 'Played' : clockAt(layout.starts[index], speed)}
+      when={played ? 'Played' : shuffle ? '' : clockAt(layout.starts[index], speed)}
       dragMin={upNextStart}
       dragMax={queue.length - 1}
       dropLine={dropLine(index)}
@@ -190,7 +193,7 @@ export function QueueList(props: QueueListProps) {
             <h1 className="q-title">Queue</h1>
             {queue.length > 0 && (
               <p className="q-sub">
-                Ends at {endsAt}, {summary.left} {summary.left === 1 ? 'song' : 'songs'} left
+                {shuffle ? 'Shuffle is on' : `Ends at ${endsAt}`}, {summary.left} {summary.left === 1 ? 'song' : 'songs'} left
               </p>
             )}
           </div>
@@ -490,8 +493,8 @@ function QueueRow({ track, index, played, when, isFirst, isLast, dragMin, dragMa
           <span className="q-text">
             <span className="q-name">{track.title}</span>
             <span className="q-artist">
-              {!played && <span className="q-wide">Plays at </span>}
-              {when}, {track.artists.join(', ')}
+              {!played && when && <span className="q-wide">Plays at </span>}
+              {when && `${when}, `}{track.artists.join(', ')}
             </span>
           </span>
         </span>

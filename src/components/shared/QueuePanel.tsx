@@ -40,6 +40,7 @@ export function QueuePanel({ compact = false, headerActions }: { compact?: boole
       currentIndex={activeIndex >= 0 ? activeIndex : null}
       positionMs={playheadMs()}
       speed={speed}
+      shuffle={shuffle}
       compact={compact}
       headerActions={
         headerActions ??

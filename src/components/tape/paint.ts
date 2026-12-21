@@ -259,6 +259,8 @@ export function paintUprightTape(canvas: HTMLCanvasElement, scene: Scene, pps: n
   x.textBaseline = 'alphabetic';
   x.textAlign = 'left';
 
+  /** Right edge of the line being sung, so the marker does not cross it out. */
+  let sungTo = 0;
   playback.queue.forEach((track, i) => {
     let t = Y(layout.starts[i]);
     let b = t + (layout.lengths[i] / 1000) * pps;
@@ -302,7 +304,7 @@ export function paintUprightTape(canvas: HTMLCanvasElement, scene: Scene, pps: n
     x.fillText(clip(x, track.artists.join(', '), w - tx - 16), tx, ct + (wordy ? 64 : 47));
     if (!wordy && b - t > 96) {
       font(x, 600, 14, false);
-      x.fillText(i > index ? `Plays at ${clockAt(layout.starts[i], speed)}` : i === index ? 'Playing now' : 'Played', tx, ct + 69);
+      x.fillText(i > index ? playback.shuffle ? 'In the shuffle' : `Plays at ${clockAt(layout.starts[i], speed)}` : i === index ? 'Playing now' : 'Played', tx, ct + 69);
     }
 
     if (wordy) {
@@ -321,7 +323,9 @@ export function paintUprightTape(canvas: HTMLCanvasElement, scene: Scene, pps: n
           x.globalAlpha = alpha * (k === on ? 1 : 0.8);
           x.fillStyle = c.ink;
           font(x, k === on ? 850 : 600, size);
-          x.fillText(clip(x, line.text, w - 34), 17, y + 8);
+          const shown = clip(x, line.text, w - 34);
+          x.fillText(shown, 17, y + 8);
+          if (k === on) sungTo = 17 + x.measureText(shown).width + 14;
         });
       } else {
         font(x, 600, 18, false);
@@ -367,7 +371,12 @@ export function paintUprightTape(canvas: HTMLCanvasElement, scene: Scene, pps: n
   if (index >= 0) {
     const y = Y(0);
     x.fillStyle = theme.acc;
-    x.fillRect(0, y - 1.5, w, 3);
+    if (sungTo > 0) {
+      x.fillRect(0, y - 1.5, 10, 3);
+      x.fillRect(Math.min(sungTo, w - 30), y - 1.5, w, 3);
+    } else {
+      x.fillRect(0, y - 1.5, w, 3);
+    }
     diamond(x, w - 14, y, 8);
   }
 }

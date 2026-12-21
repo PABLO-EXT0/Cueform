@@ -4,9 +4,9 @@ import { usePlayerStore } from '../../stores/usePlayerStore';
 import { useSettingsStore } from '../../stores/useSettingsStore';
 import { triggerHaptic } from '../../utils/haptics';
 import { formatDurationMs } from '../shared/format';
-import { type Scene, readTheme } from './paint';
+import { type Scene, type Theme, readTheme } from './paint';
 import { currentIndexOf, playheadMs } from './playhead';
-import { onTapeData } from './tapeData';
+import { keyOf, onTapeData } from './tapeData';
 import { afterTheEnd, clockAt, dropIndex, layoutTape, reorderTarget, sleepMinutesAt, sleepPoint, songAt } from './tapeMath';
 
 type Paint = (canvas: HTMLCanvasElement, scene: Scene, pps: number, offset: number, head: number) => void;
@@ -26,6 +26,11 @@ interface Press {
   kind: 'pan' | 'scrub' | 'sleep' | 'lift' | 'maybe-lift';
   at: number;
   offset: number;
+  cross: number;
+  pointer: number;
+  /** The playing song and the pressed one, to notice when the queue moves on mid-gesture. */
+  playing: string;
+  songKey: string;
   /** Position in the playing song when the press began. */
   baseMs: number;
   song: number;
@@ -47,6 +52,7 @@ export function useTapeCanvas(ref: RefObject<HTMLCanvasElement | null>, { axis, 
   const dirty = useRef(true);
   const [away, setAway] = useState(false);
   const [tip, setTip] = useState<{ x: number; text: string } | null>(null);
+  const theme = useRef<Theme | null>(null);
   const live = useRef({ pps, paint, onZoom, head, axis });
   live.current = { pps, paint, onZoom, head, axis };
 
@@ -61,11 +67,11 @@ export function useTapeCanvas(ref: RefObject<HTMLCanvasElement | null>, { axis, 
         layout,
         index,
         speed,
-        theme: readTheme(),
+        theme: (theme.current ??= readTheme()),
         held: held.current,
         gap: gap.current,
         sleepMs: preview.current.sleepMs ?? sleepPoint(sleepTimer, layout, index, speed),
-        endText: afterTheEnd(playback.repeatMode, autoplay),
+        endText: afterTheEnd(playback.repeatMode, autoplay, playback.shuffle && playback.queue.length > 1),
       };
     },
     redraw() {
@@ -111,7 +117,7 @@ export function useTapeCanvas(ref: RefObject<HTMLCanvasElement | null>, { axis, 
       raf = requestAnimationFrame(frame);
       const playing = usePlayerStore.getState().playback.status === 'playing';
       // Half a pixel of travel is the smallest step worth a redraw.
-      const every = playing ? Math.max(16, Math.min(500, 500 / live.current.pps)) : 1000;
+      const every = playing ? Math.max(33, Math.min(500, 500 / live.current.pps)) : 1000;
       if (!dirty.current && t - last < every) return;
       dirty.current = false;
       last = t;
@@ -123,14 +129,17 @@ export function useTapeCanvas(ref: RefObject<HTMLCanvasElement | null>, { axis, 
     const stops = [usePlayerStore.subscribe(redraw), useSettingsStore.subscribe(redraw), onTapeData(redraw)];
     const size = new ResizeObserver(redraw);
     size.observe(canvas);
-    const theme = new MutationObserver(redraw);
-    theme.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    const themeWatch = new MutationObserver(() => {
+      theme.current = null;
+      redraw();
+    });
+    themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
     void document.fonts?.load('condensed 750 19px Archivo').then(redraw, () => undefined);
     return () => {
       cancelAnimationFrame(raf);
       stops.forEach((stop) => stop());
       size.disconnect();
-      theme.disconnect();
+      themeWatch.disconnect();
     };
   }, [ref]);
 
@@ -148,6 +157,11 @@ export function useTapeCanvas(ref: RefObject<HTMLCanvasElement | null>, { axis, 
       dirty.current = true;
       setAway(Math.abs(offset.current) > 30);
     };
+    const across = (e: PointerEvent) => (live.current.axis === 'x' ? e.clientY : e.clientX);
+    const playingKey = () => {
+      const { currentTrack, queueIndex } = usePlayerStore.getState().playback;
+      return currentTrack ? `${queueIndex}:${keyOf(currentTrack)}` : '';
+    };
     const lift = () => {
       if (press && press.song > a.scene().index) {
         press.kind = 'lift';
@@ -158,7 +172,8 @@ export function useTapeCanvas(ref: RefObject<HTMLCanvasElement | null>, { axis, 
     };
 
     const down = (e: PointerEvent) => {
-      if (e.button !== 0) return;
+      // One finger at a time: a second one must not take over the gesture.
+      if (e.button !== 0 || press) return;
       const s = a.scene();
       if (s.playback.queue.length === 0) return;
       const ms = a.msAt(e.clientX, e.clientY);
@@ -171,7 +186,11 @@ export function useTapeCanvas(ref: RefObject<HTMLCanvasElement | null>, { axis, 
       press = {
         kind: onSleep ? 'sleep' : onHead ? 'scrub' : mouse && song > s.index ? 'maybe-lift' : 'pan',
         at: along(e),
+        cross: across(e),
+        pointer: e.pointerId,
         offset: offset.current,
+        playing: playingKey(),
+        songKey: s.playback.queue[song] ? keyOf(s.playback.queue[song]) : '',
         baseMs: playheadMs(),
         song,
         moved: false,
@@ -186,7 +205,13 @@ export function useTapeCanvas(ref: RefObject<HTMLCanvasElement | null>, { axis, 
         if (e.pointerType === 'mouse' && live.current.axis === 'x' && canvas.clientHeight > 80) hover(e);
         return;
       }
+      if (e.pointerId !== press.pointer) return;
       const d = along(e) - press.at;
+      // A swipe across the tape is not a tap.
+      if (Math.abs(across(e) - press.cross) > 14 && press.kind !== 'lift') {
+        press.moved = true;
+        clearTimeout(press.timer);
+      }
       if (!press.moved && press.kind !== 'lift' && Math.abs(d) < 6) return;
       if (!press.moved) {
         press.moved = true;
@@ -210,8 +235,8 @@ export function useTapeCanvas(ref: RefObject<HTMLCanvasElement | null>, { axis, 
 
     const finish = (e: PointerEvent, cancelled: boolean) => {
       const q = press;
+      if (!q || e.pointerId !== q.pointer) return;
       press = null;
-      if (!q) return;
       clearTimeout(q.timer);
       const store = usePlayerStore.getState();
       const { scrubMs, sleepMs } = preview.current;
@@ -223,14 +248,16 @@ export function useTapeCanvas(ref: RefObject<HTMLCanvasElement | null>, { axis, 
       dirty.current = true;
       if (cancelled) return;
       if (q.kind === 'lift') {
-        if (from >= 0 && to !== null) {
+        const { queue } = store.playback;
+        // The queue may have changed under the finger: only move the song that was picked up.
+        if (from >= 0 && to !== null && queue[from] && keyOf(queue[from]) === q.songKey) {
           const target = reorderTarget(from, to);
-          if (target !== from) void store.reorderQueue(from, target);
+          if (target !== from && target > currentIndexOf(store.playback) && from > currentIndexOf(store.playback)) void store.reorderQueue(from, target);
         }
         return;
       }
       if (q.moved) {
-        if (scrubMs !== null) void store.seek(Math.round(scrubMs));
+        if (scrubMs !== null && playingKey() === q.playing) void store.seek(Math.round(scrubMs));
         if (sleepMs !== null) void store.setSleepTimer({ minutes: sleepMinutesAt(sleepMs, useSettingsStore.getState().playbackSpeed) });
         return;
       }
@@ -251,7 +278,7 @@ export function useTapeCanvas(ref: RefObject<HTMLCanvasElement | null>, { axis, 
       const x = Math.max(110, Math.min(r.width - 110, e.clientX - r.left));
       if (!hit) setTip(null);
       else if (hit.index === s.index) setTip({ x, text: `Go to ${formatDurationMs(hit.intoMs)}` });
-      else if (hit.index > s.index) setTip({ x, text: `Plays at ${clockAt(s.layout.starts[hit.index], s.speed)}. Drag to move` });
+      else if (hit.index > s.index) setTip({ x, text: s.playback.shuffle ? 'Click to play. Drag to move' : `Plays at ${clockAt(s.layout.starts[hit.index], s.speed)}. Drag to move` });
       else setTip({ x, text: 'Click to play again' });
     };
 
