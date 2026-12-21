@@ -48,7 +48,7 @@ export function UprightTape() {
         </p>
       )}
       {track && (
-        <div role="group" aria-label="Tape zoom" className="seg absolute right-2.5 top-2.5 bg-canvas shadow-lg">
+        <div role="group" aria-label="Tape zoom" className="seg absolute right-2.5 top-2.5 bg-canvas shadow-lg [&>button]:!min-h-11">
           {VIEWS.map((v) => (
             <button key={v.label} type="button" aria-pressed={pps === v.pps} onClick={() => setPps(v.pps)}>
               {v.label}
@@ -57,7 +57,7 @@ export function UprightTape() {
         </div>
       )}
       {away && (
-        <button type="button" onClick={api.toNow} className="v-btn v-btn-primary absolute bottom-3 left-1/2 min-h-11 -translate-x-1/2">
+        <button type="button" onClick={api.toNow} className="v-btn v-btn-primary absolute bottom-3 left-1/2 min-h-11 -translate-x-1/2 whitespace-nowrap !text-sm">
           Back to now
         </button>
       )}

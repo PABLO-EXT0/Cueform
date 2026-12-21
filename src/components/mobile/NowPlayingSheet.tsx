@@ -3,13 +3,15 @@ import {
   CheckCircle2,
   ChevronDown,
   Download,
+  Film,
   Gauge,
   Heart,
   ListPlus,
   Loader2,
+  ListMusic,
+  Mic2,
   Moon,
   MoreHorizontal,
-  MoreVertical,
   Pause,
   Play,
   RefreshCw,
@@ -22,7 +24,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { type ComponentProps, type TouchEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, type TouchEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { isTauriRuntime } from '../../services/tauri';
 import { useDownloadStore } from '../../stores/useDownloadStore';
 import { useLibraryStore } from '../../stores/useLibraryStore';
@@ -32,16 +34,17 @@ import { useSettingsStore } from '../../stores/useSettingsStore';
 import { mediaKey } from '../../stores/utils';
 import type { SleepTimerMode, SleepTimerState } from '../../types';
 import { pulse } from '../../utils/pulse';
-import { ActionSheet as BaseSheet, ActionSheetItem } from '../shared/ActionSheet';
-import { ArtGestures } from '../shared/ArtGestures';
+import { ActionSheet, ActionSheetItem } from '../shared/ActionSheet';
 import { formatDurationMs, formatStreamQualityBadge } from '../shared/format';
 import { LocalPlaylistPicker } from '../shared/LocalPlaylistPicker';
 import { PlaybackLogsModal } from '../shared/PlaybackLogsModal';
 import { QueuePanel } from '../shared/QueuePanel';
 import { TrackArt } from '../shared/TrackArt';
-import { applySeekDelta, formatRemainingMs } from '../shared/uiMath';
+import { classifyArtSwipe } from '../shared/uiMath';
 import { VideoStage } from '../shared/VideoStage';
-import { Waveform } from '../shared/Waveform';
+import { useCoverColors } from '../tape/coverColors';
+import { UprightTape } from '../tape/UprightTape';
+import { BottomNav } from './BottomNav';
 import './signal.css';
 
 type DrawerTab = 'none' | 'lyrics' | 'queue';
@@ -94,15 +97,6 @@ function formatRemainingCountdown(seconds: number): string {
   return `${mins}:${secs.toString().padStart(2, '0')}`;
 }
 
-/** ActionSheet portals to <body>, outside `.sig`, so re-scope the Signal tokens inside it. */
-function ActionSheet({ children, ...rest }: ComponentProps<typeof BaseSheet>) {
-  return (
-    <BaseSheet {...rest}>
-      <div className="sig">{children}</div>
-    </BaseSheet>
-  );
-}
-
 interface VerticalSwipeMeta {
   startX: number;
   startY: number;
@@ -111,8 +105,8 @@ interface VerticalSwipeMeta {
 }
 
 /**
- * Full-screen phone Now Playing in the Signal theme: Record Room vinyl sleeve artwork,
- * Playing / Lyrics / Queue segmented switch, Song | Video toggle and full transport.
+ * Full-screen phone Now Playing: the upright tape (or the video) over the transport,
+ * with Lyrics and Queue as separate views.
  */
 export function NowPlayingSheet() {
   const nowPlayingOpen = usePlayerStore((s) => s.nowPlayingOpen);
@@ -141,6 +135,8 @@ export function NowPlayingSheet() {
     (s) => s.selectAudioOutputDevice,
   );
   const openContextMenu = useNavigationStore((s) => s.openContextMenu);
+  const activeTab = useNavigationStore((s) => s.activeTab);
+  const setActiveTab = useNavigationStore((s) => s.setActiveTab);
 
   const inTauri = isTauriRuntime();
   const track = playback.currentTrack;
@@ -156,6 +152,11 @@ export function NowPlayingSheet() {
     track ? s.downloadsByKey[mediaKey(track.pluginId, track.id)] : undefined,
   );
   const downloadTrack = useDownloadStore((s) => s.downloadTrack);
+  const completedDownloads = useDownloadStore((s) => s.completedCount);
+  const colors = useCoverColors(
+    track?.artworkUrl,
+    track ? mediaKey(track.pluginId, track.id) : '',
+  );
   const cancelDownload = useDownloadStore((s) => s.cancelDownload);
 
   const [drawerTab, setDrawerTab] = useState<DrawerTab>('none');
@@ -167,6 +168,7 @@ export function NowPlayingSheet() {
   const lastRequestedTrackIdRef = useRef<string | null>(null);
   const bodyScrollRef = useRef<HTMLDivElement>(null);
   const swipeRef = useRef<VerticalSwipeMeta | null>(null);
+  const trackSwipeRef = useRef<{ x: number; y: number } | null>(null);
   const lyricLineRefs = useRef<Record<number, HTMLButtonElement | null>>({});
 
   const durationMs = playback.durationMs || track?.durationMs || 0;
@@ -322,6 +324,26 @@ export function NowPlayingSheet() {
     void loadAudioOutputDevices().finally(() => setDevicesLoading(false));
   }
 
+  // Sideways on the title changes song; up and down stays with the sheet's swipe to close.
+  function handleTrackSwipeEnd(e: TouchEvent<HTMLElement>): void {
+    const from = trackSwipeRef.current;
+    trackSwipeRef.current = null;
+    const touch = e.changedTouches[0];
+    if (!from || !touch) return;
+    const swipe = classifyArtSwipe(touch.clientX - from.x, touch.clientY - from.y);
+    if (swipe) {
+      pulse('skip');
+      void (swipe === 'next' ? next : prev)();
+    }
+  }
+
+  const sheetSwipe = {
+    onTouchStart: handleSwipeStart,
+    onTouchMove: handleSwipeMove,
+    onTouchEnd: handleSwipeEnd,
+    onTouchCancel: handleSwipeCancel,
+  };
+
   const downloadStatus = downloadItem?.status;
   const downloading = downloadStatus === 'queued' || downloadStatus === 'downloading';
   const downloaded = downloadStatus === 'completed';
@@ -334,51 +356,38 @@ export function NowPlayingSheet() {
     return null;
   }
 
-  const chip = 'sig-chip press px-1';
-  const chipOff = '';
-  const chipOn = 'is-on';
-  const side =
-    'press relative flex h-11 w-11 items-center justify-center rounded-lg transition-colors hover:bg-ink/[0.08] active:bg-ink/[0.12]';
+  const side = 'np-btn press';
   const repeatOn = playback.repeatMode !== 'off';
   const sleepOn = sleepTimer.mode !== 'off';
   const speedModified = Math.abs(playbackSpeed - 1) >= 0.01;
   const activeOutputLabel = audioDevices.find((d) => d.isActive && !d.isDefault)?.name;
+  const video = mediaMode === 'video';
+  const artists = track?.artists.join(', ');
 
   const speedSection = (
     <div className="space-y-2">
-      <p className="px-1 text-xs font-medium text-ink-2">Playback speed</p>
-      <div
-        role="group"
-        aria-label="Playback speed"
-        className="flex items-center gap-1 rounded-md border border-ink/[0.10] bg-ink/[0.05] p-1"
-      >
-        {PLAYBACK_SPEEDS.map((speed) => {
-          const active = Math.abs(playbackSpeed - speed) < 0.01;
-          return (
-            <button
-              key={speed}
-              type="button"
-              aria-pressed={active}
-              onClick={() => void useSettingsStore.getState().setPlaybackSpeed(speed)}
-              className={`flex-1 rounded-md border py-2 text-xs font-medium tabular-nums transition-colors ${
-                active
-                  ? 'border-acc/[0.36] bg-acc/[0.18] text-acc'
-                  : 'border-transparent text-ink-2 hover:text-ink'
-              }`}
-            >
-              {speed}x
-            </button>
-          );
-        })}
+      <p className="px-1 text-xs font-semibold text-ink-2">Playback speed</p>
+      <div role="group" aria-label="Playback speed" className="seg np-speeds bg-soft">
+        {PLAYBACK_SPEEDS.map((speed) => (
+          <button
+            key={speed}
+            type="button"
+            aria-pressed={Math.abs(playbackSpeed - speed) < 0.01}
+            onClick={() => void useSettingsStore.getState().setPlaybackSpeed(speed)}
+            className="tabular-nums"
+          >
+            {speed}×
+          </button>
+        ))}
       </div>
     </div>
   );
 
   const sleepSection = (
     <div className="space-y-2">
-      <p className="px-1 text-xs font-medium text-ink-2">Sleep timer</p>
+      <p className="px-1 text-xs font-semibold text-ink-2">Sleep timer</p>
       {sleepOn && (
-        <p className="rounded-[var(--r-row)] border border-acc/[0.36] bg-acc/[0.14] px-3 py-2 text-xs tabular-nums text-acc">
+        <p className="px-1 text-sm tabular-nums text-acc">
           {sleepTimer.mode === 'endOfTrack'
             ? 'Pauses at the end of the current track'
             : typeof sleepTimer.remainingSeconds === 'number'
@@ -400,11 +409,7 @@ export function NowPlayingSheet() {
                 void usePlayerStore.getState().setSleepTimer(option.mode);
                 setSheet('none');
               }}
-              className={`v-glass-tile press min-h-11 rounded-md px-4 text-sm ${
-                active
-                  ? 'border-acc/[0.42] bg-acc/[0.18] text-acc'
-                  : 'text-ink'
-              }`}
+              className={`v-btn min-h-11 !text-sm ${active ? 'v-btn-primary' : ''}`}
             >
               {option.label}
             </button>
@@ -414,21 +419,47 @@ export function NowPlayingSheet() {
     </div>
   );
 
+  const volumeSection = (
+    <div className="flex min-h-11 items-center gap-3">
+      <button
+        type="button"
+        aria-label={playback.volume === 0 ? 'Unmute' : 'Mute'}
+        onClick={() => void changeVolume(playback.volume === 0 ? 0.8 : 0)}
+        className="v-icon-btn h-11 w-11 shrink-0"
+      >
+        {playback.volume === 0 ? (
+          <VolumeX className="h-5 w-5" strokeWidth={1.8} />
+        ) : (
+          <Volume2 className="h-5 w-5" strokeWidth={1.8} />
+        )}
+      </button>
+      <input
+        type="range"
+        aria-label="Volume"
+        min={0}
+        max={1}
+        step={0.01}
+        value={playback.volume}
+        onChange={(e) => void changeVolume(Number(e.target.value))}
+        className="cueform-range np-range w-full"
+        style={{ '--fill': `${volumePct}%` } as CSSProperties}
+      />
+      <span className="w-8 text-right text-xs tabular-nums text-ink-2">{Math.round(volumePct)}</span>
+    </div>
+  );
+
   const audioOutputSection = (
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-2 px-1">
-        <p className="flex items-center gap-1.5 text-xs font-medium text-ink-2">
-          <Speaker className="h-3.5 w-3.5 text-acc" strokeWidth={1.6} />
-          <span>Audio output</span>
-        </p>
+        <p className="text-xs font-semibold text-ink-2">Audio output</p>
         <button
           type="button"
           aria-label="Refresh audio devices"
           disabled={!inTauri || devicesLoading}
           onClick={refreshAudioDevices}
-          className="v-glass-tile press flex h-8 w-8 items-center justify-center rounded-md text-ink-2 hover:text-ink disabled:opacity-40"
+          className="v-icon-btn h-11 w-11"
         >
-          <RefreshCw className={`h-3.5 w-3.5 ${devicesLoading ? 'animate-spin' : ''}`} strokeWidth={1.6} />
+          <RefreshCw className={`h-4 w-4 ${devicesLoading ? 'animate-spin' : ''}`} strokeWidth={1.8} />
         </button>
       </div>
       <ActionSheetItem
@@ -436,7 +467,7 @@ export function NowPlayingSheet() {
         onClick={() => void selectAudioOutputDevice(null)}
         trailing={
           !audioDevices.some((d) => d.isActive && !d.isDefault) ? (
-            <Check className="h-4 w-4 text-acc" strokeWidth={1.8} />
+            <Check className="h-4 w-4 text-acc" strokeWidth={2} />
           ) : undefined
         }
       />
@@ -446,14 +477,86 @@ export function NowPlayingSheet() {
           label={`${device.name} (${device.kind})`}
           onClick={() => void selectAudioOutputDevice(device.id)}
           trailing={
-            device.isActive ? (
-              <Check className="h-4 w-4 text-acc" strokeWidth={1.8} />
-            ) : undefined
+            device.isActive ? <Check className="h-4 w-4 text-acc" strokeWidth={2} /> : undefined
           }
         />
       ))}
     </div>
   );
+
+  const playIcon = isLoading ? (
+    <Loader2 className="h-7 w-7 animate-spin" strokeWidth={2} />
+  ) : isPlaying ? (
+    <Pause className="h-7 w-7" fill="currentColor" strokeWidth={1.6} />
+  ) : (
+    <Play className="h-7 w-7" fill="currentColor" strokeWidth={1.6} />
+  );
+
+  const playButton = (size: string) => (
+    <button
+      type="button"
+      aria-label={isPlaying ? 'Pause' : 'Play'}
+      disabled={!track && playback.queue.length === 0}
+      onClick={() => {
+        pulse('play');
+        void togglePlayPause();
+      }}
+      className={`np-play press ${size}`}
+    >
+      {playIcon}
+    </button>
+  );
+
+  const collapse = (className: string) => (
+    <button
+      type="button"
+      aria-label="Collapse now playing"
+      onClick={closeNowPlaying}
+      {...sheetSwipe}
+      className={`press flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-ink ${className}`}
+    >
+      <ChevronDown className="h-6 w-6" strokeWidth={2} />
+    </button>
+  );
+
+  const likeButton = (
+    <button
+      type="button"
+      aria-label={isLiked ? 'Unlike track' : 'Like track'}
+      aria-pressed={isLiked}
+      disabled={!track}
+      onClick={() => {
+        if (!track) return;
+        pulse('tap');
+        void toggleLike(track);
+      }}
+      className={`np-btn press ${isLiked ? 'text-acc' : ''}`}
+    >
+      <Heart className="h-[22px] w-[22px]" strokeWidth={1.8} fill={isLiked ? 'currentColor' : 'none'} />
+    </button>
+  );
+
+  const moreButton = (
+    <button
+      type="button"
+      aria-label="Playback options"
+      onClick={() => {
+        pulse('sheet');
+        setSheet('options');
+        if (inTauri) {
+          refreshAudioDevices();
+        }
+      }}
+      className="np-btn press"
+    >
+      <MoreHorizontal className="h-6 w-6" strokeWidth={2} />
+    </button>
+  );
+
+  const openView = (view: DrawerTab) => {
+    pulse('tap');
+    setDrawerTab(view);
+  };
 
   return (
     <div
@@ -463,499 +566,288 @@ export function NowPlayingSheet() {
         transform: dragOffsetY > 0 ? `translateY(${dragOffsetY}px)` : undefined,
         transition: dragOffsetY > 0 ? 'none' : 'transform 200ms var(--ease-cueform)',
       }}
-      className="sig np-sheet np-dock pt-safe pb-safe fixed inset-0 isolate z-50 flex flex-col"
+      className="np-sheet np-dock np-screen pt-safe fixed inset-0 isolate z-50 flex flex-col"
     >
-      <header
-        onTouchStart={handleSwipeStart}
-        onTouchMove={handleSwipeMove}
-        onTouchEnd={handleSwipeEnd}
-        onTouchCancel={handleSwipeCancel}
-        className="flex shrink-0 flex-col items-center gap-2 px-4 pb-1 pt-2"
-      >
-        <div className="h-1 w-10 shrink-0 rounded-full bg-ink/25" aria-hidden="true" />
-        <div className="flex w-full items-center justify-between gap-2">
-          <button
-            type="button"
-            aria-label="Collapse now playing"
-            onClick={closeNowPlaying}
-            className="press flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-soft text-ink-2 hover:text-ink"
-          >
-            <ChevronDown className="h-5 w-5" strokeWidth={1.7} />
-          </button>
-
-          <div role="group" aria-label="Media mode" className="sig-seg">
-            {(['song', 'video'] as const).map((m) => (
-              <button
-                key={m}
-                type="button"
-                aria-pressed={mediaMode === m}
-                onClick={() => void setMediaMode(m, m === 'video')}
-              >
-                {m === 'song' ? 'Song' : 'Video'}
-              </button>
-            ))}
-          </div>
-
-          <button
-            type="button"
-            aria-label="Playback options"
-            onClick={() => {
-              pulse('sheet');
-              setSheet('options');
-              if (inTauri) {
-                refreshAudioDevices();
-              }
-            }}
-            className="press relative flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-soft text-ink-2 hover:text-ink"
-          >
-            <MoreVertical className="h-5 w-5" strokeWidth={1.7} />
-            {sleepBadge && (
-              <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-acc" />
+      {drawerTab === 'none' ? (
+        <div className="np-playing">
+          <div className="np-stage">
+            {video ? (
+              <div className="flex h-full items-center justify-center bg-soft px-3 pt-12" {...sheetSwipe}>
+                <VideoStage className="w-full overflow-hidden rounded-md bg-canvas" />
+              </div>
+            ) : (
+              <UprightTape />
             )}
-          </button>
-        </div>
-        <div role="group" aria-label="Now playing view" className="sig-seg sig-view-seg w-full max-w-md">
-          {(
-            [
-              ['none', 'Playing'],
-              ['lyrics', 'Lyrics'],
-              ['queue', 'Queue'],
-            ] as const
-          ).map(([id, text]) => (
-            <button
-              key={id}
-              type="button"
-              aria-pressed={drawerTab === id}
-              onClick={() => {
-                pulse('tap');
-                setDrawerTab(id);
-              }}
-            >
-              {id === 'queue' && playback.queue.length > 0 ? (
-                <>
-                  Queue <span className="sig-queue-count">· {playback.queue.length}</span>
-                </>
-              ) : text}
-            </button>
-          ))}
-        </div>
-      </header>
-
-      {drawerTab === 'lyrics' ? (
-        <div
-          ref={bodyScrollRef}
-          className="np-sheet-main mx-auto flex min-h-24 w-full max-w-md flex-1 flex-col px-4 py-2"
-        >
-          <div className="sig-surface flex min-h-0 flex-1 flex-col p-4">
-            <div className="flex shrink-0 items-center justify-between border-b border-ink/[0.08] pb-2.5">
-              <h3 className="text-sm font-semibold text-ink">Lyrics</h3>
-            </div>
-
-            <div className="mt-3 min-h-0 flex-1 overflow-y-auto overscroll-contain pr-0.5">
-              {!track ? (
-                <p className="py-12 text-center text-sm text-ink-2">Play a track to view lyrics</p>
-              ) : lyricsLoading ? (
-                <div className="flex flex-col items-center justify-center gap-2 py-12 text-sm text-ink-2">
-                  <Loader2 className="h-5 w-5 animate-spin text-acc" strokeWidth={1.6} />
-                  <span>Loading lyrics</span>
-                </div>
-              ) : !lyrics || lyrics.trackId !== track.id ? (
-                <p className="py-12 text-center text-sm text-ink-2">
-                  No lyrics returned by enabled lyrics plugins
-                </p>
-              ) : lyrics.synced && lyrics.lines.length > 0 ? (
-                <div className="space-y-3">
-                  <p className="text-xs text-ink-3">
-                    {lyrics.source} · Synced (tap a line to seek)
-                  </p>
-                  <ul className="space-y-1.5">
-                    {lyrics.lines.map((line, idx) => {
-                      const isActive = idx === activeLyricIndex;
-                      return (
-                        <li key={`${line.timeMs}-${idx}`}>
-                          <button
-                            ref={(el) => {
-                              lyricLineRefs.current[idx] = el;
-                            }}
-                            type="button"
-                            aria-current={isActive ? 'true' : undefined}
-                            onClick={() => void seek(line.timeMs)}
-                            className={`w-full rounded-[var(--r-row)] border px-3.5 py-2.5 text-left transition-colors ${
-                              isActive
-                                ? 'border-acc/[0.42] bg-acc/[0.16] text-acc'
-                                : 'border-transparent text-ink/90 hover:bg-ink/[0.06] hover:text-ink'
-                            }`}
-                          >
-                            <div className="flex items-baseline justify-between gap-2">
-                              <span className="text-sm font-medium">{line.text}</span>
-                              <span className="shrink-0 text-[12px] tabular-nums text-ink-3">
-                                {formatDurationMs(line.timeMs)}
-                              </span>
-                            </div>
-                            {line.translation && (
-                              <p className="mt-0.5 text-xs text-ink-2">{line.translation}</p>
-                            )}
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  <p className="text-xs text-ink-3">{lyrics.source} · Plain text</p>
-                  <pre className="whitespace-pre-wrap font-sans text-sm leading-relaxed text-ink">
-                    {lyrics.plainText || 'Lyrics content is empty'}
-                  </pre>
-                </div>
-              )}
-            </div>
+            {collapse('absolute left-2.5 top-2.5 bg-canvas shadow-lg')}
           </div>
-        </div>
-      ) : drawerTab === 'queue' ? (
-        <div
-          ref={bodyScrollRef}
-          className="np-sheet-main mx-auto flex min-h-24 w-full max-w-md flex-1 flex-col px-4 py-2"
-        >
-          <div className="sig-surface flex min-h-0 flex-1 flex-col pt-4">
-            <div className="flex shrink-0 items-center justify-between border-b border-ink/[0.08] px-4 pb-2.5">
-              <h3 className="text-sm font-semibold text-ink">Up next</h3>
+
+          <div className="np-controls" {...sheetSwipe}>
+            <div
+              className="flex items-center gap-1"
+              onTouchStart={(e) => {
+                trackSwipeRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+              }}
+              onTouchEnd={handleTrackSwipeEnd}
+            >
+              <div className="min-w-0 flex-1">
+                <h3 className="truncate text-[19px] font-bold leading-tight text-ink">
+                  {track ? track.title : 'Nothing playing'}
+                </h3>
+                <p className="truncate text-sm leading-snug text-ink-2">
+                  {track ? artists : 'Select a track to listen'}
+                </p>
+                {track && (
+                  <p className="truncate text-xs tabular-nums text-ink-3">
+                    {formatDurationMs(positionMs)} of {formatDurationMs(durationMs)}
+                    {qualityBadge ? `, ${qualityBadge}` : ''}
+                  </p>
+                )}
+              </div>
+              {likeButton}
+              {moreButton}
             </div>
-            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pt-1">
-              <QueuePanel compact />
+
+            <div className="np-transport flex items-center justify-between">
+              <button
+                type="button"
+                aria-label="Toggle shuffle"
+                aria-pressed={playback.shuffle}
+                onClick={() => {
+                  pulse('tap');
+                  void toggleShuffle();
+                }}
+                className={`${side} ${playback.shuffle ? 'text-acc' : ''}`}
+              >
+                <Shuffle className="h-6 w-6" strokeWidth={2} />
+              </button>
+              <button
+                type="button"
+                aria-label="Previous track"
+                disabled={!track}
+                onClick={() => {
+                  pulse('skip');
+                  void prev();
+                }}
+                className={side}
+              >
+                <SkipBack className="h-6 w-6" strokeWidth={2} fill="currentColor" />
+              </button>
+              {playButton('h-16 w-16')}
+              <button
+                type="button"
+                aria-label="Next track"
+                disabled={!track && playback.queue.length === 0}
+                onClick={() => {
+                  pulse('skip');
+                  void next();
+                }}
+                className={side}
+              >
+                <SkipForward className="h-6 w-6" strokeWidth={2} fill="currentColor" />
+              </button>
+              <button
+                type="button"
+                aria-label={`Repeat mode: ${playback.repeatMode}`}
+                aria-pressed={repeatOn}
+                onClick={() => {
+                  pulse('tap');
+                  void cycleRepeatMode();
+                }}
+                className={`${side} relative ${repeatOn ? 'text-acc' : ''}`}
+              >
+                <Repeat className="h-6 w-6" strokeWidth={2} />
+                {playback.repeatMode === 'one' && (
+                  <span
+                    data-testid="repeat-one-badge"
+                    className="absolute right-0.5 top-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-acc text-[13px] font-extrabold leading-none text-on-acc"
+                  >
+                    1
+                  </span>
+                )}
+              </button>
+            </div>
+
+            <div className="np-actions">
+              <button
+                type="button"
+                aria-label="Sleep timer"
+                aria-pressed={sleepOn}
+                onClick={() => {
+                  pulse('sheet');
+                  setSheet('sleep');
+                }}
+              >
+                <Moon className="h-5 w-5" strokeWidth={1.8} />
+                <span className="tabular-nums">{sleepBadge ?? 'Sleep'}</span>
+              </button>
+              <button
+                type="button"
+                aria-label="Playback speed"
+                aria-pressed={speedModified}
+                onClick={() => {
+                  pulse('sheet');
+                  setSheet('speed');
+                }}
+              >
+                <Gauge className="h-5 w-5" strokeWidth={1.8} />
+                <span className="tabular-nums">{playbackSpeed}×</span>
+              </button>
+              <button
+                type="button"
+                aria-label="Audio output"
+                aria-pressed={Boolean(activeOutputLabel)}
+                onClick={() => {
+                  pulse('sheet');
+                  setSheet('audio');
+                  if (inTauri) {
+                    refreshAudioDevices();
+                  }
+                }}
+              >
+                <Speaker className="h-5 w-5" strokeWidth={1.8} />
+                <span>{activeOutputLabel ? 'Device' : 'Output'}</span>
+              </button>
+              <button
+                type="button"
+                aria-label="Video mode"
+                aria-pressed={video}
+                onClick={() => void setMediaMode(video ? 'song' : 'video', !video)}
+              >
+                <Film className="h-5 w-5" strokeWidth={1.8} />
+                <span>Video</span>
+              </button>
+              <button type="button" onClick={() => openView('lyrics')}>
+                <Mic2 className="h-5 w-5" strokeWidth={1.8} />
+                <span>Lyrics</span>
+              </button>
+              <button type="button" onClick={() => openView('queue')}>
+                <ListMusic className="h-5 w-5" strokeWidth={1.8} />
+                <span>Queue</span>
+              </button>
             </div>
           </div>
         </div>
       ) : (
-        <div
-          ref={bodyScrollRef}
-          className="np-sheet-main np-playing-layout mx-auto flex min-h-0 w-full max-w-md flex-1 flex-col gap-2.5 px-5 pb-2 pt-1"
-        >
-          <div
-            onTouchStart={handleSwipeStart}
-            onTouchMove={handleSwipeMove}
-            onTouchEnd={handleSwipeEnd}
-            onTouchCancel={handleSwipeCancel}
-            className="np-art flex min-h-0 flex-1 flex-col"
-          >
-            {mediaMode === 'video' ? (
-              <div className="flex min-h-24 flex-1 items-center justify-center">
-                <VideoStage className="w-full overflow-hidden rounded-lg border border-ink/[0.08] bg-canvas" />
-              </div>
-            ) : (
-              <ArtGestures
-                onPrev={() => void prev()}
-                onNext={() => void next()}
-                canSeek={durationMs > 0}
-                onSeekBy={(delta) => void seek(applySeekDelta(positionMs, delta, durationMs))}
-              >
-                <div className="sig-sleeve">
-                  <div className={`sig-record ${isPlaying ? 'is-spinning' : ''}`} aria-hidden="true" />
-                  <div className="sig-sleeve-cover">
-                    <TrackArt
-                      src={track?.artworkUrl}
-                      alt={track?.title}
-                      className="h-full w-full bg-soft"
-                      iconClassName="h-12 w-12"
-                    />
-                  </div>
-                </div>
-              </ArtGestures>
-            )}
-          </div>
-
-          <div className="np-track flex shrink-0 items-center gap-2.5 px-1">
-            <div className="min-w-0 flex-1">
-              <h3 className="truncate text-xl font-bold leading-tight tracking-tight text-ink">
-                {track ? track.title : 'Nothing playing'}
-              </h3>
-              <p className="mt-0.5 truncate text-sm leading-tight text-ink-2">
-                {track
-                  ? [track.artists.join(', '), track.album].filter(Boolean).join(' · ')
-                  : 'Select a track to listen'}
-              </p>
+        <>
+          <header {...sheetSwipe} className="flex shrink-0 items-center gap-2 px-2.5 py-2">
+            {collapse('')}
+            <div role="group" aria-label="Now playing view" className="seg np-views min-w-0 flex-1 bg-soft">
+              {(
+                [
+                  ['none', 'Playing'],
+                  ['lyrics', 'Lyrics'],
+                  ['queue', 'Queue'],
+                ] as const
+              ).map(([id, text]) => (
+                <button key={id} type="button" aria-pressed={drawerTab === id} onClick={() => openView(id)}>
+                  {id === 'queue' && playback.queue.length > 0 ? `Queue ${playback.queue.length}` : text}
+                </button>
+              ))}
             </div>
-            {qualityBadge && (
-              <span className="shrink-0 rounded-md border border-acc/[0.38] bg-acc/[0.14] px-2.5 py-0.5 text-[12px] font-semibold tabular-nums text-acc">
-                {qualityBadge}
-              </span>
-            )}
-            <button
-              type="button"
-              aria-label={isLiked ? 'Unlike track' : 'Like track'}
-              aria-pressed={isLiked}
-              disabled={!track}
-              onClick={() => {
-                if (!track) return;
-                pulse('tap');
-                void toggleLike(track);
-              }}
-              className={`press flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-soft disabled:opacity-40 ${
-                isLiked ? 'text-acc' : 'text-ink-2 hover:text-ink'
-              }`}
-            >
-              <Heart className="h-5 w-5" strokeWidth={1.6} fill={isLiked ? 'currentColor' : 'none'} />
-            </button>
-          </div>
+            {moreButton}
+          </header>
 
-          <div className="np-waveform shrink-0 px-1">
-            <Waveform
-              trackId={track?.id}
-              positionMs={positionMs}
-              durationMs={durationMs}
-              disabled={!track || durationMs === 0}
-              onSeek={(ms) => void seek(ms)}
+          {drawerTab === 'lyrics' ? (
+            <div
+              ref={bodyScrollRef}
+              className="words np-words min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4"
+              style={{ '--g': colors.ground, '--i': colors.ink } as CSSProperties}
+            >
+              {!track ? (
+                <p className="np-words-note">Play a track to view lyrics</p>
+              ) : lyricsLoading ? (
+                <p className="np-words-note flex items-center gap-2">
+                  <Loader2 className="h-5 w-5 animate-spin" strokeWidth={2} />
+                  <span>Loading lyrics</span>
+                </p>
+              ) : !lyrics || lyrics.trackId !== track.id ? (
+                <p className="np-words-note">No lyrics returned by enabled lyrics plugins</p>
+              ) : lyrics.synced && lyrics.lines.length > 0 ? (
+                <>
+                  <ul>
+                    {lyrics.lines.map((line, idx) => (
+                      <li
+                        key={`${line.timeMs}-${idx}`}
+                        className={idx > 0 && line.timeMs - lyrics.lines[idx - 1].timeMs > 9000 ? 'pt-6' : undefined}
+                      >
+                        <button
+                          ref={(el) => {
+                            lyricLineRefs.current[idx] = el;
+                          }}
+                          type="button"
+                          aria-current={idx === activeLyricIndex ? 'true' : undefined}
+                          onClick={() => void seek(line.timeMs)}
+                          className="words-line"
+                        >
+                          <span>
+                            {line.text}
+                            {line.translation && <small className="block">{line.translation}</small>}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="np-words-note pt-6">Words from {lyrics.source}. Tap a line to jump there.</p>
+                </>
+              ) : (
+                <>
+                  <pre className="whitespace-pre-wrap font-sans text-[22px] font-semibold leading-snug">
+                    {lyrics.plainText || 'Lyrics content is empty'}
+                  </pre>
+                  <p className="np-words-note pt-6">Words from {lyrics.source}. They have no timing.</p>
+                </>
+              )}
+            </div>
+          ) : (
+            <div ref={bodyScrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+              <QueuePanel compact />
+            </div>
+          )}
+
+          <div className="flex shrink-0 items-center gap-1 bg-soft py-2 pl-3 pr-2">
+            <TrackArt
+              src={track?.artworkUrl}
+              alt={track?.title}
+              className="mr-2 h-11 w-11 shrink-0 rounded"
+              iconClassName="h-5 w-5"
             />
-            <div className="flex items-center justify-between text-[12px] tabular-nums text-ink-3">
-              <span className="text-ink-2">{formatDurationMs(positionMs)}</span>
-              <span>{formatRemainingMs(positionMs, durationMs)}</span>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-bold text-ink">{track ? track.title : 'Nothing playing'}</p>
+              <p className="truncate text-xs text-ink-2">{artists}</p>
             </div>
-          </div>
-
-          <div className="np-transport flex shrink-0 items-center justify-between px-1">
-            <button
-              type="button"
-              aria-label="Toggle shuffle"
-              aria-pressed={playback.shuffle}
-              onClick={() => {
-                pulse('tap');
-                void toggleShuffle();
-              }}
-              className={`${side} ${playback.shuffle ? 'text-acc' : 'text-ink-2'}`}
-            >
-              <Shuffle className="h-5 w-5" strokeWidth={1.6} />
-            </button>
             <button
               type="button"
               aria-label="Previous track"
               disabled={!track}
-              onClick={() => {
-                pulse('skip');
-                void prev();
-              }}
-              className={`${side} text-ink disabled:opacity-40`}
+              onClick={() => void prev()}
+              className={side}
             >
-              <SkipBack className="h-6 w-6" strokeWidth={1.6} fill="currentColor" />
+              <SkipBack className="h-5 w-5" fill="currentColor" strokeWidth={2} />
             </button>
-            <button
-              type="button"
-              aria-label={isPlaying ? 'Pause' : 'Play'}
-              disabled={!track && playback.queue.length === 0}
-              onClick={() => {
-                pulse('play');
-                void togglePlayPause();
-              }}
-              className="sig-play press h-16 w-16 [@media(min-height:720px)]:h-[72px] [@media(min-height:720px)]:w-[72px]"
-            >
-              {isLoading ? (
-                <Loader2 className="h-7 w-7 animate-spin" strokeWidth={1.7} />
-              ) : isPlaying ? (
-                <Pause className="h-7 w-7" strokeWidth={1.7} fill="currentColor" />
-              ) : (
-                <Play className="h-7 w-7" strokeWidth={1.7} fill="currentColor" />
-              )}
-            </button>
+            {playButton('h-12 w-12')}
             <button
               type="button"
               aria-label="Next track"
               disabled={!track && playback.queue.length === 0}
-              onClick={() => {
-                pulse('skip');
-                void next();
-              }}
-              className={`${side} text-ink disabled:opacity-40`}
+              onClick={() => void next()}
+              className={side}
             >
-              <SkipForward className="h-6 w-6" strokeWidth={1.6} fill="currentColor" />
-            </button>
-            <button
-              type="button"
-              aria-label={`Repeat mode: ${playback.repeatMode}`}
-              aria-pressed={repeatOn}
-              onClick={() => {
-                pulse('tap');
-                void cycleRepeatMode();
-              }}
-              className={`${side} ${repeatOn ? 'text-acc' : 'text-ink-2'}`}
-            >
-              <Repeat className="h-5 w-5" strokeWidth={1.6} />
-              {playback.repeatMode === 'one' && (
-                <span
-                  data-testid="repeat-one-badge"
-                  className="absolute right-0.5 top-0.5 flex h-[15px] w-[15px] items-center justify-center rounded-full bg-acc text-[12px] font-extrabold text-on-acc"
-                >
-                  1
-                </span>
-              )}
+              <SkipForward className="h-5 w-5" fill="currentColor" strokeWidth={2} />
             </button>
           </div>
-
-          <div className="np-volume flex h-10 shrink-0 items-center gap-3 rounded-lg bg-soft px-3.5">
-            <button
-              type="button"
-              aria-label={playback.volume === 0 ? 'Unmute' : 'Mute'}
-              onClick={() => void changeVolume(playback.volume === 0 ? 0.8 : 0)}
-              className="text-ink-2 transition-colors hover:text-ink"
-            >
-              {playback.volume === 0 ? (
-                <VolumeX className="h-4 w-4" strokeWidth={1.6} />
-              ) : (
-                <Volume2 className="h-4 w-4" strokeWidth={1.6} />
-              )}
-            </button>
-            <input
-              type="range"
-              aria-label="Volume"
-              min={0}
-              max={1}
-              step={0.01}
-              value={playback.volume}
-              onChange={(e) => void changeVolume(Number(e.target.value))}
-              style={{
-                background: `linear-gradient(to right, var(--acc) ${volumePct}%, var(--line) ${volumePct}%)`,
-              }}
-              className="cueform-range h-[3px] w-full rounded-full"
-            />
-            <span className="w-7 text-right text-xs tabular-nums text-ink-2">
-              {Math.round(volumePct)}
-            </span>
-          </div>
-
-          <div className="np-secondary flex shrink-0 items-stretch gap-1.5">
-            <button
-              type="button"
-              aria-label="Sleep timer"
-              aria-pressed={sleepOn}
-              onClick={() => {
-                pulse('sheet');
-                setSheet('sleep');
-              }}
-              className={`${chip} ${sleepOn ? chipOn : chipOff}`}
-            >
-              <Moon className="h-4 w-4" strokeWidth={1.6} />
-              <span className="max-w-full truncate text-[12px] font-medium tabular-nums leading-none">
-                {sleepBadge ?? 'Sleep'}
-              </span>
-            </button>
-            <button
-              type="button"
-              aria-label="Playback speed"
-              aria-pressed={speedModified}
-              onClick={() => {
-                pulse('sheet');
-                setSheet('speed');
-              }}
-              className={`${chip} ${speedModified ? chipOn : chipOff}`}
-            >
-              <Gauge className="h-4 w-4" strokeWidth={1.6} />
-              <span className="max-w-full truncate text-[12px] font-medium tabular-nums leading-none">
-                {playbackSpeed}x
-              </span>
-            </button>
-            <button
-              type="button"
-              aria-label={
-                downloading
-                  ? 'Cancel download'
-                  : downloaded
-                    ? 'Downloaded for offline playback'
-                    : 'Download track'
-              }
-              aria-pressed={downloaded || downloading}
-              disabled={!track}
-              onClick={() => {
-                if (!track) return;
-                pulse('tap');
-                if (downloading) void cancelDownload(track.pluginId, track.id);
-                else if (!downloaded) void downloadTrack(track);
-              }}
-              className={`${chip} ${downloading ? chipOn : downloaded ? 'border-ok/[0.4] bg-ok/[0.14] text-ok' : chipOff}`}
-            >
-              {downloading ? (
-                <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.6} />
-              ) : downloaded ? (
-                <CheckCircle2 className="h-4 w-4" strokeWidth={1.6} />
-              ) : (
-                <Download className="h-4 w-4" strokeWidth={1.6} />
-              )}
-              <span className="max-w-full truncate text-[12px] font-medium tabular-nums leading-none">
-                {downloading
-                  ? downloadProgress !== null
-                    ? `${downloadProgress}%`
-                    : 'Saving'
-                  : downloaded
-                    ? 'Saved'
-                    : 'Save'}
-              </span>
-            </button>
-            <button
-              type="button"
-              aria-label="Audio output"
-              aria-pressed={Boolean(activeOutputLabel)}
-              onClick={() => {
-                pulse('sheet');
-                setSheet('audio');
-                if (inTauri) {
-                  refreshAudioDevices();
-                }
-              }}
-              className={`${chip} ${activeOutputLabel ? chipOn : chipOff}`}
-            >
-              <Speaker className="h-4 w-4" strokeWidth={1.6} />
-              <span className="max-w-full truncate text-[12px] font-medium leading-none">
-                {activeOutputLabel ? 'Device' : 'Output'}
-              </span>
-            </button>
-          </div>
-        </div>
+        </>
       )}
 
-      {drawerTab !== 'none' && (
-        <div className="mx-auto flex w-full max-w-md shrink-0 items-center gap-3 px-4 pb-2 pt-1">
-          <TrackArt
-            src={track?.artworkUrl}
-            alt={track?.title}
-            className="h-11 w-11 shrink-0 rounded"
-            iconClassName="h-5 w-5"
-          />
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-semibold">{track ? track.title : 'Nothing playing'}</p>
-            <p className="truncate text-xs text-ink-2">{track?.artists.join(', ')}</p>
-          </div>
-          <button
-            type="button"
-            aria-label="Previous track"
-            disabled={!track}
-            onClick={() => void prev()}
-            className={`${side} disabled:opacity-40`}
-          >
-            <SkipBack className="h-5 w-5" fill="currentColor" strokeWidth={1.6} />
-          </button>
-          <button
-            type="button"
-            aria-label={isPlaying ? 'Pause' : 'Play'}
-            disabled={!track && playback.queue.length === 0}
-            onClick={() => void togglePlayPause()}
-            className="sig-play press h-11 w-11"
-          >
-            {isLoading ? (
-              <Loader2 className="h-5 w-5 animate-spin" strokeWidth={1.7} />
-            ) : isPlaying ? (
-              <Pause className="h-5 w-5" fill="currentColor" strokeWidth={1.7} />
-            ) : (
-              <Play className="h-5 w-5" fill="currentColor" strokeWidth={1.7} />
-            )}
-          </button>
-          <button
-            type="button"
-            aria-label="Next track"
-            disabled={!track && playback.queue.length === 0}
-            onClick={() => void next()}
-            className={`${side} disabled:opacity-40`}
-          >
-            <SkipForward className="h-5 w-5" fill="currentColor" strokeWidth={1.6} />
-          </button>
-        </div>
-      )}
+      <BottomNav
+        activeTab={activeTab}
+        onSelectTab={(tab) => {
+          setActiveTab(tab);
+          closeNowPlaying();
+        }}
+        onTape={() => setDrawerTab('none')}
+        downloadCount={completedDownloads}
+        className="w-full"
+      />
 
       {sheet === 'sleep' && (
         <ActionSheet label="Sleep timer" onClose={() => setSheet('none')}>
@@ -974,7 +866,10 @@ export function NowPlayingSheet() {
       {sheet === 'audio' && (
         <ActionSheet label="Audio output" onClose={() => setSheet('none')}>
           <h3 className="px-2 pb-2 text-base font-semibold text-ink">Audio output</h3>
-          {audioOutputSection}
+          <div className="space-y-5">
+            {volumeSection}
+            {audioOutputSection}
+          </div>
         </ActionSheet>
       )}
 
@@ -986,11 +881,12 @@ export function NowPlayingSheet() {
         <ActionSheet label="Playback options" onClose={() => setSheet('none')}>
           <h3 className="px-2 pb-3 text-base font-semibold text-ink">Playback options</h3>
           <div className="space-y-5">
+            {volumeSection}
             {speedSection}
             {sleepSection}
             {audioOutputSection}
 
-            <div className="border-t border-ink/[0.08] pt-2">
+            <div className="border-t border-line pt-2">
               {track && (
                 <ActionSheetItem
                   icon={<ListPlus className="h-5 w-5 text-ink-2" strokeWidth={1.6} />}
