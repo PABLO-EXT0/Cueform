@@ -683,9 +683,10 @@ impl InnerTubeClient {
         {
             debug!(video_id, "attempting yt-dlp fallback");
             let yt_started = std::time::Instant::now();
+            let bin = ytdlp_binary(self.clients_cache_dir.read().await.as_deref());
             let yt_res = match tokio::time::timeout(
                 YTDLP_DEADLINE,
-                resolve_via_ytdlp(video_id, cookie.as_deref(), excluded_codec.as_deref()),
+                resolve_via_ytdlp(&bin, video_id, cookie.as_deref(), excluded_codec.as_deref()),
             )
             .await
             {
@@ -814,7 +815,8 @@ impl InnerTubeClient {
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         {
             debug!(video_id, "attempting yt-dlp video fallback");
-            match resolve_video_via_ytdlp(video_id, cookie.as_deref()).await {
+            let bin = ytdlp_binary(self.clients_cache_dir.read().await.as_deref());
+            match resolve_video_via_ytdlp(&bin, video_id, cookie.as_deref()).await {
                 Ok(stream) => return Ok(stream),
                 Err(yt_err) => {
                     warn!(video_id, error = %yt_err, "yt-dlp video fallback failed");
@@ -1665,8 +1667,65 @@ pub(crate) fn select_best_video_format<'a>(
         })
 }
 
+/// Cookie file for one `yt-dlp` run, inside its own owner-only directory (which also covers
+/// `yt-dlp` rewriting the file). Both are removed on drop: success, error, timeout or cancel.
+/// On Windows the per-user temp directory's ACL provides the privacy.
+pub struct PrivateCookieFile {
+    dir: std::path::PathBuf,
+    path: std::path::PathBuf,
+}
+
+impl PrivateCookieFile {
+    pub fn create(body: &str) -> std::io::Result<Self> {
+        use std::hash::{BuildHasher, Hasher};
+        use std::io::Write;
+
+        // `RandomState` is seeded from the OS, so the name cannot be guessed.
+        let random = || std::collections::hash_map::RandomState::new().build_hasher().finish();
+        let dir = std::env::temp_dir().join(format!("cueform-yt-{:016x}{:016x}", random(), random()));
+        let mut builder = std::fs::DirBuilder::new();
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+            builder.mode(0o700);
+            options.mode(0o600);
+        }
+        builder.create(&dir)?;
+        // Built before writing so a failed write is cleaned up too.
+        let file = Self {
+            path: dir.join("cookies.txt"),
+            dir,
+        };
+        options.open(&file.path)?.write_all(body.as_bytes())?;
+        Ok(file)
+    }
+
+    pub fn path(&self) -> &std::path::Path {
+        &self.path
+    }
+}
+
+impl Drop for PrivateCookieFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// The app-managed `yt-dlp` (`<app data>/bin`, next to the clients cache) if present, else `PATH`.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn ytdlp_binary(app_data_dir: Option<&std::path::Path>) -> std::path::PathBuf {
+    let name = if cfg!(windows) { "yt-dlp.exe" } else { "yt-dlp" };
+    app_data_dir
+        .map(|dir| dir.join("bin").join(name))
+        .filter(|path| path.is_file())
+        .unwrap_or_else(|| "yt-dlp".into())
+}
+
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 async fn run_ytdlp_json(
+    bin: &std::path::Path,
     watch_url: String,
     format_selector: &str,
     cookie: Option<&str>,
@@ -1680,18 +1739,22 @@ async fn run_ytdlp_json(
         "--no-warnings".to_string(),
     ];
 
-    let cookie_path = cookie
+    let cookie_file = cookie
         .map(str::trim)
         .filter(|c| !c.is_empty())
-        .and_then(|raw| write_desktop_netscape_cookies(raw).ok());
+        .and_then(|raw| {
+            PrivateCookieFile::create(&desktop_netscape_cookies(raw))
+                .map_err(|err| warn!(error = %err, "could not write the yt-dlp cookie file"))
+                .ok()
+        });
 
-    if let Some(ref path) = cookie_path {
+    if let Some(ref file) = cookie_file {
         args.push("--cookies".to_string());
-        args.push(path.to_string_lossy().into_owned());
+        args.push(file.path().to_string_lossy().into_owned());
     }
     args.push(watch_url);
 
-    let mut ytdlp_cmd = tokio::process::Command::new("yt-dlp");
+    let mut ytdlp_cmd = tokio::process::Command::new(bin);
     ytdlp_cmd.kill_on_drop(true);
     for var in [
         "LD_LIBRARY_PATH",
@@ -1713,10 +1776,6 @@ async fn run_ytdlp_json(
         }
     }
     let output = ytdlp_cmd.args(&args).output().await;
-
-    if let Some(ref path) = cookie_path {
-        let _ = std::fs::remove_file(path);
-    }
 
     let output = output.map_err(|err| {
         if err.kind() == std::io::ErrorKind::NotFound {
@@ -1741,6 +1800,7 @@ async fn run_ytdlp_json(
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 async fn resolve_via_ytdlp(
+    bin: &std::path::Path,
     video_id: &str,
     cookie: Option<&str>,
     excluded_codec: Option<&str>,
@@ -1755,17 +1815,19 @@ async fn resolve_via_ytdlp(
         }
         _ => "bestaudio[acodec^=opus]/bestaudio[ext=webm]/bestaudio[acodec=mp4a.40.2]/bestaudio[ext=m4a]/bestaudio/best",
     };
-    let stdout = run_ytdlp_json(watch_url, selector, cookie).await?;
+    let stdout = run_ytdlp_json(bin, watch_url, selector, cookie).await?;
     parse_ytdlp_json(video_id, &stdout)
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 async fn resolve_video_via_ytdlp(
+    bin: &std::path::Path,
     video_id: &str,
     cookie: Option<&str>,
 ) -> PluginResult<VideoStream> {
     let watch_url = format!("https://www.youtube.com/watch?v={video_id}");
     let stdout = run_ytdlp_json(
+        bin,
         watch_url,
         "bestvideo[ext=mp4][vcodec^=avc1][height<=720]/best[ext=mp4][vcodec^=avc1][height<=720]/bestvideo[ext=mp4][height<=720]/best[ext=mp4][height<=720]/bestvideo[height<=720]/best[height<=720]/best",
         cookie,
@@ -1775,13 +1837,7 @@ async fn resolve_video_via_ytdlp(
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-fn write_desktop_netscape_cookies(raw_cookie: &str) -> std::io::Result<std::path::PathBuf> {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let path =
-        std::env::temp_dir().join(format!("agmusic_ytdlp_{}_{nanos}.txt", std::process::id()));
+fn desktop_netscape_cookies(raw_cookie: &str) -> String {
     let mut body = String::from("# Netscape HTTP Cookie File\n");
     for part in raw_cookie.split(';') {
         let Some((name, value)) = part.trim().split_once('=') else {
@@ -1789,7 +1845,8 @@ fn write_desktop_netscape_cookies(raw_cookie: &str) -> std::io::Result<std::path
         };
         let key = name.trim();
         let val = value.trim();
-        if key.is_empty() || val.is_empty() {
+        // A control character would corrupt the line, and yt-dlp prints bad lines to stderr.
+        if key.is_empty() || val.is_empty() || part.trim().contains(char::is_control) {
             continue;
         }
         body.push_str(&format!(".youtube.com\tTRUE\t/\tTRUE\t0\t{key}\t{val}\n"));
@@ -1797,8 +1854,7 @@ fn write_desktop_netscape_cookies(raw_cookie: &str) -> std::io::Result<std::path
             ".music.youtube.com\tTRUE\t/\tTRUE\t0\t{key}\t{val}\n"
         ));
     }
-    std::fs::write(&path, body)?;
-    Ok(path)
+    body
 }
 
 #[cfg(any(test, not(any(target_os = "android", target_os = "ios"))))]
@@ -3940,5 +3996,88 @@ mod tests {
 
         client.set_cookie(Some("SID=abc".into())).await;
         assert!(!client.is_bot_walled().await);
+    }
+}
+
+#[cfg(all(test, unix))]
+mod cookie_file_tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::{Path, PathBuf};
+
+    fn mode(path: &Path) -> u32 {
+        std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+    }
+
+    /// A stand-in `yt-dlp` in `<dir>/bin` that records the cookie file path, then runs `then`.
+    fn fake_ytdlp(tag: &str, then: &str) -> (PathBuf, PathBuf, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("yt-fake-{tag}-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("bin")).unwrap();
+        let seen = dir.join("seen");
+        let bin = dir.join("bin").join("yt-dlp");
+        let script = format!(
+            "#!/bin/sh\nwhile [ $# -gt 0 ]; do [ \"$1\" = --cookies ] && echo \"$2\" > '{}'; shift; done\n{then}\n",
+            seen.display()
+        );
+        // Written by a child process so no open write handle can cause "text file busy".
+        let status = std::process::Command::new("sh")
+            .args(["-c", "printf %s \"$1\" > \"$2\" && chmod 755 \"$2\"", "sh", &script])
+            .arg(&bin)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        (dir, bin, seen)
+    }
+
+    fn cookie_path(seen: &Path) -> PathBuf {
+        PathBuf::from(std::fs::read_to_string(seen).unwrap().trim())
+    }
+
+    #[test]
+    fn cookie_file_is_owner_only_unique_and_removed_on_drop() {
+        let a = PrivateCookieFile::create("x").unwrap();
+        let b = PrivateCookieFile::create("x").unwrap();
+        assert_ne!(a.path(), b.path());
+        let (path, parent) = (a.path().to_path_buf(), a.path().parent().unwrap().to_path_buf());
+        assert_eq!(mode(&path), 0o600);
+        assert_eq!(mode(&parent), 0o700);
+        drop(a);
+        assert!(!parent.exists());
+    }
+
+    #[test]
+    fn control_characters_never_reach_the_cookie_file() {
+        let body = desktop_netscape_cookies("A=1; B=se\ncret");
+        assert!(body.contains("\tA\t1") && !body.contains("cret"));
+    }
+
+    #[test]
+    fn managed_binary_is_preferred_when_present() {
+        let (dir, bin, _) = fake_ytdlp("managed", "true");
+        assert_eq!(ytdlp_binary(Some(&dir)), bin);
+        assert_eq!(ytdlp_binary(Some(&dir.join("none"))), PathBuf::from("yt-dlp"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn cookie_file_is_removed_after_success_and_failure() {
+        for (tag, then) in [("ok", "exit 0"), ("fail", "exit 1")] {
+            let (dir, bin, seen) = fake_ytdlp(tag, then);
+            let res = run_ytdlp_json(&bin, "url".into(), "best", Some("SID=abc")).await;
+            assert_eq!(res.is_ok(), tag == "ok", "{res:?}");
+            assert!(!cookie_path(&seen).parent().unwrap().exists());
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+
+    #[tokio::test]
+    async fn cookie_file_is_removed_when_the_run_times_out() {
+        let (dir, bin, seen) = fake_ytdlp("slow", "exec sleep 30");
+        let run = run_ytdlp_json(&bin, "url".into(), "best", Some("SID=abc"));
+        assert!(tokio::time::timeout(std::time::Duration::from_secs(2), run).await.is_err());
+        let path = cookie_path(&seen);
+        assert!(path.to_string_lossy().contains("cueform-yt-"));
+        assert!(!path.parent().unwrap().exists());
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
