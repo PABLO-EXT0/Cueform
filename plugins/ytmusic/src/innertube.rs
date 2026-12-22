@@ -201,6 +201,12 @@ impl InnerTubeClient {
         }
     }
 
+    /// The codec family rejected for `video_id`. It is kept for the life of the client, so later
+    /// resolutions of the same video do not return the undecodable format again.
+    async fn excluded_codec(&self, video_id: &str) -> Option<String> {
+        self.rejected_codecs.read().await.get(video_id).cloned()
+    }
+
     pub(crate) fn with_clients_cache_dir(mut self, dir: std::path::PathBuf) -> Self {
         self.clients_cache_dir = RwLock::new(Some(dir));
         self
@@ -607,7 +613,7 @@ impl InnerTubeClient {
         quality: StreamQuality,
         trail: &std::sync::Mutex<String>,
     ) -> PluginResult<AudioStream> {
-        let excluded_codec = self.rejected_codecs.write().await.remove(video_id);
+        let excluded_codec = self.excluded_codec(video_id).await;
         let fallback = self.stream_fallback.read().await.clone();
         if let Some(fallback_fn) = fallback.as_ref() {
             if excluded_codec.is_none() && self.is_bot_walled().await {
@@ -3782,6 +3788,18 @@ mod tests {
                 .and_then(Value::as_str),
             Some("2AMB")
         );
+    }
+
+    #[tokio::test]
+    async fn codec_rejection_persists_per_video() {
+        let client = InnerTubeClient::new().unwrap();
+        client
+            .record_codec_rejection("vid-a", "audio/mp4; codecs=\"mp4a.40.2\"")
+            .await;
+        for _ in 0..2 {
+            assert_eq!(client.excluded_codec("vid-a").await.as_deref(), Some("aac"));
+        }
+        assert_eq!(client.excluded_codec("vid-b").await, None);
     }
 
     #[test]
