@@ -35,7 +35,7 @@ import type {
   Track,
 } from '../types';
 import { useSettingsStore } from './useSettingsStore';
-import { toErrorMessage } from './utils';
+import { QUEUE_CHANGED_MESSAGE, toErrorMessage } from './utils';
 
 const DEFAULT_PLAYBACK_STATE: PlaybackState = {
   status: 'idle',
@@ -246,7 +246,9 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
         playback.positionMs,
       );
     } catch (err) {
-      set({ loading: false, error: toErrorMessage(err) });
+      const message = toErrorMessage(err);
+      set({ loading: false, error: message });
+      if (message === QUEUE_CHANGED_MESSAGE) await get().refreshState();
       if (rethrow) {
         throw err;
       }
@@ -439,11 +441,16 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
 
     insertMany: (tracks, index) => runPlaybackAction(() => insertTracks(tracks, index), true),
 
-    removeFromQueue: (index) =>
-      runPlaybackAction(() => removeFromQueueIpc(index)),
+    // The song the listener saw at that place, so a queue that has moved on is not edited blindly.
+    removeFromQueue: (index) => {
+      const expected = get().playback.queue[index];
+      return runPlaybackAction(() => removeFromQueueIpc(index, expected));
+    },
 
-    reorderQueue: (fromIndex, toIndex) =>
-      runPlaybackAction(() => reorderQueueIpc(fromIndex, toIndex)),
+    reorderQueue: (fromIndex, toIndex) => {
+      const expected = get().playback.queue[fromIndex];
+      return runPlaybackAction(() => reorderQueueIpc(fromIndex, toIndex, expected));
+    },
 
     clearQueue: () =>
       runPlaybackAction(async () => {

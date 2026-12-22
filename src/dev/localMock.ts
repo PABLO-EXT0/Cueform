@@ -133,6 +133,13 @@ export function installLocalMock(): void {
     state = { ...state, queueIndex: i, currentTrack: t, durationMs: t?.durationMs ?? 0, positionMs: 0, status: 'playing' };
   };
 
+  /** Like the backend: an edit that names the song it expects is refused once it has moved. */
+  const expectEntry = (i: number, a: Args) => {
+    if (a.expectedTrackId === undefined) return;
+    const t = state.queue[i];
+    if (!t || t.id !== a.expectedTrackId || t.pluginId !== a.expectedPluginId) throw new Error('stale queue revision');
+  };
+
   const handlers: Record<string, (a: Args) => unknown> = {
     get_playback_state: () => state,
     toggle_play_pause: () => (state = { ...state, status: state.status === 'playing' ? 'paused' : 'playing' }),
@@ -195,6 +202,7 @@ export function installLocalMock(): void {
     play_next: (a) => insert(afterCurrent(), [a.track as Track]),
     remove_from_queue: (a) => {
       const i = Number(a.index);
+      expectEntry(i, a);
       const q = state.queue.filter((_, k) => k !== i);
       const cur = state.queueIndex ?? 0;
       if (state.shuffle) {
@@ -206,6 +214,7 @@ export function installLocalMock(): void {
     reorder_queue: (a) => {
       const from = Number(a.fromIndex);
       const to = Number(a.toIndex);
+      expectEntry(from, a);
       let cur = state.queueIndex;
       const q = [...state.queue];
       const [m] = q.splice(from, 1);

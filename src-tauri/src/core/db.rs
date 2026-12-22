@@ -6,6 +6,7 @@ use agmusic_plugin_api::{Album, Artist, Playlist, RepeatMode, Track};
 use chrono::{DateTime, Timelike, Utc};
 use rusqlite::{params, types::Type, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::error::{AppError, AppResult};
@@ -67,6 +68,26 @@ pub struct PlaybackSession {
     /// While shuffled: each queue entry's place in the unshuffled queue.
     #[serde(default)]
     pub shuffle_order: Vec<u32>,
+}
+
+/// The `shuffle_order` column. An older app version rewrites the queue but leaves this column,
+/// so the order carries a fingerprint of the queue it belongs to.
+#[derive(Serialize, Deserialize)]
+struct StoredShuffleOrder {
+    queue: String,
+    order: Vec<u32>,
+}
+
+/// Stable across builds, unlike `std`'s hasher.
+fn queue_fingerprint(queue: &[Track]) -> String {
+    let mut hasher = Sha256::new();
+    for track in queue {
+        for part in [&track.plugin_id, &track.id] {
+            hasher.update(part.as_bytes());
+            hasher.update([0]);
+        }
+    }
+    format!("{:x}", hasher.finalize())
 }
 
 /// Aggregate disk and SQLite cache usage for offline downloads.
@@ -2908,7 +2929,12 @@ impl Database {
         let position_ms = i64::try_from(session.position_ms).unwrap_or(i64::MAX);
         let repeat_mode = repeat_mode_to_str(session.repeat_mode);
         let shuffle_order = (!session.shuffle_order.is_empty())
-            .then(|| serde_json::to_string(&session.shuffle_order))
+            .then(|| {
+                serde_json::to_string(&StoredShuffleOrder {
+                    queue: queue_fingerprint(&session.queue),
+                    order: session.shuffle_order.clone(),
+                })
+            })
             .transpose()
             .map_err(|err| AppError::Database(format!("failed to serialize order: {err}")))?;
 
@@ -2977,6 +3003,11 @@ impl Database {
                 let queue: Vec<Track> = serde_json::from_str(&queue_json).map_err(|err| {
                     AppError::Database(format!("failed to deserialize session queue: {err}"))
                 })?;
+                let shuffle_order = order
+                    .and_then(|json| serde_json::from_str::<StoredShuffleOrder>(&json).ok())
+                    .filter(|stored| stored.queue == queue_fingerprint(&queue))
+                    .map(|stored| stored.order)
+                    .unwrap_or_default();
                 Ok(Some(PlaybackSession {
                     queue,
                     queue_index: queue_index.and_then(|v| usize::try_from(v).ok()),
@@ -2984,9 +3015,7 @@ impl Database {
                     shuffle: shuffle != 0,
                     repeat_mode: repeat_mode_from_str(&repeat_mode),
                     updated_at,
-                    shuffle_order: order
-                        .and_then(|json| serde_json::from_str(&json).ok())
-                        .unwrap_or_default(),
+                    shuffle_order,
                 }))
             }
         }
@@ -3631,6 +3660,29 @@ mod tests {
         let session = db.load_playback_session().unwrap().unwrap();
         assert!(session.shuffle);
         assert!(session.shuffle_order.is_empty());
+    }
+
+    #[test]
+    fn shuffle_order_of_another_queue_is_ignored() {
+        let db = Database::open_in_memory().unwrap();
+        let session = PlaybackSession {
+            queue: vec![sample_track("a"), sample_track("b")],
+            queue_index: Some(0),
+            position_ms: 0,
+            shuffle: true,
+            repeat_mode: RepeatMode::Off,
+            updated_at: 1,
+            shuffle_order: vec![1, 0],
+        };
+        db.save_playback_session(&session).unwrap();
+        // What a version without the column does: a new queue of the same length, order untouched.
+        let other = serde_json::to_string(&[sample_track("c"), sample_track("d")]).unwrap();
+        db.lock_conn()
+            .unwrap()
+            .execute("UPDATE playback_session SET queue_json = ?1", [other])
+            .unwrap();
+        let loaded = db.load_playback_session().unwrap().unwrap();
+        assert!(loaded.shuffle_order.is_empty());
     }
 
     #[test]

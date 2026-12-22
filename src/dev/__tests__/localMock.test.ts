@@ -61,6 +61,14 @@ describe('local mock shuffle', () => {
     await expect(invoke('play_queue_index', { index: 1, pluginId: 'mock', trackId: 'x' })).rejects.toThrow('stale');
   });
 
+  it('refuses to edit a place that now holds another song', async () => {
+    await start(['a', 'b', 'c']);
+    const expected = { expectedPluginId: 'mock', expectedTrackId: 'c' };
+    await expect(invoke('remove_from_queue', { index: 1, ...expected })).rejects.toThrow('stale');
+    await expect(invoke('reorder_queue', { fromIndex: 1, toIndex: 2, ...expected })).rejects.toThrow('stale');
+    expect(ids(await invoke('remove_from_queue', { index: 2, ...expected }))).toEqual(['a', 'b']);
+  });
+
   it('inserts after the playing song at the earliest', async () => {
     await start(['a', 'b', 'c'], 'b');
     expect(ids(await invoke('insert_tracks', { tracks: [track('x')], index: 0 }))).toEqual(['a', 'b', 'x', 'c']);

@@ -1,7 +1,13 @@
+export const QUEUE_CHANGED_MESSAGE = 'The queue changed, try again';
+
 function normalizeErrorText(message: string): string {
   const trimmed = message.trim();
   if (!trimmed) {
     return 'Unknown error';
+  }
+  // The backend refused a queue edit aimed at a song that has moved.
+  if (/stale[ _]queue/.test(trimmed)) {
+    return QUEUE_CHANGED_MESSAGE;
   }
   if (
     trimmed.includes('not a bot') ||

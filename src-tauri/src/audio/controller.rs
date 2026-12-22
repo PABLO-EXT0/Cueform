@@ -543,6 +543,8 @@ pub struct PlaybackController {
     queue_revision: std::sync::Mutex<(u64, u64)>,
     /// Original queue order while shuffled (see [`shuffle`]); only locked under the `state` lock.
     shuffle_order: std::sync::Mutex<Vec<u32>>,
+    /// Serializes session saves; taken before the `state` lock, never under it.
+    session_save: std::sync::Mutex<()>,
     scrobble_tracker: std::sync::Mutex<crate::plugins::scrobble::ScrobbleTracker>,
     /// The listener's intent: `true` once they paused (app, sleep timer, the player's own
     /// controls, a restored session), however the status looks meanwhile.
@@ -602,6 +604,7 @@ impl PlaybackController {
             state_tx: broadcast::channel(64).0,
             queue_revision: std::sync::Mutex::new((0, 0)),
             shuffle_order: std::sync::Mutex::new(Vec::new()),
+            session_save: std::sync::Mutex::new(()),
             scrobble_tracker: std::sync::Mutex::new(Default::default()),
             user_paused: AtomicBool::new(false),
             stall_tracker: std::sync::Mutex::new(None),
@@ -926,30 +929,7 @@ impl PlaybackController {
             }
 
             let current_idx = guard.queue_index.unwrap_or(0).min(guard.queue.len() - 1);
-            let next =
-                pick_next_queue_index(&guard.queue, current_idx, guard.repeat_mode, &filters, true);
-            let wrapped = next.is_some_and(|n| n <= current_idx);
-            if wrapped
-                && guard.shuffle
-                && guard.repeat_mode == RepeatMode::All
-                && guard.queue.len() > 1
-            {
-                let round = shuffle::reshuffle_round(
-                    &mut guard.queue,
-                    &mut self.order(),
-                    current_idx,
-                    |t| !filters.is_track_filtered(t),
-                );
-                match round {
-                    Some((idx, played_now)) => {
-                        guard.queue_index = Some(played_now);
-                        Some(idx)
-                    }
-                    None => next,
-                }
-            } else {
-                next
-            }
+            self.advance_locked(&mut guard, current_idx, &filters, true)
         };
 
         match next_index {
@@ -970,6 +950,37 @@ impl PlaybackController {
                 return Ok(snapshot);
             }
         }
+    }
+
+    /// The queue index to play after `current_idx`, reshuffling first when a shuffled repeat-all
+    /// queue wraps around.
+    fn advance_locked(
+        &self,
+        state: &mut PlaybackState,
+        current_idx: usize,
+        filters: &ContentFilterConfig,
+        allow_same_on_repeat_one: bool,
+    ) -> Option<usize> {
+        let next = pick_next_queue_index(
+            &state.queue,
+            current_idx,
+            state.repeat_mode,
+            filters,
+            allow_same_on_repeat_one,
+        );
+        let wrapped = next.is_some_and(|n| n <= current_idx);
+        if wrapped && state.shuffle && state.repeat_mode == RepeatMode::All && state.queue.len() > 1
+        {
+            let round =
+                shuffle::reshuffle_round(&mut state.queue, &mut self.order(), current_idx, |t| {
+                    !filters.is_track_filtered(t)
+                });
+            if let Some((idx, played_now)) = round {
+                state.queue_index = Some(played_now);
+                return Some(idx);
+            }
+        }
+        next
     }
 
     /// Restarts the current track if past 3 seconds, or navigates to the previous queued track.
@@ -1121,6 +1132,10 @@ impl PlaybackController {
             guard.clone()
         };
         self.persist_session_from_state(&snapshot);
+        // What comes next changed. Only with a stream loaded: an idle player stays off the network.
+        if let (Some(index), Some(_)) = (snapshot.queue_index, &snapshot.current_stream) {
+            self.prefetch_next_track(index, StreamQuality::default());
+        }
         Ok(snapshot)
     }
 
@@ -1244,24 +1259,28 @@ impl PlaybackController {
         track_id: &str,
         quality: Option<StreamQuality>,
     ) -> AppResult<PlaybackState> {
-        let revision = {
-            let guard = self
-                .state
-                .read()
-                .map_err(|_| AppError::Audio("playback state lock poisoned".into()))?;
-            match guard.queue.get(index) {
-                Some(t) if t.id == track_id && t.plugin_id == plugin_id => {
-                    self.revision_for(&guard.queue)
-                }
-                _ => return Err(AppError::InvalidInput(STALE_QUEUE_ERR.to_string())),
-            }
-        };
+        let revision = self.entry_revision(index, plugin_id, track_id)?;
         // A user-initiated play starts with a fresh recovery budget for this track.
         if let Ok(mut rec) = self.stream_recovery.lock() {
             rec.attempts = 0;
         }
         self.play_at_index_checked(index, quality, Some(revision))
             .await
+    }
+
+    /// The queue revision, provided the entry at `index` still is the given track
+    /// ([`STALE_QUEUE_ERR`] otherwise). Pass it to a `*_checked` edit so it stays atomic.
+    pub fn entry_revision(&self, index: usize, plugin_id: &str, track_id: &str) -> AppResult<u64> {
+        let guard = self
+            .state
+            .read()
+            .map_err(|_| AppError::Audio("playback state lock poisoned".into()))?;
+        match guard.queue.get(index) {
+            Some(t) if t.id == track_id && t.plugin_id == plugin_id => {
+                Ok(self.revision_for(&guard.queue))
+            }
+            _ => Err(AppError::InvalidInput(STALE_QUEUE_ERR.to_string())),
+        }
     }
 
     /// Removes the track at `index` from the queue while keeping `queue_index` valid.
@@ -2450,17 +2469,13 @@ impl PlaybackController {
 
                     let filters = ContentFilterConfig::load(&self.db);
                     let next_idx = {
-                        let guard = self
+                        let mut guard = self
                             .state
-                            .read()
+                            .write()
                             .map_err(|_| AppError::Audio("playback state lock poisoned".into()))?;
-                        pick_next_queue_index(
-                            &guard.queue,
-                            current_idx,
-                            guard.repeat_mode,
-                            &filters,
-                            false,
-                        )
+                        // A shuffle toggle or reorder during the load moves the failed song.
+                        current_idx = guard.queue_index.unwrap_or(current_idx);
+                        self.advance_locked(&mut guard, current_idx, &filters, false)
                     };
 
                     let Some(next) = next_idx else {
@@ -2893,30 +2908,34 @@ impl PlaybackController {
 
         let host = Arc::clone(&self.plugin_host);
         let backend = Arc::clone(&self.backend);
+        let fut = async move {
+            if let Some(next_track) = immediate_next {
+                if let Ok(stream) = host
+                    .resolve_stream_with_priority(
+                        &next_track,
+                        quality,
+                        StreamResolvePriority::Background,
+                    )
+                    .await
+                {
+                    backend.prebuffer_stream(&next_track, &stream).await;
+                }
+            }
+            for track in to_prefetch {
+                let _ = host
+                    .resolve_stream_with_priority(
+                        &track,
+                        quality,
+                        StreamResolvePriority::Background,
+                    )
+                    .await;
+            }
+        };
+        // Sync commands (shuffle) run outside the tokio runtime.
         if let Ok(handle) = tokio::runtime::Handle::try_current() {
-            handle.spawn(async move {
-                if let Some(next_track) = immediate_next {
-                    if let Ok(stream) = host
-                        .resolve_stream_with_priority(
-                            &next_track,
-                            quality,
-                            StreamResolvePriority::Background,
-                        )
-                        .await
-                    {
-                        backend.prebuffer_stream(&next_track, &stream).await;
-                    }
-                }
-                for track in to_prefetch {
-                    let _ = host
-                        .resolve_stream_with_priority(
-                            &track,
-                            quality,
-                            StreamResolvePriority::Background,
-                        )
-                        .await;
-                }
-            });
+            handle.spawn(fut);
+        } else {
+            tauri::async_runtime::spawn(fut);
         }
     }
 
@@ -3207,19 +3226,26 @@ impl PlaybackController {
         if self.state_tx.receiver_count() > 0 {
             let _ = self.state_tx.send(state.clone());
         }
-        // An order that no longer belongs to this queue is not saved; the newer edit saves its own.
-        let shuffle_order = match self.state.read() {
-            Ok(live) if state.shuffle && live.queue == state.queue => self.order().clone(),
-            _ => Vec::new(),
-        };
-        let session = PlaybackSession {
-            shuffle_order,
-            queue: state.queue.clone(),
-            queue_index: state.queue_index,
-            position_ms: state.position_ms,
-            shuffle: state.shuffle,
-            repeat_mode: state.repeat_mode,
-            updated_at: Utc::now().timestamp(),
+        // A newer edit may have landed since the caller's snapshot: saves take turns and each writes
+        // the state (queue and order together) as it is now, so an old one never wins.
+        let _saving = self.session_save.lock().unwrap_or_else(|e| e.into_inner());
+        let session = {
+            let Ok(live) = self.state.read() else {
+                return;
+            };
+            PlaybackSession {
+                shuffle_order: if live.shuffle {
+                    self.order().clone()
+                } else {
+                    Vec::new()
+                },
+                queue: live.queue.clone(),
+                queue_index: live.queue_index,
+                position_ms: live.position_ms,
+                shuffle: live.shuffle,
+                repeat_mode: live.repeat_mode,
+                updated_at: Utc::now().timestamp(),
+            }
         };
         if let Err(err) = self.db.save_playback_session(&session) {
             warn!(error = %err, "failed to persist playback session");
@@ -3753,6 +3779,143 @@ mod tests {
             assert!(matches!(stale, Err(AppError::InvalidInput(m)) if m == STALE_QUEUE_ERR));
         }
         assert_eq!(ctrl.get_state().unwrap().queue_index, Some(2));
+    }
+
+    #[tokio::test]
+    async fn a_late_save_of_an_older_snapshot_keeps_the_newer_queue_and_order() {
+        let (ctrl, db) = playing_queue(&["a", "b", "c"], 0).await;
+        let older = ctrl.toggle_shuffle().unwrap();
+        let newer = ctrl.enqueue_track(songs(&["d"]).remove(0)).unwrap();
+        ctrl.persist_session_from_state(&older);
+        let saved = db.load_playback_session().unwrap().unwrap();
+        assert_eq!(saved.queue, newer.queue);
+        assert_eq!(saved.shuffle_order.len(), 4);
+    }
+
+    #[tokio::test]
+    async fn entry_revision_rejects_an_edit_aimed_at_a_song_that_moved() {
+        let (ctrl, _db) = playing_queue(&["a", "b", "c"], 0).await;
+        let plugin = ctrl.get_state().unwrap().queue[1].plugin_id.clone();
+        let revision = ctrl.entry_revision(1, &plugin, "b").unwrap();
+        ctrl.reorder_queue(1, 2).unwrap();
+        for stale in [
+            ctrl.entry_revision(1, &plugin, "b").map(|_| ()),
+            ctrl.remove_from_queue_checked(1, Some(revision))
+                .map(|_| ()),
+        ] {
+            assert!(matches!(stale, Err(AppError::InvalidInput(m)) if m == STALE_QUEUE_ERR));
+        }
+        assert_eq!(ids(&ctrl.get_state().unwrap()), ["a", "c", "b"]);
+    }
+
+    /// Holds and then fails the load of one chosen song; records what gets prebuffered.
+    #[derive(Default)]
+    struct OneBadSongBackend {
+        bad: std::sync::Mutex<String>,
+        hold: AtomicBool,
+        started: tokio::sync::Notify,
+        release: tokio::sync::Notify,
+        prebuffered: std::sync::Mutex<Vec<String>>,
+    }
+
+    #[async_trait]
+    impl AudioBackend for OneBadSongBackend {
+        async fn load_and_play(&self, track: &Track, _stream: &AudioStream) -> AppResult<()> {
+            if *self.bad.lock().unwrap() != track.id {
+                return Ok(());
+            }
+            if self.hold.load(Ordering::SeqCst) {
+                self.started.notify_one();
+                self.release.notified().await;
+            }
+            Err(AppError::Audio("decoder exploded".into()))
+        }
+        async fn prebuffer_stream(&self, track: &Track, _stream: &AudioStream) {
+            self.prebuffered.lock().unwrap().push(track.id.clone());
+        }
+        async fn pause(&self) -> AppResult<()> {
+            Ok(())
+        }
+        async fn resume(&self) -> AppResult<()> {
+            Ok(())
+        }
+        async fn seek(&self, _position_ms: u64) -> AppResult<()> {
+            Ok(())
+        }
+        async fn set_volume(&self, _volume: f32) -> AppResult<()> {
+            Ok(())
+        }
+        async fn stop(&self) -> AppResult<()> {
+            Ok(())
+        }
+    }
+
+    /// A queue playing its first song with data saver on, so nothing was preloaded yet.
+    async fn one_bad_song_queue(
+        queue: &[&str],
+    ) -> (Arc<PlaybackController>, Arc<OneBadSongBackend>) {
+        let db = Arc::new(Database::open_in_memory().unwrap());
+        let host = Arc::new(PluginHost::new(Arc::clone(&db)));
+        host.register(Arc::new(DummyResolver {
+            manifest: dummy_manifest(),
+            related: Vec::new(),
+        }))
+        .unwrap();
+        let backend = Arc::new(OneBadSongBackend::default());
+        let ctrl = Arc::new(PlaybackController::new(host, backend.clone(), db));
+        ctrl.set_data_saver(true).unwrap();
+        for track in songs(queue) {
+            ctrl.enqueue_track(track).unwrap();
+        }
+        ctrl.play_at_index(0, None).await.unwrap();
+        (ctrl, backend)
+    }
+
+    #[tokio::test]
+    async fn auto_skip_continues_from_where_the_failed_song_is_now() {
+        let (ctrl, backend) = one_bad_song_queue(&["a", "b", "c", "d", "e"]).await;
+        *backend.bad.lock().unwrap() = "b".into();
+        backend.hold.store(true, Ordering::SeqCst);
+        let load = tokio::spawn({
+            let ctrl = Arc::clone(&ctrl);
+            async move { ctrl.play_at_index(1, None).await }
+        });
+        backend.started.notified().await;
+        ctrl.reorder_queue(1, 3).unwrap();
+        backend.release.notify_one();
+        load.await.unwrap().unwrap();
+        assert_eq!(current_id(&ctrl), "e");
+    }
+
+    #[tokio::test]
+    async fn auto_skip_reshuffles_when_it_wraps_around_under_repeat_all() {
+        let (ctrl, backend) = one_bad_song_queue(&LONG).await;
+        ctrl.set_repeat_mode(RepeatMode::All).unwrap();
+        let before = ids(&ctrl.toggle_shuffle().unwrap());
+        let last = before.len() - 1;
+        *backend.bad.lock().unwrap() = before[last].clone();
+
+        let after = ctrl.play_at_index(last, None).await.unwrap();
+
+        assert_eq!(after.queue_index, Some(0));
+        assert_ne!(ids(&after), before);
+        assert_ne!(after.current_track.unwrap().id, before[last]);
+    }
+
+    #[tokio::test]
+    async fn toggling_shuffle_preloads_the_new_next_song() {
+        let (ctrl, backend) = one_bad_song_queue(&LONG).await;
+        ctrl.set_data_saver(false).unwrap();
+        // Like the desktop command: called from a thread with no tokio runtime.
+        let on = std::thread::scope(|s| s.spawn(|| ctrl.toggle_shuffle()).join().unwrap()).unwrap();
+        let next = on.queue[1].id.clone();
+        for _ in 0..200 {
+            if !backend.prebuffered.lock().unwrap().is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(*backend.prebuffered.lock().unwrap(), [next]);
     }
 
     #[tokio::test]

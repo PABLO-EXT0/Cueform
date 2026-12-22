@@ -118,10 +118,32 @@ pub async fn play_queue_index(
         .await
 }
 
+/// The revision a queue edit must still match when the caller names the song it expects.
+fn expected_revision(
+    state: &AppState,
+    index: usize,
+    plugin_id: Option<String>,
+    track_id: Option<String>,
+) -> AppResult<Option<u64>> {
+    match (plugin_id, track_id) {
+        (Some(plugin_id), Some(track_id)) => state
+            .playback
+            .entry_revision(index, &plugin_id, &track_id)
+            .map(Some),
+        _ => Ok(None),
+    }
+}
+
 /// Removes the track at `index` from the playback queue.
 #[tauri::command]
-pub fn remove_from_queue(state: State<'_, AppState>, index: usize) -> AppResult<PlaybackState> {
-    state.playback.remove_from_queue(index)
+pub fn remove_from_queue(
+    state: State<'_, AppState>,
+    index: usize,
+    expected_plugin_id: Option<String>,
+    expected_track_id: Option<String>,
+) -> AppResult<PlaybackState> {
+    let revision = expected_revision(&state, index, expected_plugin_id, expected_track_id)?;
+    state.playback.remove_from_queue_checked(index, revision)
 }
 
 /// Moves a queued track from `from_index` to `to_index`.
@@ -130,8 +152,13 @@ pub fn reorder_queue(
     state: State<'_, AppState>,
     from_index: usize,
     to_index: usize,
+    expected_plugin_id: Option<String>,
+    expected_track_id: Option<String>,
 ) -> AppResult<PlaybackState> {
-    state.playback.reorder_queue(from_index, to_index)
+    let revision = expected_revision(&state, from_index, expected_plugin_id, expected_track_id)?;
+    state
+        .playback
+        .reorder_queue_checked(from_index, to_index, revision)
 }
 
 /// Stops playback and clears the active queue.

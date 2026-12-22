@@ -290,17 +290,27 @@ export function playNext(track: Track): Promise<PlaybackState> {
   return tauriInvoke<PlaybackState>('play_next', { track });
 }
 
-/** Removes the track at `index` from the playback queue. */
-export function removeFromQueue(index: number): Promise<PlaybackState> {
-  return tauriInvoke<PlaybackState>('remove_from_queue', { index });
+/** Removes the track at `index`; rejected if `expected` is given and is no longer there. */
+export function removeFromQueue(index: number, expected?: Track): Promise<PlaybackState> {
+  return tauriInvoke<PlaybackState>('remove_from_queue', {
+    index,
+    expectedPluginId: expected?.pluginId,
+    expectedTrackId: expected?.id,
+  });
 }
 
-/** Moves a queued track from `fromIndex` to `toIndex`. */
+/** Moves a queued track; rejected if `expected` is given and is no longer at `fromIndex`. */
 export function reorderQueue(
   fromIndex: number,
   toIndex: number,
+  expected?: Track,
 ): Promise<PlaybackState> {
-  return tauriInvoke<PlaybackState>('reorder_queue', { fromIndex, toIndex });
+  return tauriInvoke<PlaybackState>('reorder_queue', {
+    fromIndex,
+    toIndex,
+    expectedPluginId: expected?.pluginId,
+    expectedTrackId: expected?.id,
+  });
 }
 
 /** Stops playback and clears the active queue. */
