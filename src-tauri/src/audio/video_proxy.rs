@@ -22,6 +22,18 @@ const PROXY_READ_TIMEOUT: Duration = Duration::from_secs(10);
 const UPSTREAM_REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_HTTP_HEADER_LINES: usize = 64;
 
+/// Waits between re-sends of an upstream request that answered HTTP 403. A freshly issued
+/// googlevideo URL can be refused for a few seconds and then accepted unchanged.
+#[cfg(not(test))]
+const VIDEO_403_RETRY_WAITS: &[Duration] = &[
+    Duration::from_secs(2),
+    Duration::from_secs(2),
+    Duration::from_secs(3),
+    Duration::from_secs(5),
+];
+#[cfg(test)]
+const VIDEO_403_RETRY_WAITS: &[Duration] = &[Duration::from_millis(10); 4];
+
 /// Video playback endpoint resolved for the active platform UI.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -276,17 +288,15 @@ async fn handle_connection(
             write_simple_response(&mut socket, "404 Not Found", "video not found").await?;
             return Ok(());
         }
+        let content_type = mjpeg_content_type(query);
         if is_head {
-            let hdr = "HTTP/1.1 200 OK\r\n\
-                Content-Type: multipart/x-mixed-replace; boundary=ffmpeg\r\n\
-                Cache-Control: no-cache, no-store\r\n\
-                Access-Control-Allow-Origin: *\r\n\
-                Connection: close\r\n\r\n";
-            socket.write_all(hdr.as_bytes()).await?;
+            socket
+                .write_all(mjpeg_response_header(content_type).as_bytes())
+                .await?;
             return Ok(());
         }
         let start_ms = parse_query_u64(query, "start_ms").unwrap_or(0);
-        serve_mjpeg_stream(&mut socket, port, id, start_ms).await?;
+        serve_mjpeg_stream(&mut socket, port, id, start_ms, content_type).await?;
     } else {
         write_simple_response(&mut socket, "404 Not Found", "not found").await?;
     }
@@ -309,6 +319,31 @@ async fn write_simple_response(
         body.len()
     );
     socket.write_all(resp.as_bytes()).await
+}
+
+/// Content type for `/mjpeg/<id>`. WebKitGTK cancels the body of a `fetch()` whose response is
+/// `multipart/x-mixed-replace` (the request resolves with 200, then the body is dropped with
+/// "Load failed"), while the identical body as `application/octet-stream` streams fine. So the
+/// default is octet-stream; only `format=multipart` (used by the `<img>` fallback) gets multipart.
+fn mjpeg_content_type(query: &str) -> &'static str {
+    let multipart = url::form_urlencoded::parse(query.as_bytes())
+        .any(|(k, v)| k == "format" && v == "multipart");
+    if multipart {
+        "multipart/x-mixed-replace; boundary=ffmpeg"
+    } else {
+        "application/octet-stream"
+    }
+}
+
+/// Status line and headers for a `/mjpeg/<id>` response; shared by GET and HEAD.
+fn mjpeg_response_header(content_type: &str) -> String {
+    format!(
+        "HTTP/1.1 200 OK\r\n\
+         Content-Type: {content_type}\r\n\
+         Cache-Control: no-cache, no-store\r\n\
+         Access-Control-Allow-Origin: *\r\n\
+         Connection: close\r\n\r\n"
+    )
 }
 
 fn parse_query_u64(query: &str, key: &str) -> Option<u64> {
@@ -385,6 +420,27 @@ fn apply_proxy_headers(
     req
 }
 
+/// Sends the request built by `make`. Only an HTTP 403 is retried: the identical request is
+/// re-sent after each wait in [`VIDEO_403_RETRY_WAITS`]. Any other status, or a transport error,
+/// returns immediately. After the last wait the final response (or error) is returned as-is.
+/// Each attempt gets its own `UPSTREAM_REQUEST_TIMEOUT` because `make` sets it per request.
+async fn send_upstream_retrying_403(
+    make: impl Fn() -> reqwest::RequestBuilder,
+) -> reqwest::Result<reqwest::Response> {
+    for wait in VIDEO_403_RETRY_WAITS {
+        let resp = make().send().await?;
+        if resp.status() != StatusCode::FORBIDDEN {
+            return Ok(resp);
+        }
+        warn!(
+            wait_ms = wait.as_millis() as u64,
+            "video proxy: upstream returned 403; retrying identical request"
+        );
+        tokio::time::sleep(*wait).await;
+    }
+    make().send().await
+}
+
 async fn serve_video_proxy(
     socket: &mut TcpStream,
     http: &Client,
@@ -448,9 +504,12 @@ async fn serve_video_proxy(
                 .query_pairs_mut()
                 .append_pair("range", &format!("{start}-{capped_end}"));
 
-            let req = apply_proxy_headers(http.get(chunk_url), &entry.headers, true)
-                .timeout(UPSTREAM_REQUEST_TIMEOUT);
-            let mut resp = match req.send().await {
+            let mut resp = match send_upstream_retrying_403(|| {
+                apply_proxy_headers(http.get(chunk_url.clone()), &entry.headers, true)
+                    .timeout(UPSTREAM_REQUEST_TIMEOUT)
+            })
+            .await
+            {
                 Ok(r) => r,
                 Err(_) => {
                     write_simple_response(socket, "502 Bad Gateway", "upstream request failed")
@@ -575,13 +634,16 @@ async fn serve_video_proxy(
     }
 
     // Regular (non-googlevideo or pre-ranged) URL: proxy Range header transparently
-    let mut req = apply_proxy_headers(http.get(&entry.url), &entry.headers, true)
-        .timeout(UPSTREAM_REQUEST_TIMEOUT);
-    if let Some(range) = range_hdr {
-        req = req.header(RANGE, range);
-    }
-
-    let mut resp = match req.send().await {
+    let mut resp = match send_upstream_retrying_403(|| {
+        let mut req = apply_proxy_headers(http.get(&entry.url), &entry.headers, true)
+            .timeout(UPSTREAM_REQUEST_TIMEOUT);
+        if let Some(range) = range_hdr {
+            req = req.header(RANGE, range);
+        }
+        req
+    })
+    .await
+    {
         Ok(r) => r,
         Err(_) => {
             write_simple_response(socket, "502 Bad Gateway", "upstream request failed").await?;
@@ -673,11 +735,12 @@ async fn fetch_video_chunk(
     chunk_url
         .query_pairs_mut()
         .append_pair("range", &format!("{start}-{end}"));
-    let resp = apply_proxy_headers(http.get(chunk_url), headers, true)
-        .timeout(UPSTREAM_REQUEST_TIMEOUT)
-        .send()
-        .await
-        .map_err(|err| format!("request failed: {err}"))?;
+    let resp = send_upstream_retrying_403(|| {
+        apply_proxy_headers(http.get(chunk_url.clone()), headers, true)
+            .timeout(UPSTREAM_REQUEST_TIMEOUT)
+    })
+    .await
+    .map_err(|err| format!("request failed: {err}"))?;
     if !resp.status().is_success() {
         return Err(format!("upstream returned {}", resp.status()));
     }
@@ -711,6 +774,7 @@ async fn serve_mjpeg_stream(
     port: u16,
     id: &str,
     start_ms: u64,
+    content_type: &str,
 ) -> std::io::Result<()> {
     let local_video_url = format!("http://127.0.0.1:{port}/video/{id}");
 
@@ -804,11 +868,7 @@ async fn serve_mjpeg_stream(
         }
     };
 
-    let hdr = "HTTP/1.1 200 OK\r\n\
-        Content-Type: multipart/x-mixed-replace; boundary=ffmpeg\r\n\
-        Cache-Control: no-cache, no-store\r\n\
-        Access-Control-Allow-Origin: *\r\n\
-        Connection: close\r\n\r\n";
+    let hdr = mjpeg_response_header(content_type);
     if socket.write_all(hdr.as_bytes()).await.is_err() || socket.flush().await.is_err() {
         return Ok(());
     }
@@ -1000,5 +1060,200 @@ mod tests {
             assert_eq!(resolved.mode, "mp4");
             assert!(resolved.url.contains("/video/"));
         }
+    }
+
+    #[tokio::test]
+    async fn mjpeg_head_content_type_depends_on_format_query() {
+        let proxy = VideoProxy::new();
+        let (id, port) = proxy
+            .register_video(VideoStream {
+                url: "http://127.0.0.1:9/regular.mp4".into(),
+                mime_type: "video/mp4".into(),
+                width: None,
+                height: None,
+                headers: HashMap::new(),
+            })
+            .await
+            .unwrap();
+
+        let client = reqwest::Client::new();
+
+        // Default: octet-stream, so WebKitGTK's fetch() does not cancel the body.
+        let resp = client
+            .head(format!("http://127.0.0.1:{port}/mjpeg/{id}?start_ms=27000"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(
+            resp.headers()
+                .get("content-type")
+                .and_then(|v| v.to_str().ok()),
+            Some("application/octet-stream")
+        );
+        assert_eq!(
+            resp.headers()
+                .get("cache-control")
+                .and_then(|v| v.to_str().ok()),
+            Some("no-cache, no-store")
+        );
+
+        // <img> fallback opts into multipart explicitly.
+        let resp = client
+            .head(format!(
+                "http://127.0.0.1:{port}/mjpeg/{id}?start_ms=0&format=multipart"
+            ))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(
+            resp.headers()
+                .get("content-type")
+                .and_then(|v| v.to_str().ok()),
+            Some("multipart/x-mixed-replace; boundary=ffmpeg")
+        );
+    }
+
+    /// Local upstream: the first `failures` requests get `failure_line`, later ones get
+    /// `ok_line` plus `body`. Returns the port and the request targets in arrival order.
+    async fn spawn_scripted_upstream(
+        failure_line: &'static str,
+        failures: usize,
+        ok_line: &'static str,
+        body: &'static [u8],
+    ) -> (u16, Arc<std::sync::Mutex<Vec<String>>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let seen = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let seen_c = Arc::clone(&seen);
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut s, _)) = listener.accept().await else {
+                    break;
+                };
+                let seen = Arc::clone(&seen_c);
+                tokio::spawn(async move {
+                    let mut reader = BufReader::new(&mut s);
+                    let mut line = String::new();
+                    let _ = reader.read_line(&mut line).await;
+                    let target = line.split_whitespace().nth(1).unwrap_or("").to_string();
+                    loop {
+                        let mut h = String::new();
+                        match reader.read_line(&mut h).await {
+                            Ok(0) | Err(_) => break,
+                            Ok(_) if h.trim_end().is_empty() => break,
+                            Ok(_) => {}
+                        }
+                    }
+                    let n = {
+                        let mut g = seen.lock().unwrap();
+                        g.push(target);
+                        g.len()
+                    };
+                    let resp = if n <= failures {
+                        format!(
+                            "HTTP/1.1 {failure_line}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        )
+                        .into_bytes()
+                    } else {
+                        let mut v = format!(
+                            "HTTP/1.1 {ok_line}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            body.len()
+                        )
+                        .into_bytes();
+                        v.extend_from_slice(body);
+                        v
+                    };
+                    let _ = s.write_all(&resp).await;
+                });
+            }
+        });
+        (port, seen)
+    }
+
+    async fn register_local(proxy: &VideoProxy, port: u16, path: &str) -> String {
+        let (id, proxy_port) = proxy
+            .register_video(VideoStream {
+                url: format!("http://127.0.0.1:{port}{path}"),
+                mime_type: "video/mp4".into(),
+                width: None,
+                height: None,
+                headers: HashMap::new(),
+            })
+            .await
+            .unwrap();
+        format!("http://127.0.0.1:{proxy_port}/video/{id}")
+    }
+
+    #[tokio::test]
+    async fn retries_403_on_regular_url_then_succeeds_on_same_path() {
+        let (port, seen) = spawn_scripted_upstream("403 Forbidden", 2, "200 OK", b"FULL").await;
+        let proxy = VideoProxy::new();
+        let url = register_local(&proxy, port, "/regular.mp4").await;
+
+        let resp = reqwest::Client::new().get(url).send().await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(resp.bytes().await.unwrap().as_ref(), b"FULL");
+        assert_eq!(*seen.lock().unwrap(), vec!["/regular.mp4".to_string(); 3]);
+    }
+
+    #[tokio::test]
+    async fn retries_403_on_ranged_regular_url_then_succeeds_with_206() {
+        let (port, seen) =
+            spawn_scripted_upstream("403 Forbidden", 2, "206 Partial Content", b"0123").await;
+        let proxy = VideoProxy::new();
+        let url = register_local(&proxy, port, "/ranged.mp4").await;
+
+        let resp = reqwest::Client::new()
+            .get(url)
+            .header(RANGE, "bytes=0-3")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(resp.bytes().await.unwrap().as_ref(), b"0123");
+        assert_eq!(*seen.lock().unwrap(), vec!["/ranged.mp4".to_string(); 3]);
+    }
+
+    #[tokio::test]
+    async fn always_403_ends_in_502_after_one_plus_all_waits() {
+        let (port, seen) =
+            spawn_scripted_upstream("403 Forbidden", usize::MAX, "200 OK", b"FULL").await;
+        let proxy = VideoProxy::new();
+        let url = register_local(&proxy, port, "/forbidden.mp4").await;
+
+        let resp = reqwest::Client::new().get(url).send().await.unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_GATEWAY);
+        assert_eq!(seen.lock().unwrap().len(), 1 + VIDEO_403_RETRY_WAITS.len());
+    }
+
+    #[tokio::test]
+    async fn non_403_error_is_not_retried() {
+        let (port, seen) =
+            spawn_scripted_upstream("404 Not Found", usize::MAX, "200 OK", b"FULL").await;
+        let proxy = VideoProxy::new();
+        let url = register_local(&proxy, port, "/missing.mp4").await;
+
+        let resp = reqwest::Client::new().get(url).send().await.unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_GATEWAY);
+        assert_eq!(seen.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn fetch_video_chunk_retries_403_then_succeeds_on_same_target() {
+        let (port, seen) =
+            spawn_scripted_upstream("403 Forbidden", 2, "206 Partial Content", b"0123456789").await;
+        let base = Url::parse(&format!("http://127.0.0.1:{port}/videoplayback?clen=10")).unwrap();
+
+        let resp = fetch_video_chunk(&Client::new(), &base, &HashMap::new(), 0, 9)
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(resp.bytes().await.unwrap().as_ref(), b"0123456789");
+        assert_eq!(
+            *seen.lock().unwrap(),
+            vec!["/videoplayback?clen=10&range=0-9".to_string(); 3]
+        );
     }
 }
