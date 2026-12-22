@@ -276,17 +276,15 @@ async fn handle_connection(
             write_simple_response(&mut socket, "404 Not Found", "video not found").await?;
             return Ok(());
         }
+        let content_type = mjpeg_content_type(query);
         if is_head {
-            let hdr = "HTTP/1.1 200 OK\r\n\
-                Content-Type: multipart/x-mixed-replace; boundary=ffmpeg\r\n\
-                Cache-Control: no-cache, no-store\r\n\
-                Access-Control-Allow-Origin: *\r\n\
-                Connection: close\r\n\r\n";
-            socket.write_all(hdr.as_bytes()).await?;
+            socket
+                .write_all(mjpeg_response_header(content_type).as_bytes())
+                .await?;
             return Ok(());
         }
         let start_ms = parse_query_u64(query, "start_ms").unwrap_or(0);
-        serve_mjpeg_stream(&mut socket, port, id, start_ms).await?;
+        serve_mjpeg_stream(&mut socket, port, id, start_ms, content_type).await?;
     } else {
         write_simple_response(&mut socket, "404 Not Found", "not found").await?;
     }
@@ -309,6 +307,31 @@ async fn write_simple_response(
         body.len()
     );
     socket.write_all(resp.as_bytes()).await
+}
+
+/// Content type for `/mjpeg/<id>`. WebKitGTK cancels the body of a `fetch()` whose response is
+/// `multipart/x-mixed-replace` (the request resolves with 200, then the body is dropped with
+/// "Load failed"), while the identical body as `application/octet-stream` streams fine. So the
+/// default is octet-stream; only `format=multipart` (used by the `<img>` fallback) gets multipart.
+fn mjpeg_content_type(query: &str) -> &'static str {
+    let multipart = url::form_urlencoded::parse(query.as_bytes())
+        .any(|(k, v)| k == "format" && v == "multipart");
+    if multipart {
+        "multipart/x-mixed-replace; boundary=ffmpeg"
+    } else {
+        "application/octet-stream"
+    }
+}
+
+/// Status line and headers for a `/mjpeg/<id>` response; shared by GET and HEAD.
+fn mjpeg_response_header(content_type: &str) -> String {
+    format!(
+        "HTTP/1.1 200 OK\r\n\
+         Content-Type: {content_type}\r\n\
+         Cache-Control: no-cache, no-store\r\n\
+         Access-Control-Allow-Origin: *\r\n\
+         Connection: close\r\n\r\n"
+    )
 }
 
 fn parse_query_u64(query: &str, key: &str) -> Option<u64> {
@@ -711,6 +734,7 @@ async fn serve_mjpeg_stream(
     port: u16,
     id: &str,
     start_ms: u64,
+    content_type: &str,
 ) -> std::io::Result<()> {
     let local_video_url = format!("http://127.0.0.1:{port}/video/{id}");
 
@@ -804,11 +828,7 @@ async fn serve_mjpeg_stream(
         }
     };
 
-    let hdr = "HTTP/1.1 200 OK\r\n\
-        Content-Type: multipart/x-mixed-replace; boundary=ffmpeg\r\n\
-        Cache-Control: no-cache, no-store\r\n\
-        Access-Control-Allow-Origin: *\r\n\
-        Connection: close\r\n\r\n";
+    let hdr = mjpeg_response_header(content_type);
     if socket.write_all(hdr.as_bytes()).await.is_err() || socket.flush().await.is_err() {
         return Ok(());
     }
@@ -1000,5 +1020,58 @@ mod tests {
             assert_eq!(resolved.mode, "mp4");
             assert!(resolved.url.contains("/video/"));
         }
+    }
+
+    #[tokio::test]
+    async fn mjpeg_head_content_type_depends_on_format_query() {
+        let proxy = VideoProxy::new();
+        let (id, port) = proxy
+            .register_video(VideoStream {
+                url: "http://127.0.0.1:9/regular.mp4".into(),
+                mime_type: "video/mp4".into(),
+                width: None,
+                height: None,
+                headers: HashMap::new(),
+            })
+            .await
+            .unwrap();
+
+        let client = reqwest::Client::new();
+
+        // Default: octet-stream, so WebKitGTK's fetch() does not cancel the body.
+        let resp = client
+            .head(format!("http://127.0.0.1:{port}/mjpeg/{id}?start_ms=27000"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(
+            resp.headers()
+                .get("content-type")
+                .and_then(|v| v.to_str().ok()),
+            Some("application/octet-stream")
+        );
+        assert_eq!(
+            resp.headers()
+                .get("cache-control")
+                .and_then(|v| v.to_str().ok()),
+            Some("no-cache, no-store")
+        );
+
+        // <img> fallback opts into multipart explicitly.
+        let resp = client
+            .head(format!(
+                "http://127.0.0.1:{port}/mjpeg/{id}?start_ms=0&format=multipart"
+            ))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(
+            resp.headers()
+                .get("content-type")
+                .and_then(|v| v.to_str().ok()),
+            Some("multipart/x-mixed-replace; boundary=ffmpeg")
+        );
     }
 }
