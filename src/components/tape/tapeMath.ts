@@ -102,19 +102,14 @@ export function afterTheEnd(repeat: RepeatMode, autoplay: boolean): string {
   return autoplay ? 'Then similar songs keep playing' : 'The music stops here';
 }
 
-/** Spacing in seconds of the clock marks, for `pxPerSec` pixels per second of music. */
-export function rulerStep(pxPerSec: number): number {
-  return [15, 30, 60, 300, 600, 900, 1800].find((s) => s * pxPerSec > 84) ?? 3600;
-}
-
 /**
- * Smooth playhead between the once-a-second state updates. Small disagreements are ignored so the
- * tape never jitters; big ones (a seek, a stall) are followed at once.
+ * Smooth playhead between the once-a-second state updates. Differences up to 400 ms are eased in
+ * (30% a step) so the tape never jitters; bigger ones (a seek, a stall) are followed at once.
  */
 export function nextAnchor(predictedMs: number, reportedMs: number): number {
   const off = reportedMs - predictedMs;
-  if (Math.abs(off) > 1500) return reportedMs;
-  return predictedMs + off * 0.15;
+  if (Math.abs(off) > 400) return reportedMs;
+  return predictedMs + off * 0.3;
 }
 
 /** Cuts a sorted list of songs to about `needMs` of music. */
