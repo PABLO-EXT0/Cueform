@@ -1734,10 +1734,10 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
             return
         }
 
-        mainHandler.post {
+        installIfSameApp(activity, apkFile, invoke, mainHandler) {
             if (isDestroyed) {
                 invoke.reject("AudioPlugin has been destroyed")
-                return@post
+                return@installIfSameApp
             }
 
             try {
@@ -1754,7 +1754,7 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
                     val res = JSObject()
                     res.put("status", "PERMISSION_REQUIRED")
                     invoke.resolve(res)
-                    return@post
+                    return@installIfSameApp
                 }
 
                 val apkUri = FileProvider.getUriForFile(

@@ -3,23 +3,28 @@
 //! Security properties (see docs in `mod.rs`): plain `ws://` + per-device bearer token,
 //! constant-time token check, Origin allow-list, 4 KiB message cap, idle drop,
 //! bounded concurrent connections, pairing rate limiting. Request URIs are never logged
-//! (the WebSocket token may travel in the query string).
+//! (the WebSocket token may travel in the query string). Only peers on loopback, private,
+//! link-local or CGNAT/VPN addresses are served, and slow requests time out.
 
 use std::net::{IpAddr, SocketAddr};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, DefaultBodyLimit, Query, State};
+use axum::Extension;
 use axum::http::{header, HeaderMap, HeaderValue, Method, Request, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use hyper::server::conn::http1;
+use hyper_util::rt::{TokioIo, TokioTimer};
+use hyper_util::service::TowerToHyperService;
 use serde::{Deserialize, Serialize};
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{broadcast, watch, OwnedSemaphorePermit, Semaphore};
-use tokio::task::JoinHandle;
+use tokio::task::{JoinHandle, JoinSet};
 
 use crate::audio::PlaybackController;
 use crate::core::RemoteDevice;
@@ -38,6 +43,15 @@ pub const PING_INTERVAL: Duration = Duration::from_secs(15);
 /// A socket that sends nothing (not even a pong) for this long is dropped.
 pub const IDLE_TIMEOUT: Duration = Duration::from_secs(45);
 pub const MAX_CONNECTIONS: usize = 8;
+/// Open HTTP connections (upgraded WebSockets are counted by [`MAX_CONNECTIONS`] instead).
+pub const MAX_TCP_CONNECTIONS: usize = 64;
+pub const MAX_TCP_CONNECTIONS_PER_PEER: usize = 16;
+/// Time allowed to send request headers; also closes idle keep-alive connections.
+pub const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(10);
+/// Time allowed for a whole request, including its body.
+pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
+/// Upper bound on one HTTP connection, so a peer that never reads cannot hold it forever.
+const MAX_HTTP_CONNECTION_AGE: Duration = Duration::from_secs(300);
 /// Concurrent upstream artwork downloads across all phones.
 const MAX_ART_FETCHES: usize = 4;
 
@@ -138,21 +152,111 @@ pub fn start_server_with(
         options,
     });
     let app = router(ctx);
-    let mut graceful = shutdown_rx;
-    let task = tokio::spawn(async move {
-        let serve = axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
-            .with_graceful_shutdown(async move {
-                let _ = graceful.wait_for(|v| *v).await;
-            });
-        if let Err(err) = serve.await {
-            tracing::warn!(error = %err, "remote control server stopped with error");
-        }
-    });
+    let task = tokio::spawn(serve(listener, app, shutdown_rx));
     Ok(RunningServer {
         addr,
         shutdown_tx,
         task,
     })
+}
+
+/// Peers allowed to connect: this machine, the home LAN and VPNs (Tailscale uses 100.64/10).
+pub fn is_allowed_peer(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            let o = v4.octets();
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || (o[0] == 100 && (o[1] & 0xc0) == 64)
+        }
+        IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return is_allowed_peer(IpAddr::V4(v4));
+            }
+            let first = v6.segments()[0];
+            v6.is_loopback() || (first & 0xfe00) == 0xfc00 || (first & 0xffc0) == 0xfe80
+        }
+    }
+}
+
+/// Accept loop. `axum::serve` cannot set a header read timeout or filter peers, so
+/// connections are handed to hyper here.
+async fn serve(listener: TcpListener, app: Router, mut shutdown: watch::Receiver<bool>) {
+    let mut conns: JoinSet<()> = JoinSet::new();
+    // One entry per connection; it dies with the connection task, even if that task panics.
+    let mut open: Vec<(IpAddr, Weak<()>)> = Vec::new();
+    loop {
+        tokio::select! {
+            _ = async { let _ = shutdown.wait_for(|v| *v).await; } => break,
+            Some(_) = conns.join_next() => {}
+            accepted = listener.accept() => {
+                let (stream, peer) = match accepted {
+                    Ok(c) => c,
+                    Err(err) => {
+                        tracing::debug!(error = %err, "remote control accept failed");
+                        tokio::time::sleep(Duration::from_millis(100)).await;
+                        continue;
+                    }
+                };
+                let ip = peer.ip();
+                open.retain(|(_, alive)| alive.strong_count() > 0);
+                if !is_allowed_peer(ip)
+                    || open.len() >= MAX_TCP_CONNECTIONS
+                    || open.iter().filter(|(other, _)| *other == ip).count()
+                        >= MAX_TCP_CONNECTIONS_PER_PEER
+                {
+                    continue; // drops the socket
+                }
+                let alive = Arc::new(());
+                open.push((ip, Arc::downgrade(&alive)));
+                let app = app.clone();
+                let shutdown = shutdown.clone();
+                conns.spawn(async move {
+                    let _alive = alive;
+                    serve_connection(stream, peer, app, shutdown).await;
+                });
+            }
+        }
+    }
+    drop(listener);
+    while conns.join_next().await.is_some() {}
+}
+
+async fn serve_connection(
+    stream: TcpStream,
+    peer: SocketAddr,
+    app: Router,
+    mut shutdown: watch::Receiver<bool>,
+) {
+    let service = TowerToHyperService::new(app.layer(Extension(ConnectInfo(peer))));
+    let conn = http1::Builder::new()
+        .timer(TokioTimer::new())
+        .header_read_timeout(HEADER_READ_TIMEOUT)
+        .serve_connection(TokioIo::new(stream), service)
+        .with_upgrades();
+    tokio::pin!(conn);
+    // The watch guard is not `Send`, so it is dropped inside this future.
+    let stopping = async move {
+        let _ = shutdown.wait_for(|v| *v).await;
+    };
+    let served = async {
+        tokio::select! {
+            result = conn.as_mut() => result,
+            _ = stopping => {
+                conn.as_mut().graceful_shutdown();
+                conn.as_mut().await
+            }
+        }
+    };
+    let _ = tokio::time::timeout(MAX_HTTP_CONNECTION_AGE, served).await;
+}
+
+/// Fails a request that takes too long, e.g. a body trickled in byte by byte.
+async fn request_timeout(req: Request<axum::body::Body>, next: Next) -> Response {
+    tokio::time::timeout(REQUEST_TIMEOUT, next.run(req))
+        .await
+        .unwrap_or_else(|_| StatusCode::REQUEST_TIMEOUT.into_response())
 }
 
 pub fn router(ctx: Arc<ServerCtx>) -> Router {
@@ -163,6 +267,7 @@ pub fn router(ctx: Arc<ServerCtx>) -> Router {
         .route("/art", get(art_handler))
         .layer(DefaultBodyLimit::max(MAX_PAIR_BODY_BYTES))
         .layer(middleware::from_fn(origin_guard))
+        .layer(middleware::from_fn(request_timeout))
         .with_state(ctx)
 }
 
@@ -430,7 +535,11 @@ async fn snapshot(ctx: &ServerCtx) -> Option<StatePayload> {
 
 async fn send_msg(socket: &mut WebSocket, msg: &ServerMessage) -> bool {
     match serde_json::to_string(msg) {
-        Ok(text) => socket.send(Message::Text(text)).await.is_ok(),
+        // A phone that stops reading must not hold its connection slot forever.
+        Ok(text) => matches!(
+            tokio::time::timeout(IDLE_TIMEOUT, socket.send(Message::Text(text))).await,
+            Ok(Ok(()))
+        ),
         Err(_) => false,
     }
 }
@@ -618,6 +727,23 @@ async fn handle_text(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn peer_filter_accepts_lan_and_vpn_only() {
+        for ok in [
+            "127.0.0.1", "10.1.2.3", "172.16.0.9", "192.168.1.5", "169.254.3.4",
+            "100.64.0.1", "100.127.255.254", "::1", "fd7a:115c:a1e0::1", "fe80::1",
+            "::ffff:192.168.0.2",
+        ] {
+            assert!(is_allowed_peer(ok.parse().unwrap()), "{ok}");
+        }
+        for bad in [
+            "8.8.8.8", "100.63.255.255", "100.128.0.1", "172.32.0.1", "192.169.0.1",
+            "2001:4860:4860::8888", "::ffff:8.8.8.8",
+        ] {
+            assert!(!is_allowed_peer(bad.parse().unwrap()), "{bad}");
+        }
+    }
 
     #[test]
     fn origin_allow_list() {
