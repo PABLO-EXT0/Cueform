@@ -43,6 +43,9 @@ pub(crate) struct PlayerClientProfile {
     /// Clients whose streaming URLs need a GVS PO token (which we cannot mint) are skipped.
     #[serde(default, rename = "requires_po_token")]
     pub requires_po_token: bool,
+    /// Whether the client accepts sign-in cookies (yt-dlp `SUPPORTS_COOKIES`); others get 400s.
+    #[serde(default, alias = "supports_cookies")]
+    pub supports_cookies: bool,
     /// Lower values are tried first.
     #[serde(default)]
     pub order: i32,
@@ -65,6 +68,7 @@ fn builtin(
     device_model: Option<&str>,
     sdk: Option<u32>,
     requires_po_token: bool,
+    supports_cookies: bool,
     order: i32,
 ) -> PlayerClientProfile {
     PlayerClientProfile {
@@ -79,6 +83,7 @@ fn builtin(
         android_sdk_version: sdk,
         params: None,
         requires_po_token,
+        supports_cookies,
         order,
     }
 }
@@ -118,6 +123,7 @@ pub(crate) fn builtin_clients() -> Vec<PlayerClientProfile> {
             Some("RealityDevice17,1"),
             None,
             false,
+            false,
             0,
         ),
         builtin(
@@ -130,6 +136,7 @@ pub(crate) fn builtin_clients() -> Vec<PlayerClientProfile> {
             Some("Apple"),
             Some("iPhone16,2"),
             None,
+            false,
             false,
             5,
         ),
@@ -144,6 +151,7 @@ pub(crate) fn builtin_clients() -> Vec<PlayerClientProfile> {
             Some("iPhone16,2"),
             None,
             true,
+            false,
             10,
         ),
         builtin(
@@ -157,6 +165,7 @@ pub(crate) fn builtin_clients() -> Vec<PlayerClientProfile> {
             Some("Quest 3"),
             Some(32),
             true,
+            false,
             20,
         ),
         builtin(
@@ -169,6 +178,7 @@ pub(crate) fn builtin_clients() -> Vec<PlayerClientProfile> {
             None,
             None,
             None,
+            true,
             true,
             30,
         ),
@@ -196,6 +206,9 @@ pub(crate) fn parse_clients_json(raw: &str) -> Result<Vec<PlayerClientProfile>, 
     }
     if out.is_empty() {
         return Err("no valid clients in yt-clients.json".to_string());
+    }
+    if usable_clients(&out).is_empty() {
+        return Err("no client without requires_po_token in yt-clients.json".to_string());
     }
     out.sort_by_key(|c| c.order);
     Ok(out)
