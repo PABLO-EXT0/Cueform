@@ -8,6 +8,7 @@ import { type Scene, type Theme, readTheme } from './paint';
 import { currentIndexOf, playheadMs } from './playhead';
 import { keyOf, onTapeData } from './tapeData';
 import { afterTheEnd, clockAt, dropIndex, layoutTape, reorderTarget, sleepMinutesAt, sleepPoint, songAt } from './tapeMath';
+import { MAX_PPS } from './useTapeZoom';
 
 type Paint = (canvas: HTMLCanvasElement, scene: Scene, pps: number, offset: number, head: number) => void;
 
@@ -298,7 +299,7 @@ export function useTapeCanvas(ref: RefObject<HTMLCanvasElement | null>, { axis, 
       e.preventDefault();
       setTip(null);
       if ((e.ctrlKey || e.metaKey) && live.current.onZoom) {
-        live.current.onZoom(Math.max(0.2, Math.min(40, live.current.pps * Math.exp(-e.deltaY * 0.006))));
+        live.current.onZoom(Math.max(0.2, Math.min(MAX_PPS, live.current.pps * Math.exp(-e.deltaY * 0.006))));
         return;
       }
       const d = live.current.axis === 'x' && Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
