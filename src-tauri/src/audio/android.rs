@@ -101,6 +101,7 @@ impl AudioBackend for AndroidAudioBackend {
                     duration_ms: p.duration_ms,
                     is_playing: p.is_playing,
                     ended: p.ended,
+                    on_hold: p.on_hold,
                     pending_action: p.pending_action,
                     error: p.error,
                 })

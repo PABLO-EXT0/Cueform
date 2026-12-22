@@ -119,6 +119,7 @@ impl<R: Runtime> AndroidAudio<R> {
             duration_ms: 0,
             is_playing: false,
             ended: false,
+            on_hold: false,
             playback_state: 1,
             pending_action: None,
             error: None,

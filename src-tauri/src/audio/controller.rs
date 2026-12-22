@@ -91,6 +91,9 @@ pub struct BackendPlaybackSnapshot {
     pub duration_ms: u64,
     pub is_playing: bool,
     pub ended: bool,
+    /// The system is holding playback for something else (a call, a navigation prompt). The
+    /// position stands still, but the player is not stuck and resumes by itself.
+    pub on_hold: bool,
     pub pending_action: Option<String>,
     /// Set by the backend when the stream or player failed mid-track (network read error,
     /// HTTP 403, truncated stream, ExoPlayer error).
@@ -3333,6 +3336,7 @@ mod tests {
                 duration_ms: 0,
                 is_playing: true,
                 ended: false,
+                on_hold: false,
                 pending_action: None,
                 error: None,
             })),
@@ -3359,6 +3363,7 @@ mod tests {
             duration_ms: 100_000,
             is_playing: true,
             ended: false,
+            on_hold: false,
             pending_action: Some("next".into()),
             error: None,
         }));
@@ -3382,6 +3387,7 @@ mod tests {
             duration_ms: 120_000,
             is_playing: true,
             ended: false,
+            on_hold: false,
             pending_action: Some("prev".into()),
             error: None,
         });
@@ -3397,6 +3403,7 @@ mod tests {
             duration_ms: 100_000,
             is_playing: true,
             ended: false,
+            on_hold: false,
             pending_action: Some("reload".into()),
             error: None,
         });
@@ -3432,6 +3439,7 @@ mod tests {
             duration_ms: 100_000,
             is_playing: true,
             ended: false,
+            on_hold: false,
             pending_action: None,
             error: Some("HTTP 403".into()),
         }));
@@ -3520,6 +3528,7 @@ mod tests {
                 duration_ms: 100_000,
                 is_playing: true,
                 ended: false,
+                on_hold: false,
                 pending_action: None,
                 error: Some("HTTP 403".into()),
             },
@@ -3767,6 +3776,7 @@ mod tests {
             duration_ms: 100_000,
             is_playing: true,
             ended: false,
+            on_hold: false,
             pending_action: None,
             error: None,
         }));
@@ -3783,6 +3793,7 @@ mod tests {
             duration_ms: 100_000,
             is_playing: false,
             ended: true,
+            on_hold: false,
             pending_action: None,
             error: None,
         });
@@ -3797,6 +3808,7 @@ mod tests {
             duration_ms: 100_000,
             is_playing: false,
             ended: true,
+            on_hold: false,
             pending_action: None,
             error: None,
         });
@@ -3822,6 +3834,7 @@ mod tests {
             duration_ms: 100_000,
             is_playing: true,
             ended: false,
+            on_hold: false,
             pending_action: None,
             error: None,
         }));
@@ -3837,6 +3850,7 @@ mod tests {
             duration_ms: 100_000,
             is_playing: false,
             ended: true,
+            on_hold: false,
             pending_action: None,
             error: None,
         });
@@ -4581,6 +4595,7 @@ mod tests {
             duration_ms: 100_000,
             is_playing: true,
             ended: false,
+            on_hold: false,
             pending_action: None,
             error: None,
         }));
@@ -4616,6 +4631,7 @@ mod tests {
             duration_ms: 100_000,
             is_playing: true,
             ended: false,
+            on_hold: false,
             pending_action: None,
             error: None,
         });

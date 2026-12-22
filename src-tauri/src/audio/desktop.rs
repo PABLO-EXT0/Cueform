@@ -1002,6 +1002,7 @@ fn build_snapshot(actor: &AudioActorState) -> BackendPlaybackSnapshot {
         duration_ms: actor.duration_ms,
         is_playing,
         ended,
+        on_hold: false,
         pending_action: None,
         error,
     }

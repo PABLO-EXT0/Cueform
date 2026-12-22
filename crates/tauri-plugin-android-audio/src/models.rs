@@ -98,6 +98,9 @@ pub struct PositionResponse {
     pub duration_ms: u64,
     pub is_playing: bool,
     pub ended: bool,
+    /// Another app holds audio focus for a moment (call, navigation prompt).
+    #[serde(default)]
+    pub on_hold: bool,
     pub playback_state: i32,
     pub pending_action: Option<String>,
     /// Last playback error reported by the Media3 player, if any (`None` when healthy or absent).
