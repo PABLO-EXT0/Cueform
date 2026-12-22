@@ -120,6 +120,23 @@ impl AudioBackend for AndroidAudioBackend {
         }
     }
 
+    async fn peek_snapshot(&self) -> Option<BackendPlaybackSnapshot> {
+        let p = self
+            .run_blocking(|app| app.android_audio().peek_position())
+            .await
+            .ok()?;
+        Some(BackendPlaybackSnapshot {
+            position_ms: p.position_ms,
+            duration_ms: p.duration_ms,
+            is_playing: p.is_playing,
+            ended: p.ended,
+            on_hold: p.on_hold,
+            wants_play: p.play_when_ready,
+            pending_action: p.pending_action,
+            error: p.error,
+        })
+    }
+
     async fn set_playback_speed(&self, speed: f32) -> AppResult<()> {
         self.run_blocking(move |app| app.android_audio().set_playback_speed(speed))
             .await

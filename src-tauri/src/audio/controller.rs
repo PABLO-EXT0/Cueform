@@ -168,6 +168,12 @@ pub trait AudioBackend: Send + Sync {
         None
     }
 
+    /// Like [`Self::get_snapshot`], for callers that will not act on `pending_action`: a next or
+    /// prev press must stay queued for the monitor.
+    async fn peek_snapshot(&self) -> Option<BackendPlaybackSnapshot> {
+        self.get_snapshot().await
+    }
+
     /// Whether the next track can start while this one still plays. Android replaces the item,
     /// so advancing early there would cut the ending off.
     fn supports_overlap(&self) -> bool {
@@ -1868,7 +1874,7 @@ impl PlaybackController {
 
     /// Reads the backend's current error (if any) without blocking the caller for long.
     async fn backend_snapshot_error(&self) -> Option<String> {
-        match tokio::time::timeout(BACKEND_SNAPSHOT_TIMEOUT, self.backend.get_snapshot()).await {
+        match tokio::time::timeout(BACKEND_SNAPSHOT_TIMEOUT, self.backend.peek_snapshot()).await {
             Ok(snap) => snap.and_then(|s| s.error),
             Err(_) => None,
         }
@@ -4002,6 +4008,35 @@ mod tests {
             snap.pending_action = guard.pending_action.take();
             Some(snap)
         }
+        async fn peek_snapshot(&self) -> Option<BackendPlaybackSnapshot> {
+            Some(self.snapshot.read().unwrap().clone())
+        }
+    }
+
+    #[tokio::test]
+    async fn resume_check_leaves_a_pending_skip_queued() {
+        let db = Arc::new(Database::open_in_memory().unwrap());
+        let host = Arc::new(PluginHost::new(Arc::clone(&db)));
+        host.register(Arc::new(DummyResolver {
+            manifest: dummy_manifest(),
+            related: Vec::new(),
+        }))
+        .unwrap();
+        let backend = Arc::new(SnapshotReportingBackend::new(BackendPlaybackSnapshot {
+            pending_action: Some("next".into()),
+            ..Default::default()
+        }));
+        let ctrl = PlaybackController::new(host, Arc::clone(&backend) as Arc<dyn AudioBackend>, db);
+        ctrl.play_track(sample_track("1", 10_000), None, None)
+            .await
+            .unwrap();
+        ctrl.state.write().unwrap().status = PlaybackStatus::Paused;
+        ctrl.user_paused.store(true, Ordering::SeqCst);
+
+        ctrl.toggle_play_pause().await.unwrap();
+
+        let pending = backend.snapshot.read().unwrap().pending_action.clone();
+        assert_eq!(pending.as_deref(), Some("next"));
     }
 
     #[tokio::test]
