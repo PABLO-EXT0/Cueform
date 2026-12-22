@@ -1,14 +1,17 @@
 package com.cueform
 
 import android.Manifest
+import android.app.Activity
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
+import android.webkit.JavascriptInterface
 import android.webkit.WebSettings
 import android.webkit.WebView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
+import androidx.core.view.WindowCompat
 import java.lang.ref.WeakReference
 
 class MainActivity : TauriActivity() {
@@ -60,6 +63,7 @@ class MainActivity : TauriActivity() {
     super.onWebViewCreate(webView)
     sharedWebView = WeakReference(webView)
     webView.addJavascriptInterface(RemoteBridge(applicationContext), "CueformRemoteNative")
+    webView.addJavascriptInterface(SystemBarsBridge(this), "CueformSystemBars")
     webView.settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
     webView.settings.mediaPlaybackRequiresUserGesture = false
     webViewRef = WeakReference(webView)
@@ -94,5 +98,20 @@ class MainActivity : TauriActivity() {
         }
       }
     )
+  }
+}
+
+/** Exposed to JS as `window.CueformSystemBars`: status and navigation bar icons follow the app theme. */
+class SystemBarsBridge(activity: Activity) {
+  private val activityRef = WeakReference(activity)
+
+  @JavascriptInterface
+  fun setDark(dark: Boolean) {
+    val activity = activityRef.get() ?: return
+    activity.runOnUiThread {
+      val bars = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+      bars.isAppearanceLightStatusBars = !dark
+      bars.isAppearanceLightNavigationBars = !dark
+    }
   }
 }

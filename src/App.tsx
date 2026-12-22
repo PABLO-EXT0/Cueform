@@ -54,6 +54,7 @@ import { useRemoteControlStore } from './stores/useRemoteControlStore';
 import { useSettingsStore } from './stores/useSettingsStore';
 import { useSyncStore } from './stores/useSyncStore';
 import { useUpdateStore } from './stores/useUpdateStore';
+import { syncSystemBars } from './services/systemBars';
 
 /** Read by index.html before the app loads, so a dark window never flashes white. */
 const THEME_KEY = 'cueform_theme_v1';
@@ -183,11 +184,10 @@ export function App() {
   useLayoutEffect(() => {
     const root = document.documentElement;
     root.dataset.theme = dark ? 'dark' : 'light';
-    // Android draws its status icons for the device's scheme, not the app's.
-    root.dataset.statusbar = systemDark ? 'dark' : 'light';
+    syncSystemBars(dark);
     const canvas = getComputedStyle(root).getPropertyValue('--canvas').trim();
     if (canvas) document.querySelector('meta[name="theme-color"]')?.setAttribute('content', canvas);
-  }, [dark, systemDark]);
+  }, [dark]);
   useEffect(() => {
     if (!settingsLoaded || !inTauri) return;
     try {
