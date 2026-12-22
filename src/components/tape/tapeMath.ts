@@ -1,4 +1,4 @@
-import type { LyricLine, RepeatMode, SleepTimerState, Track } from '../../types';
+import type { RepeatMode, SleepTimerState, Track } from '../../types';
 
 // Pure helpers for the tape. Times are milliseconds of music, relative to the playhead (0 = now).
 
@@ -102,11 +102,6 @@ export function afterTheEnd(repeat: RepeatMode, autoplay: boolean): string {
   return autoplay ? 'Then similar songs keep playing' : 'The music stops here';
 }
 
-/** Spacing in seconds of the clock marks, for `pxPerSec` pixels per second of music. */
-export function rulerStep(pxPerSec: number): number {
-  return [15, 30, 60, 300, 600, 900, 1800].find((s) => s * pxPerSec > 84) ?? 3600;
-}
-
 /**
  * Smooth playhead between the once-a-second state updates. Differences up to 400 ms are eased in
  * (30% a step) so the tape never jitters; bigger ones (a seek, a stall) are followed at once.
@@ -115,36 +110,6 @@ export function nextAnchor(predictedMs: number, reportedMs: number): number {
   const off = reportedMs - predictedMs;
   if (Math.abs(off) > 400) return reportedMs;
   return predictedMs + off * 0.3;
-}
-
-/** Clear space kept between a lyric line and the next one in the same row, in px. */
-export const WORD_GAP_PX = 18;
-
-export interface WordSlot {
-  /** Index in the original lines array. */
-  index: number;
-  row: 0 | 1;
-  /** Where the line starts, px from the song start. */
-  atPx: number;
-  /** Px a line may use before the next line in its row starts. Infinity for the last two. */
-  roomPx: number;
-}
-
-/**
- * Places every non-blank lyric line in one of two rows, alternating by position among the
- * non-blank lines, so a row never holds two lines that overlap.
- */
-export function placeWords(lines: LyricLine[], pps: number): WordSlot[] {
-  const live: number[] = [];
-  lines.forEach((line, index) => {
-    if (line.text.trim()) live.push(index);
-  });
-  return live.map((index, k) => {
-    const atPx = (lines[index].timeMs / 1000) * pps;
-    const next = live[k + 2];
-    const roomPx = next === undefined ? Infinity : (lines[next].timeMs / 1000) * pps - atPx - WORD_GAP_PX;
-    return { index, row: (k % 2) as 0 | 1, atPx, roomPx };
-  });
 }
 
 /** Cuts a sorted list of songs to about `needMs` of music. */

@@ -76,10 +76,6 @@
   grid-area: tools;
 }
 
-.deck-zoom {
-  grid-area: zoom;
-}
-
 @media (min-width: 1240px) {
   .deck-left {
     grid-column: 1;
@@ -103,7 +99,7 @@
   .deck-bar {
     grid-template-areas:
       "np tp tools"
-      "views views zoom";
+      "views views views";
     row-gap: 2px;
     padding: 6px 16px 8px;
   }
@@ -114,10 +110,6 @@
   }
 
   .deck-tools {
-    justify-self: end;
-  }
-
-  .deck-zoom {
     justify-self: end;
   }
 }
