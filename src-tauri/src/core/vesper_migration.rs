@@ -30,6 +30,8 @@ const LEGACY_DB_FILENAME: &str = "agmusic.db";
 const TARGET_DB_FILENAME: &str = "cueform.db";
 const SECRETS_FILENAME: &str = ".secrets.json";
 const MARKER_FILENAME: &str = ".vesper-migrated";
+/// Present after a failed import; the only thing that allows replacing an existing database.
+const FAILED_MARKER_FILENAME: &str = ".vesper-import-failed";
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 const KEYRING_MARKER_FILENAME: &str = ".vesper-keyring-migrated";
 const STAGING_DB_FILENAME: &str = "cueform.db.vesper-staging";
@@ -108,8 +110,9 @@ pub fn legacy_dir(app_data_dir: &Path) -> Option<PathBuf> {
 
 /// Imports the Vesper install into `app_data_dir` as `cueform.db` when appropriate.
 ///
-/// Only runs on desktop builds without `legacy-install`, when `cueform.db` does not exist yet and
-/// no `.vesper-migrated` marker is present. Never returns an error: failures are logged and
+/// Only runs on desktop builds without `legacy-install`, when no `.vesper-migrated` marker is
+/// present and `cueform.db` either does not exist yet, or was created after a failed attempt and
+/// still holds none of the person's data. Never returns an error: failures are logged and
 /// reported as [`MigrationOutcome::Failed`] so the app can still start.
 pub fn migrate_if_needed(app_data_dir: &Path) -> MigrationOutcome {
     let supported = is_supported_build();
@@ -123,7 +126,7 @@ pub fn migrate_if_needed(app_data_dir: &Path) -> MigrationOutcome {
         MigrationOutcome::Skipped("Vesper import is desktop-only".to_string())
     } else if app_data_dir.join(MARKER_FILENAME).is_file() {
         MigrationOutcome::Skipped("Vesper import already completed".to_string())
-    } else if app_data_dir.join(TARGET_DB_FILENAME).exists() {
+    } else if app_data_dir.join(TARGET_DB_FILENAME).exists() && !may_retry(app_data_dir) {
         MigrationOutcome::Skipped("cueform.db already exists".to_string())
     } else {
         match legacy.as_deref() {
@@ -162,22 +165,25 @@ fn migrate_into(app_data_dir: &Path, legacy: &Path) -> MigrationOutcome {
         Err(err) => {
             remove_db_files(&staging);
             warn!(error = %err, "Vesper import failed; starting with a new Cueform database");
+            record_failure(app_data_dir);
             return MigrationOutcome::Failed(format!("Vesper import failed: {err}"));
         }
     };
 
-    if target.exists() {
+    let installed = if !target.exists() {
+        fs::rename(&staging, &target).map_err(err)
+    } else if app_data_dir.join(FAILED_MARKER_FILENAME).is_file() {
+        replace_unused_database(app_data_dir, &staging, &target)
+    } else {
+        Err("cueform.db appeared during the Vesper import".to_string())
+    };
+    if let Err(e) = installed {
         remove_db_files(&staging);
-        let message = "cueform.db appeared during the Vesper import".to_string();
-        warn!("{message}");
-        return MigrationOutcome::Failed(message);
+        warn!(error = %e, "failed to install imported database");
+        record_failure(app_data_dir);
+        return MigrationOutcome::Failed(format!("Vesper import failed: {e}"));
     }
-    if let Err(err) = fs::rename(&staging, &target) {
-        remove_db_files(&staging);
-        let message = format!("failed to install imported database: {err}");
-        warn!("{message}");
-        return MigrationOutcome::Failed(format!("Vesper import failed: {message}"));
-    }
+    let _ = fs::remove_file(app_data_dir.join(FAILED_MARKER_FILENAME));
 
     match serde_json::to_string_pretty(&summary) {
         Ok(json) => {
@@ -198,6 +204,86 @@ fn migrate_into(app_data_dir: &Path, legacy: &Path) -> MigrationOutcome {
     MigrationOutcome::Migrated(summary)
 }
 
+fn record_failure(app_data_dir: &Path) {
+    if let Err(e) = fs::write(app_data_dir.join(FAILED_MARKER_FILENAME), b"") {
+        warn!(error = %e, "could not record the failed Vesper import; it will not be retried");
+    }
+}
+
+/// Whether an earlier attempt failed and the database it left behind is still unused.
+fn may_retry(app_data_dir: &Path) -> bool {
+    let marker = app_data_dir.join(FAILED_MARKER_FILENAME);
+    if !marker.is_file() {
+        return false;
+    }
+    let target = app_data_dir.join(TARGET_DB_FILENAME);
+    let scratch = app_data_dir.join(SCRATCH_DB_FILENAME);
+    match with_source_snapshot(&target, &scratch, holds_user_data) {
+        Ok(false) => true,
+        Ok(true) => {
+            // Cueform is in use: give up for good, even if the library is emptied later.
+            let _ = fs::remove_file(marker);
+            false
+        }
+        Err(e) => {
+            warn!(error = %e, "cannot inspect cueform.db; not retrying the Vesper import");
+            false
+        }
+    }
+}
+
+/// Whether a Cueform database holds anything the person made or set up. Errors mean "unknown".
+fn holds_user_data(conn: &Connection) -> Result<bool, String> {
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM liked_tracks)
+             OR EXISTS(SELECT 1 FROM user_playlists)
+             OR EXISTS(SELECT 1 FROM user_playlist_tracks)
+             OR EXISTS(SELECT 1 FROM playlists)
+             OR EXISTS(SELECT 1 FROM playlist_tracks)
+             OR EXISTS(SELECT 1 FROM downloaded_tracks)
+             OR EXISTS(SELECT 1 FROM listening_history)
+             OR EXISTS(SELECT 1 FROM saved_albums)
+             OR EXISTS(SELECT 1 FROM saved_artists)
+             OR EXISTS(SELECT 1 FROM search_history)
+             OR EXISTS(SELECT 1 FROM remote_devices)
+             OR EXISTS(SELECT 1 FROM settings WHERE key IN (
+                    'cloud_sync_gist_id', 'cloud_sync_github_user', 'cloud_sync_deleted_playlists',
+                    'cloud_sync_deleted_downloads', 'cloud_sync_unliked_tracks'))",
+        [],
+        |row| row.get(0),
+    )
+    .map_err(err)
+}
+
+/// Swaps the staged import in for an unused `cueform.db`, keeping a copy of the replaced file.
+fn replace_unused_database(
+    app_data_dir: &Path,
+    staging: &Path,
+    target: &Path,
+) -> Result<(), String> {
+    {
+        let conn = Connection::open_with_flags(target, OpenFlags::SQLITE_OPEN_READ_WRITE)
+            .map_err(err)?;
+        // Leaving WAL mode folds the journal into the file, and fails if anyone else has it open.
+        let mode: String = conn
+            .query_row("PRAGMA journal_mode = DELETE", [], |row| row.get(0))
+            .map_err(err)?;
+        if mode != "delete" || holds_user_data(&conn)? {
+            return Err("cueform.db is in use; it was left as it is".to_string());
+        }
+    }
+    if with_suffix(target, "-wal").exists() {
+        return Err("cueform.db has a pending journal; it was left as it is".to_string());
+    }
+    let backup = app_data_dir.join(format!(
+        "{TARGET_DB_FILENAME}.before-vesper-{}",
+        uuid::Uuid::new_v4()
+    ));
+    fs::copy(target, backup).map_err(err)?;
+    let _ = fs::remove_file(with_suffix(target, "-shm"));
+    fs::rename(staging, target).map_err(err)
+}
+
 /// Builds everything except the final rename. Returns the summary; the staging DB is complete on Ok.
 fn build_import(
     app_data_dir: &Path,
@@ -206,7 +292,8 @@ fn build_import(
 ) -> Result<MigrationSummary, String> {
     fs::create_dir_all(app_data_dir).map_err(err)?;
 
-    let rewritten = with_source_snapshot(legacy, &app_data_dir.join(SCRATCH_DB_FILENAME), |conn| {
+    let legacy_db = legacy.join(LEGACY_DB_FILENAME);
+    let rewritten = with_source_snapshot(&legacy_db, &app_data_dir.join(SCRATCH_DB_FILENAME), |conn| {
         remove_db_files(staging);
         conn.execute("VACUUM INTO ?1", params![path_str(staging)?])
             .map_err(err)?;
@@ -238,22 +325,20 @@ fn build_import(
     })
 }
 
-/// Runs `f` against a read-only copy of the Vesper database, so SQLite never writes sidecar files
-/// into the Vesper directory. The scratch copy and its sidecars are removed afterwards.
+/// Runs `f` against a read-only copy of a database, so SQLite never writes sidecar files next to
+/// the original (the Vesper directory must stay untouched). The scratch copy and its sidecars are removed afterwards.
 fn with_source_snapshot<T>(
-    legacy: &Path,
+    source: &Path,
     scratch: &Path,
     f: impl FnOnce(&Connection) -> Result<T, String>,
 ) -> Result<T, String> {
-    let legacy_db = legacy.join(LEGACY_DB_FILENAME);
     remove_db_files(scratch);
     let result = (|| -> Result<T, String> {
-        fs::copy(&legacy_db, scratch)
-            .map_err(|e| format!("failed to read Vesper database: {e}"))?;
-        let wal = with_suffix(&legacy_db, "-wal");
+        fs::copy(source, scratch).map_err(|e| format!("failed to read database: {e}"))?;
+        let wal = with_suffix(source, "-wal");
         if wal.is_file() {
             fs::copy(&wal, with_suffix(scratch, "-wal"))
-                .map_err(|e| format!("failed to read Vesper database journal: {e}"))?;
+                .map_err(|e| format!("failed to read database journal: {e}"))?;
         }
         let conn = Connection::open_with_flags(
             scratch,
@@ -361,6 +446,7 @@ fn merge_secrets(legacy: &Path, app_data_dir: &Path) -> Result<bool, String> {
         return Ok(false);
     }
     let json = serde_json::to_string_pretty(&merged).map_err(err)?;
+    fs::copy(&dst, with_suffix(&dst, ".before-vesper")).map_err(err)?;
     fs::write(&dst, json).map_err(err)?;
     Ok(true)
 }
@@ -489,7 +575,7 @@ fn legacy_secret_keys(legacy: &Path, app_data_dir: &Path) -> BTreeSet<String> {
     let mut plugin_ids: BTreeSet<String> = BTreeSet::new();
     plugin_ids.insert("ytmusic".to_string());
     let scratch = app_data_dir.join(SCRATCH_DB_FILENAME);
-    let ids = with_source_snapshot(legacy, &scratch, |conn| {
+    let ids = with_source_snapshot(&legacy.join(LEGACY_DB_FILENAME), &scratch, |conn| {
         let mut stmt = conn
             .prepare("SELECT plugin_id FROM plugin_states")
             .map_err(err)?;
@@ -753,5 +839,94 @@ mod tests {
         assert_eq!(legacy_dir(&app), None);
         make_legacy(root.path());
         assert_eq!(legacy_dir(&app), Some(root.path().join(LEGACY_IDENTIFIER)));
+    }
+
+    /// A first attempt that fails on a corrupt Vesper database, after which Cueform starts with a
+    /// new database and Vesper becomes readable again.
+    fn failed_then_fresh(root: &Path) -> PathBuf {
+        let legacy = make_legacy(root);
+        let good = fs::read(legacy.join(LEGACY_DB_FILENAME)).unwrap();
+        fs::write(legacy.join(LEGACY_DB_FILENAME), b"this is not sqlite").unwrap();
+        let app = root.join("com.cueform");
+        assert!(matches!(migrate_if_needed(&app), MigrationOutcome::Failed(_)));
+        fs::write(legacy.join(LEGACY_DB_FILENAME), good).unwrap();
+        drop(Database::open(&app.join(TARGET_DB_FILENAME)).unwrap());
+        app
+    }
+
+    fn backups(app: &Path) -> usize {
+        fs::read_dir(app)
+            .unwrap()
+            .filter(|e| {
+                let name = e.as_ref().unwrap().file_name();
+                name.to_string_lossy().starts_with("cueform.db.before-vesper-")
+            })
+            .count()
+    }
+
+    #[test]
+    fn vesper_failed_import_is_retried_over_an_unused_database() {
+        if !is_supported_build() {
+            return;
+        }
+        let root = TempRoot::new();
+        let app = failed_then_fresh(root.path());
+
+        let outcome = migrate_if_needed(&app);
+
+        assert!(matches!(outcome, MigrationOutcome::Migrated(_)), "got {outcome:?}");
+        assert_eq!(download_paths(&app.join(TARGET_DB_FILENAME)).len(), 2);
+        assert_eq!(backups(&app), 1);
+        assert!(app.join(MARKER_FILENAME).is_file());
+        assert!(!app.join(FAILED_MARKER_FILENAME).exists());
+    }
+
+    #[test]
+    fn vesper_retry_never_replaces_a_database_with_data() {
+        if !is_supported_build() {
+            return;
+        }
+        let inserts = [
+            "INSERT INTO liked_tracks (plugin_id, track_id, liked_at) VALUES ('p', 't', 1)",
+            "INSERT INTO user_playlists (id, title, created_at, updated_at) VALUES ('i', 'n', 1, 1)",
+            "INSERT INTO search_history (query, searched_at) VALUES ('q', 1)",
+            "INSERT INTO settings (key, value, updated_at) VALUES ('cloud_sync_gist_id', 'g', 1)",
+        ];
+        for insert in inserts {
+            let root = TempRoot::new();
+            let app = failed_then_fresh(root.path());
+            let db = app.join(TARGET_DB_FILENAME);
+            Connection::open(&db)
+                .unwrap()
+                .execute_batch(&format!("PRAGMA foreign_keys = OFF; {insert}"))
+                .unwrap();
+            let before = fs::read(&db).unwrap();
+
+            let outcome = migrate_if_needed(&app);
+
+            assert!(matches!(outcome, MigrationOutcome::Skipped(_)), "{insert}: {outcome:?}");
+            assert_eq!(fs::read(&db).unwrap(), before, "{insert}");
+            assert!(!app.join("downloads").exists());
+            assert!(!app.join(FAILED_MARKER_FILENAME).exists());
+        }
+    }
+
+    #[test]
+    fn vesper_retry_leaves_an_open_or_unreadable_database_alone() {
+        if !is_supported_build() {
+            return;
+        }
+        let root = TempRoot::new();
+        let app = failed_then_fresh(root.path());
+        let db = app.join(TARGET_DB_FILENAME);
+
+        let open = Database::open(&db).unwrap();
+        assert!(matches!(migrate_if_needed(&app), MigrationOutcome::Failed(_)));
+        assert!(!app.join(MARKER_FILENAME).exists());
+        drop(open);
+
+        fs::write(&db, b"damaged, but maybe recoverable").unwrap();
+        assert!(matches!(migrate_if_needed(&app), MigrationOutcome::Skipped(_)));
+        assert_eq!(fs::read(&db).unwrap(), b"damaged, but maybe recoverable");
     }
 }
