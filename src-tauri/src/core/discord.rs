@@ -17,7 +17,7 @@ mod platform {
 
     const CUEFORM_APP_NAME: &str = "Cueform";
     const CUEFORM_LOGO_URL: &str =
-        "https://raw.githubusercontent.com/PABLO-EXT0/agmusic/main/src-tauri/icons/icon.png";
+        "https://raw.githubusercontent.com/PABLO-EXT0/cueform/main/src-tauri/icons/icon.png";
     const WEBSITE_BUTTON_LABEL: &str = "vortexmc.space";
     const WEBSITE_BUTTON_URL: &str = "https://vortexmc.space/cueform/";
 
