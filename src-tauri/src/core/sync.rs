@@ -322,34 +322,8 @@ impl CloudSyncManager {
             },
         };
 
-        // Apply remote changes into local SQLite.
-        let mut playlists_updated = 0u32;
-        for (deleted_id, deleted_at) in &outcome.playlists_to_delete_locally {
-            if self.db.remove_synced_playlist_if_older(deleted_id, *deleted_at)? {
-                playlists_updated = playlists_updated.saturating_add(1);
-            }
-        }
-        for pl in &outcome.playlists_to_upsert_locally {
-            if self.db.upsert_synced_playlist(pl)? {
-                playlists_updated = playlists_updated.saturating_add(1);
-            }
-        }
-        let likes_removed = self
-            .db
-            .remove_liked_tracks_bulk(&outcome.likes_to_remove_locally)?;
-        let likes_added = self
-            .db
-            .add_liked_tracks_with_timestamps(&outcome.likes_to_add_locally)?;
-        for (key, setting) in &outcome.settings_to_apply_locally {
-            self.db
-                .upsert_sync_setting(key, &setting.value, setting.updated_at)?;
-        }
-        self.db
-            .save_deleted_playlist_tombstones(&outcome.merged.deleted_playlist_ids)?;
-        self.db
-            .save_deleted_download_tombstones(&outcome.merged.deleted_downloads)?;
-        self.db
-            .save_unliked_track_tombstones(&outcome.merged.unliked_tracks)?;
+        let (playlists_updated, likes_added, likes_removed) =
+            self.apply_merge_outcome(&local, &outcome)?;
 
         // Push merged state back up to the Gist (or create it if first sync).
         match gist_id {
@@ -372,16 +346,7 @@ impl CloudSyncManager {
         let status_now = self.status();
         let mut downloads_queued = 0u32;
         if status_now.sync_downloads && allow_downloads {
-            for track in outcome.missing_local_downloads {
-                match self.downloads.download_track(track.clone(), None).await {
-                    Ok(_) => {
-                        downloads_queued = downloads_queued.saturating_add(1);
-                    }
-                    Err(err) => {
-                        warn!(track_id = %track.id, error = %err, "failed to queue synced download");
-                    }
-                }
-            }
+            downloads_queued = self.queue_synced_downloads(&outcome).await?;
         }
 
         self.db
@@ -394,6 +359,94 @@ impl CloudSyncManager {
             likes_removed,
             downloads_queued,
         })
+    }
+
+    /// Applies remote changes into local SQLite. `local` is the snapshot taken before the network
+    /// wait, so the user may have removed things since: those removals must survive.
+    fn apply_merge_outcome(
+        &self,
+        local: &CloudSyncPayload,
+        outcome: &MergeOutcome,
+    ) -> AppResult<(u32, u32, u32)> {
+        let mut playlists_updated = 0u32;
+        for (deleted_id, deleted_at) in &outcome.playlists_to_delete_locally {
+            if self.db.remove_synced_playlist_if_older(deleted_id, *deleted_at)? {
+                playlists_updated = playlists_updated.saturating_add(1);
+            }
+        }
+        // Playlists also match by title, so a remote twin must not bring back one just deleted.
+        let tombstones = self.db.list_deleted_playlist_tombstones()?;
+        let removed_titles: HashMap<String, i64> = local
+            .playlists
+            .iter()
+            .filter_map(|p| {
+                let t = tombstones.iter().find(|t| t.id == p.id)?;
+                Some((p.title.trim().to_ascii_lowercase(), t.deleted_at))
+            })
+            .collect();
+        for pl in &outcome.playlists_to_upsert_locally {
+            let twin_removed = removed_titles
+                .get(&pl.title.trim().to_ascii_lowercase())
+                .is_some_and(|&deleted_at| deleted_at >= pl.updated_at);
+            if twin_removed && !local.playlists.iter().any(|p| p.id == pl.id) {
+                self.db.record_deleted_playlist_tombstone(&pl.id)?;
+                continue;
+            }
+            if self.db.upsert_synced_playlist(pl)? {
+                playlists_updated = playlists_updated.saturating_add(1);
+            }
+        }
+        let likes_removed = self
+            .db
+            .remove_liked_tracks_bulk(&outcome.likes_to_remove_locally)?;
+        let likes_added = self
+            .db
+            .add_liked_tracks_with_timestamps(&outcome.likes_to_add_locally)?;
+        for (key, setting) in &outcome.settings_to_apply_locally {
+            self.db
+                .upsert_sync_setting(key, &setting.value, setting.updated_at)?;
+        }
+        self.db.save_merged_sync_tombstones(
+            (
+                &local.deleted_playlist_ids,
+                &local.deleted_downloads,
+                &local.unliked_tracks,
+            ),
+            (
+                &outcome.merged.deleted_playlist_ids,
+                &outcome.merged.deleted_downloads,
+                &outcome.merged.unliked_tracks,
+            ),
+        )?;
+        Ok((playlists_updated, likes_added, likes_removed))
+    }
+
+    async fn queue_synced_downloads(&self, outcome: &MergeOutcome) -> AppResult<u32> {
+        let mut queued = 0u32;
+        for track in &outcome.missing_local_downloads {
+            // Checked right before each one: `download_track` clears the tombstone.
+            let wanted_at = outcome
+                .merged
+                .desired_downloads
+                .iter()
+                .find(|d| d.track.plugin_id == track.plugin_id && d.track.id == track.id)
+                .map_or(0, |d| d.updated_at);
+            let removed = self.db.list_deleted_download_tombstones()?.iter().any(|e| {
+                e.plugin_id == track.plugin_id
+                    && e.track_id == track.id
+                    && e.deleted_at >= wanted_at
+            });
+            if removed {
+                continue;
+            }
+            match self.downloads.download_track(track.clone(), None).await {
+                Ok(_) => queued = queued.saturating_add(1),
+                Err(err) => {
+                    warn!(track_id = %track.id, error = %err, "failed to queue synced download");
+                }
+            }
+        }
+        Ok(queued)
     }
 
     fn set_last_error(&self, err: Option<String>) {
@@ -1282,5 +1335,74 @@ mod tests {
             }]
         );
         assert!(payload_content_equals(&out.merged, &out.merged));
+    }
+
+    struct NoSecrets;
+
+    impl SecretStore for NoSecrets {
+        fn set_secret(&self, _key: &str, _value: &str) -> AppResult<()> {
+            Ok(())
+        }
+        fn get_secret(&self, _key: &str) -> AppResult<Option<String>> {
+            Ok(None)
+        }
+        fn delete_secret(&self, _key: &str) -> AppResult<()> {
+            Ok(())
+        }
+        fn has_secret(&self, _key: &str) -> AppResult<bool> {
+            Ok(false)
+        }
+    }
+
+    #[tokio::test]
+    async fn removals_made_while_sync_waits_on_the_network_survive() {
+        let dir = std::env::temp_dir().join(format!("cueform-sync-race-{}", Uuid::new_v4()));
+        let db = Arc::new(Database::open_in_memory().unwrap());
+        let host = Arc::new(crate::plugins::PluginHost::new(Arc::clone(&db)));
+        let downloads =
+            Arc::new(DownloadManager::new(Arc::clone(&db), host, dir.clone()).unwrap());
+        let manager =
+            CloudSyncManager::new(Arc::clone(&db), Arc::new(NoSecrets), downloads).unwrap();
+
+        let liked = track("liked");
+        db.toggle_like_track(&liked).unwrap();
+        let gym = db.create_user_playlist("Gym", None).unwrap();
+
+        // Snapshot taken; the remote copy has an edit to the playlist and a same-named twin's
+        // worth of data, plus a download this device does not have.
+        let local = manager.build_local_payload().unwrap();
+        let mut remote = local.clone();
+        remote.playlists[0].updated_at += 1;
+        remote.playlists[0].id = "twin".into();
+        remote.liked_track_entries.push(SyncedLikedTrack {
+            track: track("remote-like"),
+            liked_at: 100,
+        });
+        remote.desired_downloads = vec![SyncedDownload {
+            track: track("dl"),
+            updated_at: Utc::now().timestamp() - 10,
+        }];
+        let outcome = merge_sync_payloads(&local, &remote, Utc::now().timestamp());
+
+        // The user acts while the request is in flight (timestamps at least as new as the remote's).
+        std::thread::sleep(Duration::from_millis(1100));
+        db.toggle_like_track(&liked).unwrap();
+        db.delete_user_playlist(&gym.id).unwrap();
+        db.record_deleted_download_tombstone("ytmusic", "dl").unwrap();
+
+        manager.apply_merge_outcome(&local, &outcome).unwrap();
+        assert_eq!(manager.queue_synced_downloads(&outcome).await.unwrap(), 0);
+
+        assert!(!db.is_track_liked("ytmusic", "liked").unwrap());
+        assert!(db.list_user_playlists().unwrap().is_empty());
+        assert!(db.list_downloads().unwrap().is_empty());
+        assert_eq!(db.list_unliked_track_tombstones().unwrap().len(), 1);
+        assert_eq!(db.list_deleted_download_tombstones().unwrap().len(), 1);
+        assert!(db
+            .list_deleted_playlist_tombstones()
+            .unwrap()
+            .iter()
+            .any(|e| e.id == gym.id));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

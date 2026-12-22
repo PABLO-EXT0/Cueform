@@ -14,11 +14,13 @@ export interface NavigationStoreState {
   activeTab: AppTab;
   detailRoute: DetailRoute;
   contextTrack: Track | null;
+  /** Set when the menu was opened on one place in the queue, so duplicates stay apart. */
+  contextQueueIndex: number | null;
   setActiveTab: (tab: AppTab) => void;
   openAlbum: (pluginId: string, albumId: string, initialAlbum?: Album) => void;
   openArtist: (pluginId: string, artistId: string, initialArtist?: Artist) => void;
   closeDetail: () => void;
-  openContextMenu: (track: Track) => void;
+  openContextMenu: (track: Track, queueIndex?: number) => void;
   closeContextMenu: () => void;
 }
 
@@ -27,6 +29,7 @@ export const useNavigationStore = create<NavigationStoreState>((set) => ({
   activeTab: 'home',
   detailRoute: null,
   contextTrack: null,
+  contextQueueIndex: null,
 
   setActiveTab: (tab) => set({ activeTab: tab, detailRoute: null }),
 
@@ -42,7 +45,8 @@ export const useNavigationStore = create<NavigationStoreState>((set) => ({
 
   closeDetail: () => set({ detailRoute: null }),
 
-  openContextMenu: (track) => set({ contextTrack: track }),
+  openContextMenu: (track, queueIndex) =>
+    set({ contextTrack: track, contextQueueIndex: queueIndex ?? null }),
 
   closeContextMenu: () => set({ contextTrack: null }),
 }));

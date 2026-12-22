@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
@@ -6,6 +6,7 @@ use agmusic_plugin_api::{Album, Artist, Playlist, RepeatMode, Track};
 use chrono::{DateTime, Timelike, Utc};
 use rusqlite::{params, types::Type, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::error::{AppError, AppResult};
@@ -64,6 +65,29 @@ pub struct PlaybackSession {
     pub shuffle: bool,
     pub repeat_mode: RepeatMode,
     pub updated_at: i64,
+    /// While shuffled: each queue entry's place in the unshuffled queue.
+    #[serde(default)]
+    pub shuffle_order: Vec<u32>,
+}
+
+/// The `shuffle_order` column. An older app version rewrites the queue but leaves this column,
+/// so the order carries a fingerprint of the queue it belongs to.
+#[derive(Serialize, Deserialize)]
+struct StoredShuffleOrder {
+    queue: String,
+    order: Vec<u32>,
+}
+
+/// Stable across builds, unlike `std`'s hasher.
+fn queue_fingerprint(queue: &[Track]) -> String {
+    let mut hasher = Sha256::new();
+    for track in queue {
+        for part in [&track.plugin_id, &track.id] {
+            hasher.update(part.as_bytes());
+            hasher.update([0]);
+        }
+    }
+    format!("{:x}", hasher.finalize())
 }
 
 /// Aggregate disk and SQLite cache usage for offline downloads.
@@ -291,9 +315,8 @@ impl Database {
     pub fn open(path: &Path) -> AppResult<Self> {
         if let Some(parent) = path.parent() {
             if !parent.as_os_str().is_empty() {
-                std::fs::create_dir_all(parent).map_err(|err| {
-                    AppError::Database(format!("failed to create db dir: {err}"))
-                })?;
+                std::fs::create_dir_all(parent)
+                    .map_err(|err| AppError::Database(format!("failed to create db dir: {err}")))?;
             }
         }
         let conn = Connection::open(path)?;
@@ -532,6 +555,25 @@ impl Database {
             tx.commit()?;
         }
 
+        let applied_v4: Option<i64> = conn
+            .query_row(
+                "SELECT version FROM schema_migrations WHERE version = 4",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+
+        if applied_v4.is_none() {
+            let tx = conn.transaction()?;
+            // Nullable, so older versions keep reading and writing the table.
+            tx.execute_batch("ALTER TABLE playback_session ADD COLUMN shuffle_order TEXT;")?;
+            tx.execute(
+                "INSERT INTO schema_migrations (version, applied_at) VALUES (?1, ?2)",
+                params![4_i64, Utc::now().timestamp()],
+            )?;
+            tx.commit()?;
+        }
+
         Ok(())
     }
 
@@ -681,12 +723,7 @@ impl Database {
     }
 
     /// Applies a cloud-synced setting when `key` is syncable and `updated_at` is newer than local state.
-    pub fn upsert_sync_setting(
-        &self,
-        key: &str,
-        value: &str,
-        updated_at: i64,
-    ) -> AppResult<bool> {
+    pub fn upsert_sync_setting(&self, key: &str, value: &str, updated_at: i64) -> AppResult<bool> {
         if !SYNCABLE_SETTING_KEYS.contains(&key) {
             return Ok(false);
         }
@@ -1043,11 +1080,7 @@ impl Database {
     }
 
     /// Retrieves a download record regardless of status.
-    pub fn get_download(
-        &self,
-        plugin_id: &str,
-        track_id: &str,
-    ) -> AppResult<Option<DownloadItem>> {
+    pub fn get_download(&self, plugin_id: &str, track_id: &str) -> AppResult<Option<DownloadItem>> {
         let conn = self.lock_conn()?;
         let sql = format!(
             "SELECT {TRACK_SELECT_COLS},
@@ -1118,13 +1151,19 @@ impl Database {
     pub fn clear_downloads(&self) -> AppResult<()> {
         let mut conn = self.lock_conn()?;
         let tx = conn.transaction()?;
+        // Clearing is a removal: without tombstones the next sync downloads everything again.
+        let keys: Vec<(String, String)> = {
+            let mut stmt = tx.prepare("SELECT plugin_id, track_id FROM downloaded_tracks")?;
+            let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            rows.collect::<Result<_, _>>()?
+        };
+        record_download_tombstones_with_conn(&tx, &keys)?;
         tx.execute("DELETE FROM downloaded_tracks", [])?;
         tx.execute("DELETE FROM playlist_tracks", [])?;
         tx.execute("DELETE FROM playlists", [])?;
         tx.commit()?;
         Ok(())
     }
-
 
     /// Persists an offline playlist and its ordered track list in `playlists`, `playlist_tracks`, and `track_cache`.
     pub fn save_offline_playlist(&self, playlist: &Playlist, tracks: &[Track]) -> AppResult<()> {
@@ -1179,7 +1218,6 @@ impl Database {
         tx.commit()?;
         Ok(())
     }
-
 
     /// Lists all saved offline playlists along with their ordered tracks.
     pub fn list_offline_playlists(&self) -> AppResult<Vec<OfflinePlaylist>> {
@@ -1264,13 +1302,13 @@ impl Database {
             )?;
             true
         };
-        tx.commit()?;
-        drop(conn);
+        // Same transaction, so a concurrent sync never sees the unlike without its tombstone.
         if liked {
-            let _ = self.clear_unliked_track_tombstone(&track.plugin_id, &track.id);
+            clear_like_tombstone_with_conn(&tx, &track.plugin_id, &track.id)?;
         } else {
-            let _ = self.record_unliked_track_tombstone(&track.plugin_id, &track.id);
+            record_like_tombstone_with_conn(&tx, &track.plugin_id, &track.id)?;
         }
+        tx.commit()?;
         Ok(liked)
     }
 
@@ -1318,7 +1356,6 @@ impl Database {
         Ok(())
     }
 
-
     /// Lists recently played tracks up to `limit` ordered newest-first.
     pub fn list_history(&self, limit: usize) -> AppResult<Vec<Track>> {
         let conn = self.lock_conn()?;
@@ -1363,7 +1400,12 @@ impl Database {
             conn.execute(
                 "INSERT INTO saved_albums (plugin_id, album_id, album_json, saved_at)
                  VALUES (?1, ?2, ?3, ?4)",
-                params![album.plugin_id, album.id, album_json, Utc::now().timestamp()],
+                params![
+                    album.plugin_id,
+                    album.id,
+                    album_json,
+                    Utc::now().timestamp()
+                ],
             )?;
             Ok(true)
         }
@@ -1488,9 +1530,8 @@ impl Database {
     /// Lists recent search queries ordered newest-first.
     pub fn list_search_history(&self, limit: usize) -> AppResult<Vec<String>> {
         let conn = self.lock_conn()?;
-        let mut stmt = conn.prepare(
-            "SELECT query FROM search_history ORDER BY searched_at DESC LIMIT ?1",
-        )?;
+        let mut stmt =
+            conn.prepare("SELECT query FROM search_history ORDER BY searched_at DESC LIMIT ?1")?;
         let rows = stmt.query_map(params![i64::try_from(limit).unwrap_or(20)], |row| {
             row.get(0)
         })?;
@@ -1573,20 +1614,17 @@ impl Database {
 
     /// Deletes a local user playlist and all of its track entries.
     pub fn delete_user_playlist(&self, id: &str) -> AppResult<()> {
-        {
-            let mut conn = self.lock_conn()?;
-            let tx = conn.transaction()?;
-            tx.execute(
-                "DELETE FROM user_playlist_tracks WHERE playlist_id = ?1",
-                params![id],
-            )?;
-            tx.execute("DELETE FROM user_playlists WHERE id = ?1", params![id])?;
-            tx.commit()?;
-        }
-        let _ = self.record_deleted_playlist_tombstone(id);
+        let mut conn = self.lock_conn()?;
+        let tx = conn.transaction()?;
+        tx.execute(
+            "DELETE FROM user_playlist_tracks WHERE playlist_id = ?1",
+            params![id],
+        )?;
+        tx.execute("DELETE FROM user_playlists WHERE id = ?1", params![id])?;
+        record_playlist_tombstone_with_conn(&tx, id)?;
+        tx.commit()?;
         Ok(())
     }
-
 
     /// Lists all local user playlists with track counts ordered by most recently updated.
     pub fn list_user_playlists(&self) -> AppResult<Vec<UserPlaylist>> {
@@ -1680,7 +1718,6 @@ impl Database {
         tx.commit()?;
         Ok(())
     }
-
 
     /// Removes the track at `position` from a local user playlist and re-compacts positions.
     pub fn remove_track_from_user_playlist(
@@ -1994,31 +2031,44 @@ impl Database {
     }
 
     /// Claim this track only if no concurrent download or earlier transfer owns it.
-    pub fn insert_transferred_audio(&self, track: &Track, path: &str, mime: &str, bitrate: u32, size: u64) -> AppResult<bool> {
+    pub fn insert_transferred_audio(
+        &self,
+        track: &Track,
+        path: &str,
+        mime: &str,
+        bitrate: u32,
+        size: u64,
+    ) -> AppResult<bool> {
         let mut conn = self.lock_conn()?;
         let tx = conn.transaction()?;
-        let bytes = i64::try_from(size).map_err(|_| AppError::InvalidInput("Audio file too large".into()))?;
+        let bytes = i64::try_from(size)
+            .map_err(|_| AppError::InvalidInput("Audio file too large".into()))?;
         let inserted = tx.execute("INSERT OR IGNORE INTO downloaded_tracks
             (plugin_id,track_id,file_path,mime_type,bitrate,bytes_total,bytes_downloaded,status,downloaded_at)
             VALUES (?1,?2,?3,?4,?5,?6,?6,'completed',?7)",
             params![track.plugin_id,track.id,path,mime,bitrate,bytes,Utc::now().timestamp()])?;
-        if inserted > 0 { cache_imported_track(&tx, track)?; }
+        if inserted > 0 {
+            cache_imported_track(&tx, track)?;
+        }
         tx.commit()?;
         Ok(inserted > 0)
     }
 
-    pub fn transfer_searches(&self) -> AppResult<Vec<(String,i64)>> {
+    pub fn transfer_searches(&self) -> AppResult<Vec<(String, i64)>> {
         let conn = self.lock_conn()?;
         let mut stmt = conn.prepare("SELECT query,searched_at FROM search_history")?;
-        let rows = stmt.query_map([], |row| Ok((row.get(0)?,row.get(1)?)))?;
+        let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
-    pub fn merge_transfer_searches(&self, searches: &[(String,i64)]) -> AppResult<()> {
+    pub fn merge_transfer_searches(&self, searches: &[(String, i64)]) -> AppResult<()> {
         let mut conn = self.lock_conn()?;
         let tx = conn.transaction()?;
-        for (query,time) in searches {
-            tx.execute("INSERT OR IGNORE INTO search_history(query,searched_at) VALUES (?1,?2)",params![query,time])?;
+        for (query, time) in searches {
+            tx.execute(
+                "INSERT OR IGNORE INTO search_history(query,searched_at) VALUES (?1,?2)",
+                params![query, time],
+            )?;
         }
         tx.commit()?;
         Ok(())
@@ -2026,40 +2076,58 @@ impl Database {
 
     pub fn transfer_history(&self) -> AppResult<Vec<(Track, i64, i64)>> {
         let conn = self.lock_conn()?;
-        let sql = format!("SELECT {TRACK_SELECT_COLS}, h.played_at, COUNT(*) FROM listening_history h
+        let sql = format!(
+            "SELECT {TRACK_SELECT_COLS}, h.played_at, COUNT(*) FROM listening_history h
             JOIN track_cache t ON t.plugin_id=h.plugin_id AND t.track_id=h.track_id
-            GROUP BY h.plugin_id,h.track_id,h.played_at");
+            GROUP BY h.plugin_id,h.track_id,h.played_at"
+        );
         let mut stmt = conn.prepare(&sql)?;
-        let rows = stmt.query_map([], |row| Ok((parse_track_from_row(row,0)?,row.get(10)?,row.get(11)?)))?;
+        let rows = stmt.query_map([], |row| {
+            Ok((parse_track_from_row(row, 0)?, row.get(10)?, row.get(11)?))
+        })?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
     pub fn insert_transfer_setting(&self, key: &str, value: &SyncedSetting) -> AppResult<()> {
-        self.lock_conn()?.execute("INSERT OR IGNORE INTO settings(key,value,updated_at) VALUES (?1,?2,?3)",
-            params![key,value.value,value.updated_at])?;
+        self.lock_conn()?.execute(
+            "INSERT OR IGNORE INTO settings(key,value,updated_at) VALUES (?1,?2,?3)",
+            params![key, value.value, value.updated_at],
+        )?;
         Ok(())
     }
 
-    pub fn merge_transfer_extras(&self, history: &[(Track,i64,i64)], albums: &[Album], artists: &[Artist]) -> AppResult<()> {
+    pub fn merge_transfer_extras(
+        &self,
+        history: &[(Track, i64, i64)],
+        albums: &[Album],
+        artists: &[Artist],
+    ) -> AppResult<()> {
         let mut conn = self.lock_conn()?;
         let tx = conn.transaction()?;
-        for (track,played,count) in history {
-            if !(1..=1000).contains(count) { return Err(AppError::InvalidInput("Invalid history event count".into())); }
-            cache_imported_track(&tx,track)?;
+        for (track, played, count) in history {
+            if !(1..=1000).contains(count) {
+                return Err(AppError::InvalidInput("Invalid history event count".into()));
+            }
+            cache_imported_track(&tx, track)?;
             let existing: i64 = tx.query_row("SELECT COUNT(*) FROM listening_history WHERE plugin_id=?1 AND track_id=?2 AND played_at=?3",
                 params![track.plugin_id,track.id,played], |row| row.get(0))?;
             for _ in existing..*count {
-                tx.execute("INSERT INTO listening_history(plugin_id,track_id,played_at) VALUES (?1,?2,?3)",params![track.plugin_id,track.id,played])?;
+                tx.execute(
+                    "INSERT INTO listening_history(plugin_id,track_id,played_at) VALUES (?1,?2,?3)",
+                    params![track.plugin_id, track.id, played],
+                )?;
             }
         }
         let now = Utc::now().timestamp();
         for album in albums {
-            let json = serde_json::to_string(album).map_err(|e|AppError::Database(e.to_string()))?;
+            let json =
+                serde_json::to_string(album).map_err(|e| AppError::Database(e.to_string()))?;
             tx.execute("INSERT OR IGNORE INTO saved_albums(plugin_id,album_id,album_json,saved_at) VALUES (?1,?2,?3,?4)",
                params![album.plugin_id,album.id,json,now])?;
         }
         for artist in artists {
-            let json = serde_json::to_string(artist).map_err(|e|AppError::Database(e.to_string()))?;
+            let json =
+                serde_json::to_string(artist).map_err(|e| AppError::Database(e.to_string()))?;
             tx.execute("INSERT OR IGNORE INTO saved_artists(plugin_id,artist_id,artist_json,saved_at) VALUES (?1,?2,?3,?4)",
                params![artist.plugin_id,artist.id,json,now])?;
         }
@@ -2136,7 +2204,12 @@ impl Database {
             let key = title.to_ascii_lowercase();
 
             let existing_id = if let Some(id) = &pl.id {
-                tx.query_row("SELECT id FROM user_playlists WHERE id=?1", params![id], |r| r.get(0)).optional()?
+                tx.query_row(
+                    "SELECT id FROM user_playlists WHERE id=?1",
+                    params![id],
+                    |r| r.get(0),
+                )
+                .optional()?
             } else {
                 existing_by_title.get(&key).cloned()
             };
@@ -2238,12 +2311,28 @@ impl Database {
         let norm_title = title.to_ascii_lowercase();
 
         let mut conn = self.lock_conn()?;
+        // Deleted here since the sync took its snapshot: the newer deletion wins.
+        let tombstones: Vec<DeletedEntry> = read_list(&conn, SETTING_SYNC_DELETED_PLAYLISTS)?;
+        if tombstones
+            .iter()
+            .any(|e| e.id == playlist.id && e.deleted_at >= playlist.updated_at)
+        {
+            return Ok(false);
+        }
         let existing_by_id: Option<(String, String, Option<String>, Option<String>, i64)> = conn
             .query_row(
                 "SELECT id, title, description, artwork_url, updated_at
                  FROM user_playlists WHERE id = ?1",
                 params![playlist.id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                    ))
+                },
             )
             .optional()?;
 
@@ -2258,7 +2347,13 @@ impl Database {
             while let Some(row) = rows.next()? {
                 let row_title: String = row.get(1)?;
                 if row_title.trim().to_ascii_lowercase() == norm_title {
-                    found = Some((row.get(0)?, row_title, row.get(2)?, row.get(3)?, row.get(4)?));
+                    found = Some((
+                        row.get(0)?,
+                        row_title,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                    ));
                     break;
                 }
             }
@@ -2316,7 +2411,13 @@ impl Database {
                 "UPDATE user_playlists
                  SET title = ?2, description = ?3, artwork_url = ?4, updated_at = ?5
                  WHERE id = ?1",
-                params![target_id, title, playlist.description, artwork, playlist.updated_at],
+                params![
+                    target_id,
+                    title,
+                    playlist.description,
+                    artwork,
+                    playlist.updated_at
+                ],
             )?;
             tx.execute(
                 "DELETE FROM user_playlist_tracks WHERE playlist_id = ?1",
@@ -2422,7 +2523,16 @@ impl Database {
         {
             let mut conn = self.lock_conn()?;
             let tx = conn.transaction()?;
+            let tombstones: Vec<DeletedLikeEntry> = read_list(&tx, SETTING_SYNC_UNLIKED_TRACKS)?;
             for entry in entries {
+                // Unliked here at or after this like (e.g. while the sync was waiting).
+                if tombstones.iter().any(|e| {
+                    e.plugin_id == entry.track.plugin_id
+                        && e.track_id == entry.track.id
+                        && e.deleted_at >= entry.liked_at
+                }) {
+                    continue;
+                }
                 upsert_track_with_conn(&tx, &entry.track)?;
                 let existing: Option<i64> = tx
                     .query_row(
@@ -2449,11 +2559,9 @@ impl Database {
                         params![entry.track.plugin_id, entry.track.id, effective_ts],
                     )?;
                 }
+                clear_like_tombstone_with_conn(&tx, &entry.track.plugin_id, &entry.track.id)?;
             }
             tx.commit()?;
-        }
-        for entry in entries {
-            let _ = self.clear_unliked_track_tombstone(&entry.track.plugin_id, &entry.track.id);
         }
         Ok(added)
     }
@@ -2491,38 +2599,88 @@ impl Database {
     /// Persists the merged unlike tombstone list in local settings.
     pub fn save_unliked_track_tombstones(&self, entries: &[DeletedLikeEntry]) -> AppResult<()> {
         let json = serde_json::to_string(entries).map_err(|err| {
-            AppError::Database(format!("failed to serialize unliked track tombstones: {err}"))
+            AppError::Database(format!(
+                "failed to serialize unliked track tombstones: {err}"
+            ))
         })?;
         self.set_setting(SETTING_SYNC_UNLIKED_TRACKS, &json)
     }
 
     /// Records or refreshes an unlike tombstone for `(plugin_id, track_id)`.
     pub fn record_unliked_track_tombstone(&self, plugin_id: &str, track_id: &str) -> AppResult<()> {
-        let now = Utc::now().timestamp();
-        let mut list = self.list_unliked_track_tombstones()?;
-        if let Some(existing) = list
-            .iter_mut()
-            .find(|e| e.plugin_id == plugin_id && e.track_id == track_id)
-        {
-            existing.deleted_at = now;
-        } else {
-            list.push(DeletedLikeEntry {
-                plugin_id: plugin_id.to_string(),
-                track_id: track_id.to_string(),
-                deleted_at: now,
-            });
-        }
-        self.save_unliked_track_tombstones(&list)
+        record_like_tombstone_with_conn(&*self.lock_conn()?, plugin_id, track_id)
     }
 
     /// Removes any stored unlike tombstone for `(plugin_id, track_id)` after a newer like.
     pub fn clear_unliked_track_tombstone(&self, plugin_id: &str, track_id: &str) -> AppResult<()> {
-        let mut list = self.list_unliked_track_tombstones()?;
-        let before = list.len();
-        list.retain(|e| !(e.plugin_id == plugin_id && e.track_id == track_id));
-        if list.len() != before {
-            self.save_unliked_track_tombstones(&list)?;
-        }
+        clear_like_tombstone_with_conn(&*self.lock_conn()?, plugin_id, track_id)
+    }
+
+    /// Saves a sync's merged tombstones without losing what was written while it waited on the
+    /// network. `base` is what the sync read before waiting; anything that differs from it now was
+    /// changed locally in the meantime.
+    pub fn save_merged_sync_tombstones(
+        &self,
+        base: (
+            &[DeletedEntry],
+            &[DeletedDownloadEntry],
+            &[DeletedLikeEntry],
+        ),
+        merged: (
+            &[DeletedEntry],
+            &[DeletedDownloadEntry],
+            &[DeletedLikeEntry],
+        ),
+    ) -> AppResult<()> {
+        let mut conn = self.lock_conn()?;
+        let tx = conn.transaction()?;
+
+        let playlists = |list: &[DeletedEntry]| -> BTreeMap<String, i64> {
+            list.iter().map(|e| (e.id.clone(), e.deleted_at)).collect()
+        };
+        let current: Vec<DeletedEntry> = read_list(&tx, SETTING_SYNC_DELETED_PLAYLISTS)?;
+        let out: Vec<DeletedEntry> =
+            merge_tombstones(playlists(base.0), playlists(merged.0), playlists(&current))
+                .into_iter()
+                .map(|(id, deleted_at)| DeletedEntry { id, deleted_at })
+                .collect();
+        write_list(&tx, SETTING_SYNC_DELETED_PLAYLISTS, &out)?;
+
+        let downloads = |list: &[DeletedDownloadEntry]| -> BTreeMap<(String, String), i64> {
+            list.iter()
+                .map(|e| ((e.track_id.clone(), e.plugin_id.clone()), e.deleted_at))
+                .collect()
+        };
+        let current: Vec<DeletedDownloadEntry> = read_list(&tx, SETTING_SYNC_DELETED_DOWNLOADS)?;
+        let out: Vec<DeletedDownloadEntry> =
+            merge_tombstones(downloads(base.1), downloads(merged.1), downloads(&current))
+                .into_iter()
+                .map(|((track_id, plugin_id), deleted_at)| DeletedDownloadEntry {
+                    plugin_id,
+                    track_id,
+                    deleted_at,
+                })
+                .collect();
+        write_list(&tx, SETTING_SYNC_DELETED_DOWNLOADS, &out)?;
+
+        let likes = |list: &[DeletedLikeEntry]| -> BTreeMap<(String, String), i64> {
+            list.iter()
+                .map(|e| ((e.track_id.clone(), e.plugin_id.clone()), e.deleted_at))
+                .collect()
+        };
+        let current: Vec<DeletedLikeEntry> = read_list(&tx, SETTING_SYNC_UNLIKED_TRACKS)?;
+        let out: Vec<DeletedLikeEntry> =
+            merge_tombstones(likes(base.2), likes(merged.2), likes(&current))
+                .into_iter()
+                .map(|((track_id, plugin_id), deleted_at)| DeletedLikeEntry {
+                    plugin_id,
+                    track_id,
+                    deleted_at,
+                })
+                .collect();
+        write_list(&tx, SETTING_SYNC_UNLIKED_TRACKS, &out)?;
+
+        tx.commit()?;
         Ok(())
     }
 
@@ -2550,23 +2708,14 @@ impl Database {
     }
 
     pub fn save_deleted_playlist_tombstones(&self, entries: &[DeletedEntry]) -> AppResult<()> {
-        let json = serde_json::to_string(entries)
-            .map_err(|err| AppError::Database(format!("failed to serialize deleted playlists: {err}")))?;
+        let json = serde_json::to_string(entries).map_err(|err| {
+            AppError::Database(format!("failed to serialize deleted playlists: {err}"))
+        })?;
         self.set_setting(SETTING_SYNC_DELETED_PLAYLISTS, &json)
     }
 
     pub fn record_deleted_playlist_tombstone(&self, id: &str) -> AppResult<()> {
-        let now = Utc::now().timestamp();
-        let mut list = self.list_deleted_playlist_tombstones()?;
-        if let Some(existing) = list.iter_mut().find(|e| e.id == id) {
-            existing.deleted_at = now;
-        } else {
-            list.push(DeletedEntry {
-                id: id.to_string(),
-                deleted_at: now,
-            });
-        }
-        self.save_deleted_playlist_tombstones(&list)
+        record_playlist_tombstone_with_conn(&*self.lock_conn()?, id)
     }
 
     pub fn list_deleted_download_tombstones(&self) -> AppResult<Vec<DeletedDownloadEntry>> {
@@ -2576,39 +2725,38 @@ impl Database {
             .unwrap_or_default())
     }
 
-    pub fn save_deleted_download_tombstones(&self, entries: &[DeletedDownloadEntry]) -> AppResult<()> {
-        let json = serde_json::to_string(entries)
-            .map_err(|err| AppError::Database(format!("failed to serialize deleted downloads: {err}")))?;
+    pub fn save_deleted_download_tombstones(
+        &self,
+        entries: &[DeletedDownloadEntry],
+    ) -> AppResult<()> {
+        let json = serde_json::to_string(entries).map_err(|err| {
+            AppError::Database(format!("failed to serialize deleted downloads: {err}"))
+        })?;
         self.set_setting(SETTING_SYNC_DELETED_DOWNLOADS, &json)
     }
 
-    pub fn record_deleted_download_tombstone(&self, plugin_id: &str, track_id: &str) -> AppResult<()> {
-        if plugin_id == "local" {
-            return Ok(());
-        }
-        let now = Utc::now().timestamp();
-        let mut list = self.list_deleted_download_tombstones()?;
-        if let Some(existing) = list
-            .iter_mut()
-            .find(|e| e.plugin_id == plugin_id && e.track_id == track_id)
-        {
-            existing.deleted_at = now;
-        } else {
-            list.push(DeletedDownloadEntry {
-                plugin_id: plugin_id.to_string(),
-                track_id: track_id.to_string(),
-                deleted_at: now,
-            });
-        }
-        self.save_deleted_download_tombstones(&list)
+    pub fn record_deleted_download_tombstone(
+        &self,
+        plugin_id: &str,
+        track_id: &str,
+    ) -> AppResult<()> {
+        record_download_tombstones_with_conn(
+            &*self.lock_conn()?,
+            &[(plugin_id.to_string(), track_id.to_string())],
+        )
     }
 
-    pub fn clear_deleted_download_tombstone(&self, plugin_id: &str, track_id: &str) -> AppResult<()> {
-        let mut list = self.list_deleted_download_tombstones()?;
+    pub fn clear_deleted_download_tombstone(
+        &self,
+        plugin_id: &str,
+        track_id: &str,
+    ) -> AppResult<()> {
+        let conn = self.lock_conn()?;
+        let mut list: Vec<DeletedDownloadEntry> = read_list(&conn, SETTING_SYNC_DELETED_DOWNLOADS)?;
         let before = list.len();
         list.retain(|e| !(e.plugin_id == plugin_id && e.track_id == track_id));
         if list.len() != before {
-            self.save_deleted_download_tombstones(&list)?;
+            write_list(&conn, SETTING_SYNC_DELETED_DOWNLOADS, &list)?;
         }
         Ok(())
     }
@@ -2780,19 +2928,30 @@ impl Database {
             .map(|idx| i64::try_from(idx).unwrap_or(i64::MAX));
         let position_ms = i64::try_from(session.position_ms).unwrap_or(i64::MAX);
         let repeat_mode = repeat_mode_to_str(session.repeat_mode);
+        let shuffle_order = (!session.shuffle_order.is_empty())
+            .then(|| {
+                serde_json::to_string(&StoredShuffleOrder {
+                    queue: queue_fingerprint(&session.queue),
+                    order: session.shuffle_order.clone(),
+                })
+            })
+            .transpose()
+            .map_err(|err| AppError::Database(format!("failed to serialize order: {err}")))?;
 
         let conn = self.lock_conn()?;
         conn.execute(
             "INSERT INTO playback_session (
-                id, queue_json, queue_index, position_ms, shuffle, repeat_mode, updated_at
-             ) VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6)
+                id, queue_json, queue_index, position_ms, shuffle, repeat_mode, updated_at,
+                shuffle_order
+             ) VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7)
              ON CONFLICT(id) DO UPDATE SET
                 queue_json = excluded.queue_json,
                 queue_index = excluded.queue_index,
                 position_ms = excluded.position_ms,
                 shuffle = excluded.shuffle,
                 repeat_mode = excluded.repeat_mode,
-                updated_at = excluded.updated_at",
+                updated_at = excluded.updated_at,
+                shuffle_order = excluded.shuffle_order",
             params![
                 queue_json,
                 queue_index,
@@ -2800,6 +2959,7 @@ impl Database {
                 i64::from(session.shuffle),
                 repeat_mode,
                 session.updated_at,
+                shuffle_order,
             ],
         )?;
         Ok(())
@@ -2810,7 +2970,8 @@ impl Database {
         let conn = self.lock_conn()?;
         let row = conn
             .query_row(
-                "SELECT queue_json, queue_index, position_ms, shuffle, repeat_mode, updated_at
+                "SELECT queue_json, queue_index, position_ms, shuffle, repeat_mode, updated_at,
+                        shuffle_order
                  FROM playback_session
                  WHERE id = 1",
                 [],
@@ -2822,6 +2983,7 @@ impl Database {
                         row.get::<_, i64>(3)?,
                         row.get::<_, String>(4)?,
                         row.get::<_, i64>(5)?,
+                        row.get::<_, Option<String>>(6)?,
                     ))
                 },
             )
@@ -2829,10 +2991,23 @@ impl Database {
 
         match row {
             None => Ok(None),
-            Some((queue_json, queue_index, position_ms, shuffle, repeat_mode, updated_at)) => {
+            Some((
+                queue_json,
+                queue_index,
+                position_ms,
+                shuffle,
+                repeat_mode,
+                updated_at,
+                order,
+            )) => {
                 let queue: Vec<Track> = serde_json::from_str(&queue_json).map_err(|err| {
                     AppError::Database(format!("failed to deserialize session queue: {err}"))
                 })?;
+                let shuffle_order = order
+                    .and_then(|json| serde_json::from_str::<StoredShuffleOrder>(&json).ok())
+                    .filter(|stored| stored.queue == queue_fingerprint(&queue))
+                    .map(|stored| stored.order)
+                    .unwrap_or_default();
                 Ok(Some(PlaybackSession {
                     queue,
                     queue_index: queue_index.and_then(|v| usize::try_from(v).ok()),
@@ -2840,6 +3015,7 @@ impl Database {
                     shuffle: shuffle != 0,
                     repeat_mode: repeat_mode_from_str(&repeat_mode),
                     updated_at,
+                    shuffle_order,
                 }))
             }
         }
@@ -2957,7 +3133,18 @@ impl Database {
 
         let mut track_agg: HashMap<(String, String), (Track, u64, u64)> = HashMap::new();
         let mut artist_agg: HashMap<String, (String, Option<String>, u64, u64)> = HashMap::new();
-        let mut album_agg: HashMap<(String, String), (String, Vec<String>, Option<String>, Option<String>, Option<String>, u64, u64)> = HashMap::new();
+        let mut album_agg: HashMap<
+            (String, String),
+            (
+                String,
+                Vec<String>,
+                Option<String>,
+                Option<String>,
+                Option<String>,
+                u64,
+                u64,
+            ),
+        > = HashMap::new();
 
         for row in rows {
             let (played_at, track) = row?;
@@ -3006,7 +3193,12 @@ impl Database {
                     });
             }
 
-            if let Some(album_title) = track.album.as_deref().map(str::trim).filter(|a| !a.is_empty()) {
+            if let Some(album_title) = track
+                .album
+                .as_deref()
+                .map(str::trim)
+                .filter(|a| !a.is_empty())
+            {
                 let alb_key = (
                     track.plugin_id.clone(),
                     track
@@ -3122,10 +3314,123 @@ impl Database {
     }
 }
 
+// Tombstone lists live in `settings`; these take a connection so a removal and its tombstone, or a
+// read and its rewrite, happen under one lock.
+fn read_list<T: serde::de::DeserializeOwned>(conn: &Connection, key: &str) -> AppResult<Vec<T>> {
+    let raw: Option<String> = conn
+        .query_row(
+            "SELECT value FROM settings WHERE key = ?1",
+            params![key],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(raw
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default())
+}
+
+fn write_list<T: Serialize>(conn: &Connection, key: &str, list: &[T]) -> AppResult<()> {
+    let json = serde_json::to_string(list)
+        .map_err(|err| AppError::Database(format!("failed to serialize {key}: {err}")))?;
+    conn.execute(
+        "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, ?3)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+        params![key, json, Utc::now().timestamp()],
+    )?;
+    Ok(())
+}
+
+fn record_playlist_tombstone_with_conn(conn: &Connection, id: &str) -> AppResult<()> {
+    let now = Utc::now().timestamp();
+    let mut list: Vec<DeletedEntry> = read_list(conn, SETTING_SYNC_DELETED_PLAYLISTS)?;
+    list.retain(|e| e.id != id);
+    list.push(DeletedEntry {
+        id: id.to_string(),
+        deleted_at: now,
+    });
+    write_list(conn, SETTING_SYNC_DELETED_PLAYLISTS, &list)
+}
+
+fn record_download_tombstones_with_conn(
+    conn: &Connection,
+    keys: &[(String, String)],
+) -> AppResult<()> {
+    let now = Utc::now().timestamp();
+    let mut list: Vec<DeletedDownloadEntry> = read_list(conn, SETTING_SYNC_DELETED_DOWNLOADS)?;
+    // Imported local files never sync, so they need no tombstone.
+    for (plugin_id, track_id) in keys.iter().filter(|(plugin_id, _)| plugin_id != "local") {
+        list.retain(|e| !(&e.plugin_id == plugin_id && &e.track_id == track_id));
+        list.push(DeletedDownloadEntry {
+            plugin_id: plugin_id.clone(),
+            track_id: track_id.clone(),
+            deleted_at: now,
+        });
+    }
+    write_list(conn, SETTING_SYNC_DELETED_DOWNLOADS, &list)
+}
+
+fn record_like_tombstone_with_conn(
+    conn: &Connection,
+    plugin_id: &str,
+    track_id: &str,
+) -> AppResult<()> {
+    let now = Utc::now().timestamp();
+    let mut list: Vec<DeletedLikeEntry> = read_list(conn, SETTING_SYNC_UNLIKED_TRACKS)?;
+    list.retain(|e| !(e.plugin_id == plugin_id && e.track_id == track_id));
+    list.push(DeletedLikeEntry {
+        plugin_id: plugin_id.to_string(),
+        track_id: track_id.to_string(),
+        deleted_at: now,
+    });
+    write_list(conn, SETTING_SYNC_UNLIKED_TRACKS, &list)
+}
+
+fn clear_like_tombstone_with_conn(
+    conn: &Connection,
+    plugin_id: &str,
+    track_id: &str,
+) -> AppResult<()> {
+    let mut list: Vec<DeletedLikeEntry> = read_list(conn, SETTING_SYNC_UNLIKED_TRACKS)?;
+    let before = list.len();
+    list.retain(|e| !(e.plugin_id == plugin_id && e.track_id == track_id));
+    if list.len() != before {
+        write_list(conn, SETTING_SYNC_UNLIKED_TRACKS, &list)?;
+    }
+    Ok(())
+}
+
+/// Three-way merge of one tombstone list: newest wins, and a tombstone cleared locally during the
+/// sync (re-like, re-download) stays cleared unless the merge brought a newer removal.
+fn merge_tombstones<K: Ord + Clone>(
+    base: BTreeMap<K, i64>,
+    merged: BTreeMap<K, i64>,
+    current: BTreeMap<K, i64>,
+) -> BTreeMap<K, i64> {
+    let keys: BTreeSet<&K> = merged.keys().chain(current.keys()).collect();
+    keys.into_iter()
+        .filter_map(|key| {
+            let (b, m, c) = (base.get(key), merged.get(key), current.get(key));
+            let ts = if c == b {
+                m.copied()
+            } else if c.is_none() {
+                m.copied().filter(|m| b.is_none_or(|b| m > b))
+            } else {
+                c.copied().max(m.copied())
+            };
+            ts.map(|ts| (key.clone(), ts))
+        })
+        .collect()
+}
+
 fn cache_imported_track(conn: &Connection, track: &Track) -> AppResult<()> {
-    let exists: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM track_cache WHERE plugin_id=?1 AND track_id=?2)",
-        params![track.plugin_id,track.id], |row| row.get(0))?;
-    if !exists { upsert_track_with_conn(conn, track)?; }
+    let exists: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM track_cache WHERE plugin_id=?1 AND track_id=?2)",
+        params![track.plugin_id, track.id],
+        |row| row.get(0),
+    )?;
+    if !exists {
+        upsert_track_with_conn(conn, track)?;
+    }
     Ok(())
 }
 
@@ -3295,7 +3600,10 @@ mod tests {
             vec![("d1".to_string(), "hash1".to_string())]
         );
         db.touch_remote_device("d1", 99).unwrap();
-        assert_eq!(db.get_remote_device("d1").unwrap().unwrap().last_seen, Some(99));
+        assert_eq!(
+            db.get_remote_device("d1").unwrap().unwrap().last_seen,
+            Some(99)
+        );
         assert!(db.delete_remote_device("d1").unwrap());
         assert!(!db.delete_remote_device("d1").unwrap());
         assert!(db.list_remote_devices().unwrap().is_empty());
@@ -3310,7 +3618,7 @@ mod tests {
         let count: i64 = conn
             .query_row("SELECT COUNT(*) FROM schema_migrations", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(count, 3);
+        assert_eq!(count, 4);
 
         for table in [
             "remote_devices",
@@ -3338,6 +3646,46 @@ mod tests {
     }
 
     #[test]
+    fn session_saved_before_the_shuffle_order_column_still_loads() {
+        let db = Database::open_in_memory().unwrap();
+        {
+            let conn = db.lock_conn().unwrap();
+            conn.execute_batch(
+                "INSERT INTO playback_session
+                    (id, queue_json, queue_index, position_ms, shuffle, repeat_mode, updated_at)
+                 VALUES (1, '[]', NULL, 0, 1, 'off', 1);",
+            )
+            .unwrap();
+        }
+        let session = db.load_playback_session().unwrap().unwrap();
+        assert!(session.shuffle);
+        assert!(session.shuffle_order.is_empty());
+    }
+
+    #[test]
+    fn shuffle_order_of_another_queue_is_ignored() {
+        let db = Database::open_in_memory().unwrap();
+        let session = PlaybackSession {
+            queue: vec![sample_track("a"), sample_track("b")],
+            queue_index: Some(0),
+            position_ms: 0,
+            shuffle: true,
+            repeat_mode: RepeatMode::Off,
+            updated_at: 1,
+            shuffle_order: vec![1, 0],
+        };
+        db.save_playback_session(&session).unwrap();
+        // What a version without the column does: a new queue of the same length, order untouched.
+        let other = serde_json::to_string(&[sample_track("c"), sample_track("d")]).unwrap();
+        db.lock_conn()
+            .unwrap()
+            .execute("UPDATE playback_session SET queue_json = ?1", [other])
+            .unwrap();
+        let loaded = db.load_playback_session().unwrap().unwrap();
+        assert!(loaded.shuffle_order.is_empty());
+    }
+
+    #[test]
     fn settings_crud_roundtrip() {
         let db = Database::open_in_memory().unwrap();
         assert_eq!(db.get_setting("theme").unwrap(), None);
@@ -3359,10 +3707,16 @@ mod tests {
 
         // Older timestamp does not overwrite, newer timestamp updates, non-syncable key ignored
         let cur_ts = syncable["autoplay"].updated_at;
-        assert!(!db.upsert_sync_setting("autoplay", "true", cur_ts - 10).unwrap());
-        assert!(db.upsert_sync_setting("autoplay", "true", cur_ts + 10).unwrap());
+        assert!(!db
+            .upsert_sync_setting("autoplay", "true", cur_ts - 10)
+            .unwrap());
+        assert!(db
+            .upsert_sync_setting("autoplay", "true", cur_ts + 10)
+            .unwrap());
         assert_eq!(db.get_setting("autoplay").unwrap().as_deref(), Some("true"));
-        assert!(!db.upsert_sync_setting("cloud_sync_gist_id", "hacked", cur_ts + 100).unwrap());
+        assert!(!db
+            .upsert_sync_setting("cloud_sync_gist_id", "hacked", cur_ts + 100)
+            .unwrap());
         assert_eq!(
             db.get_setting("cloud_sync_gist_id").unwrap().as_deref(),
             Some("gist-123")
@@ -3585,6 +3939,7 @@ mod tests {
             shuffle: true,
             repeat_mode: RepeatMode::All,
             updated_at: 1_750_000_000,
+            shuffle_order: vec![1, 0],
         };
         db.save_playback_session(&session).unwrap();
         let loaded = db.load_playback_session().unwrap().unwrap();
@@ -3722,18 +4077,25 @@ mod tests {
             },
         ];
 
-        let (pl, added, skipped) = db.import_local_audio_playlist("Car Folder", &entries).unwrap();
+        let (pl, added, skipped) = db
+            .import_local_audio_playlist("Car Folder", &entries)
+            .unwrap();
         assert_eq!(pl.title, "Car Folder");
         assert_eq!(pl.track_count, 2);
         assert_eq!(added, 2);
         assert_eq!(skipped, 1);
 
-        let dl = db.get_completed_download("local", "local_a1").unwrap().unwrap();
+        let dl = db
+            .get_completed_download("local", "local_a1")
+            .unwrap()
+            .unwrap();
         assert_eq!(dl.file_path, "/tmp/local_a1.m4a");
         assert_eq!(dl.bytes_total, 3_000_000);
 
         // Re-importing same folder title (case-insensitive) merges without duplicates.
-        let (pl2, added2, skipped2) = db.import_local_audio_playlist("car folder", &entries[..2]).unwrap();
+        let (pl2, added2, skipped2) = db
+            .import_local_audio_playlist("car folder", &entries[..2])
+            .unwrap();
         assert_eq!(pl2.id, pl.id);
         assert_eq!(added2, 0);
         assert_eq!(skipped2, 2);
@@ -3751,13 +4113,89 @@ mod tests {
         let mut zero = t.clone();
         zero.duration_ms = 0;
         db.upsert_track(&zero).unwrap();
-        assert_eq!(db.get_track(&t.plugin_id, &t.id).unwrap().unwrap().duration_ms, 215_000);
+        assert_eq!(
+            db.get_track(&t.plugin_id, &t.id)
+                .unwrap()
+                .unwrap()
+                .duration_ms,
+            215_000
+        );
 
         // A track initially cached with 0 duration is repaired by update_track_duration.
         let mut t2 = sample_track("dur-2");
         t2.duration_ms = 0;
         db.upsert_track(&t2).unwrap();
-        db.update_track_duration(&t2.plugin_id, &t2.id, 184_000).unwrap();
-        assert_eq!(db.get_track(&t2.plugin_id, &t2.id).unwrap().unwrap().duration_ms, 184_000);
+        db.update_track_duration(&t2.plugin_id, &t2.id, 184_000)
+            .unwrap();
+        assert_eq!(
+            db.get_track(&t2.plugin_id, &t2.id)
+                .unwrap()
+                .unwrap()
+                .duration_ms,
+            184_000
+        );
+    }
+
+    #[test]
+    fn clear_downloads_leaves_removal_tombstones_except_for_local_files() {
+        let db = Database::open_in_memory().unwrap();
+        let synced = sample_track("t1");
+        let mut local = sample_track("f1");
+        local.plugin_id = "local".into();
+        for t in [&synced, &local] {
+            db.upsert_download(t, "/x", "audio/mp4", 0, 1, 1, "completed", None)
+                .unwrap();
+        }
+
+        db.clear_downloads().unwrap();
+
+        let tombs = db.list_deleted_download_tombstones().unwrap();
+        assert_eq!(tombs.len(), 1);
+        assert_eq!(
+            (tombs[0].plugin_id.as_str(), tombs[0].track_id.as_str()),
+            ("ytmusic", "t1")
+        );
+    }
+
+    #[test]
+    fn saving_merged_tombstones_keeps_local_changes_made_during_the_sync() {
+        let db = Database::open_in_memory().unwrap();
+        let like = |id: &str, deleted_at| DeletedLikeEntry {
+            plugin_id: "ytmusic".into(),
+            track_id: id.into(),
+            deleted_at,
+        };
+        // Before the network wait: "cleared" and "expired" had tombstones.
+        let base = [like("cleared", 100), like("expired", 1)];
+        // During the wait: "cleared" was re-liked and "fresh" was unliked.
+        db.save_unliked_track_tombstones(&[like("expired", 1), like("fresh", 500)])
+            .unwrap();
+        let merged = [like("cleared", 100), like("remote", 300)];
+
+        db.save_merged_sync_tombstones((&[], &[], &base), (&[], &[], &merged))
+            .unwrap();
+
+        assert_eq!(
+            db.list_unliked_track_tombstones().unwrap(),
+            vec![like("fresh", 500), like("remote", 300)]
+        );
+    }
+
+    #[test]
+    fn synced_data_does_not_resurrect_removed_playlists_or_likes() {
+        let db = Database::open_in_memory().unwrap();
+        let playlist = db.create_user_playlist("Gym", None).unwrap();
+        let snapshot = db.export_sync_playlists().unwrap().remove(0);
+        db.delete_user_playlist(&playlist.id).unwrap();
+        assert!(!db.upsert_synced_playlist(&snapshot).unwrap());
+        assert!(db.list_user_playlists().unwrap().is_empty());
+
+        let track = sample_track("t1");
+        db.toggle_like_track(&track).unwrap();
+        let entry = db.list_liked_tracks_with_timestamps().unwrap().remove(0);
+        db.toggle_like_track(&track).unwrap();
+        assert_eq!(db.add_liked_tracks_with_timestamps(&[entry]).unwrap(), 0);
+        assert!(db.list_liked_tracks().unwrap().is_empty());
+        assert_eq!(db.list_unliked_track_tombstones().unwrap().len(), 1);
     }
 }

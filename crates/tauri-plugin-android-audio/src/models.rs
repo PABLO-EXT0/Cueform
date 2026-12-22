@@ -22,6 +22,13 @@ pub struct SeekRequest {
     pub position_ms: u64,
 }
 
+/// Payload for reading the position without consuming the pending action or error.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PeekPositionRequest {
+    pub peek: bool,
+}
+
 /// Payload for setting player output volume (`0.0`..=`1.0`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -98,6 +105,9 @@ pub struct PositionResponse {
     pub duration_ms: u64,
     pub is_playing: bool,
     pub ended: bool,
+    /// Another app holds audio focus for a moment (call, navigation prompt).
+    #[serde(default)]
+    pub on_hold: bool,
     pub playback_state: i32,
     pub pending_action: Option<String>,
     /// Last playback error reported by the Media3 player, if any (`None` when healthy or absent).

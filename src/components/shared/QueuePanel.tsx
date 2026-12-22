@@ -12,7 +12,7 @@ export function QueuePanel({ compact = false, headerActions }: { compact?: boole
   const queue = usePlayerStore((s) => s.playback.queue);
   const queueIndex = usePlayerStore((s) => s.playback.queueIndex);
   const currentTrack = usePlayerStore((s) => s.playback.currentTrack);
-  const play = usePlayerStore((s) => s.play);
+  const playIndex = usePlayerStore((s) => s.playIndex);
   const reorderQueue = usePlayerStore((s) => s.reorderQueue);
   const removeFromQueue = usePlayerStore((s) => s.removeFromQueue);
   const clearQueue = usePlayerStore((s) => s.clearQueue);
@@ -40,7 +40,6 @@ export function QueuePanel({ compact = false, headerActions }: { compact?: boole
       currentIndex={activeIndex >= 0 ? activeIndex : null}
       positionMs={playheadMs()}
       speed={speed}
-      shuffle={shuffle}
       compact={compact}
       headerActions={
         headerActions ??
@@ -52,7 +51,7 @@ export function QueuePanel({ compact = false, headerActions }: { compact?: boole
       }
       emptyText="Queue is empty. Play or add tracks to build your up-next list."
       renderArt={(track, _kind, className) => <TrackArt src={track.artworkUrl} alt={track.title} className={className} />}
-      onPlayIndex={(i) => void play(queue[i], queue)}
+      onPlayIndex={(i) => void playIndex(i)}
       onReorder={(from, to) => void reorderQueue(from, to)}
       onRemove={(i) => void removeFromQueue(i)}
       onRestore={(track, index) => void restoreRemovedLocal(track, index)}

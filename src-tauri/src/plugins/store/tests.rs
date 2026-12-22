@@ -166,3 +166,72 @@ fn install_requires_matching_permissions_and_same_repo() {
     assert!(check_install_allowed(Some(&rec), "https://a/", &e, &declared).is_ok());
     assert!(check_install_allowed(Some(&rec), "https://b/", &e, &declared).is_err());
 }
+
+#[test]
+fn builtin_ids_are_refused_at_install() {
+    use super::service::check_install_allowed;
+    let perms = PluginPermissions::default();
+    let root = tmp("reserved");
+    for id in ["ytmusic", "lrclib", "mock", "local", "YTMusic", " LrcLib\u{a0}", "ytmusic."] {
+        let mut e = entry("1.0.0", perms.clone());
+        e.id = id.into();
+        let err = check_install_allowed(None, "https://a/", &e, &perms).unwrap_err();
+        assert!(err.to_string().contains("reserved for a built-in"), "{id}: {err}");
+    }
+    assert!(install::stage(&root, "YTMusic", "1.0.0", &plugin_zip("YTMusic", "1.0.0")).is_err());
+    assert!(!install::is_reserved_id("ytmusic-extra"));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A third-party copy installed before ids were reserved must neither replace nor unload the
+/// built-in, and stays on disk until the user removes it.
+#[tokio::test]
+async fn installed_copy_of_a_builtin_leaves_the_builtin_registered() {
+    use crate::plugins::js::{load_installed_plugins, load_single_plugin, LoadOutcome};
+    use std::sync::Arc;
+
+    let root = tmp("shadow");
+    for id in ["mock", "Mock"] {
+        let dir = root.join(id);
+        std::fs::create_dir_all(&dir).unwrap();
+        let manifest = format!(
+            r#"{{"id":"{id}","name":"N","version":"1.0.0","description":"d","author":"a","capabilities":["lyrics"],"entry":"index.js"}}"#
+        );
+        std::fs::write(dir.join("plugin.json"), manifest).unwrap();
+        std::fs::write(dir.join("index.js"), "function getLyrics(t) { return null; }").unwrap();
+    }
+
+    let db = Arc::new(crate::core::Database::open_in_memory().unwrap());
+    let host = Arc::new(crate::plugins::PluginHost::new(Arc::clone(&db)));
+    host.register(Arc::new(agmusic_plugin_mock::MockPlugin::new().unwrap())).unwrap();
+    let backend: Arc<dyn crate::plugins::js::HostBackend> = Arc::new(
+        crate::plugins::js::AppHostBackend::new(
+            Arc::clone(&db),
+            None,
+            tokio::runtime::Handle::current(),
+        )
+        .unwrap(),
+    );
+    let builtin_only = |step: &str| {
+        let list = host.list_plugins().unwrap();
+        assert_eq!(list.len(), 1, "{step}");
+        assert!(list[0].manifest.entry.is_none(), "{step}: built-in was replaced");
+    };
+
+    let reports = load_installed_plugins(&host, &root, "0.1.0", Arc::clone(&backend));
+    assert!(reports.iter().all(|r| matches!(&r.outcome, LoadOutcome::Skipped(why) if why.contains("reserved"))));
+    builtin_only("startup");
+
+    let err = load_single_plugin(&host, &root, "mock", "0.1.0", &backend).unwrap_err();
+    assert!(err.contains("reserved"), "{err}");
+    builtin_only("hot reload");
+    assert!(root.join("mock").join("plugin.json").is_file());
+
+    let svc = super::StoreService::new(db, root.clone(), "0.1.0")
+        .unwrap()
+        .with_live_host(Arc::clone(&host), backend);
+    svc.uninstall("mock").await.unwrap();
+    builtin_only("uninstall");
+    assert!(!root.join("mock").exists());
+    let _ = std::fs::remove_dir_all(&root);
+}

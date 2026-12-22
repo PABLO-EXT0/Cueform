@@ -20,7 +20,7 @@ use symphonia::core::codecs::registry::CodecRegistry;
 use symphonia::core::common::Tier;
 use symphonia::core::errors::Error as SymphError;
 use symphonia::core::formats::probe::Hint;
-use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo, TrackType};
+use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo, SeekedTo, TrackType};
 use symphonia::core::io::{MediaSource, MediaSourceStream};
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::units::Time;
@@ -29,7 +29,7 @@ use tracing::warn;
 use url::Url;
 use uuid::Uuid;
 
-use crate::audio::controller::BackendPlaybackSnapshot;
+use crate::audio::controller::{BackendPlaybackSnapshot, OUTPUT_DEVICE_LOST_ERROR};
 use crate::audio::{AudioBackend, AudioOutputDevice, AudioOutputDiagnostics};
 use crate::error::{AppError, AppResult};
 
@@ -110,6 +110,9 @@ struct AudioActorState {
     active_cancel: Option<Arc<AtomicBool>>,
     /// Error slot of the current track's stream/decoder; cleared on load and stop.
     stream_error: StreamErrorSlot,
+    /// Song position of the current track's decoder. `Sink::get_pos` counts listening time, which
+    /// drifts from song time at any speed other than 1.
+    position_ns: Arc<AtomicU64>,
     duration_ms: u64,
     has_track: bool,
     paused: bool,
@@ -132,6 +135,7 @@ impl Default for AudioActorState {
             last_device_check: None,
             active_cancel: None,
             stream_error: Arc::new(Mutex::new(None)),
+            position_ns: Arc::new(AtomicU64::new(0)),
             duration_ms: 0,
             has_track: false,
             paused: false,
@@ -905,13 +909,7 @@ fn run_audio_actor(
                 let _ = reply.send(res);
             }
             AudioActorCmd::Seek { position_ms, reply } => {
-                let res = guard_actor_op(|| {
-                    if let Some(sink) = &actor.sink {
-                        sink.try_seek(Duration::from_millis(position_ms))
-                            .map_err(|err| AppError::Audio(format!("seek failed: {err:?}")))?;
-                    }
-                    Ok(())
-                });
+                let res = guard_actor_op(|| seek_active_sink(&actor, position_ms));
                 let _ = reply.send(res);
             }
             AudioActorCmd::SetVolume { volume, reply } => {
@@ -937,6 +935,8 @@ fn run_audio_actor(
                     let pair = open_output_stream_pair(device_id.as_deref())?;
                     stop_active_sink(&mut actor);
                     stop_fade_out_sink(&mut actor);
+                    // The health check must watch the new device, not the one just left.
+                    actor.opened_device_name = opened_device_name_for(device_id.as_deref());
                     actor.selected_device_id = device_id;
                     actor.stream_pair = Some(pair);
                     Ok(())
@@ -978,6 +978,15 @@ fn stop_active_sink(actor: &mut AudioActorState) {
     set_slot_error(&actor.stream_error, None);
 }
 
+/// Seeks to a song position. rodio multiplies the target by the speed, so divide it out first.
+fn seek_active_sink(actor: &AudioActorState, position_ms: u64) -> AppResult<()> {
+    if let Some(sink) = &actor.sink {
+        sink.try_seek(Duration::from_millis(position_ms).div_f32(sink.speed()))
+            .map_err(|err| AppError::Audio(format!("seek failed: {err:?}")))?;
+    }
+    Ok(())
+}
+
 /// Writes (or clears) a stream error slot, ignoring a poisoned lock.
 fn set_slot_error(slot: &StreamErrorSlot, msg: Option<String>) {
     if let Ok(mut g) = slot.lock() {
@@ -989,7 +998,7 @@ fn build_snapshot(actor: &AudioActorState) -> BackendPlaybackSnapshot {
     let Some(sink) = &actor.sink else {
         return BackendPlaybackSnapshot::default();
     };
-    let pos_ms = sink.get_pos().as_millis() as u64;
+    let pos_ms = actor.position_ns.load(Ordering::Relaxed) / 1_000_000;
     let empty = sink.empty();
     let error = actor.stream_error.lock().ok().and_then(|g| g.clone());
     // A failed stream is not a clean end: `ended` stays false so the controller recovers the track
@@ -1002,6 +1011,9 @@ fn build_snapshot(actor: &AudioActorState) -> BackendPlaybackSnapshot {
         duration_ms: actor.duration_ms,
         is_playing,
         ended,
+        on_hold: false,
+        // Only the controller pauses this player.
+        wants_play: None,
         pending_action: None,
         error,
     }
@@ -1025,14 +1037,7 @@ fn check_output_device_health(actor: &mut AudioActorState) {
     }
     actor.last_device_check = Some(Instant::now());
 
-    let present = match rodio::cpal::default_host().output_devices() {
-        Ok(devices) => devices
-            .into_iter()
-            .any(|d| d.name().ok().as_deref() == Some(opened.as_str())),
-        // Enumeration itself failing is not proof the device is gone.
-        Err(_) => true,
-    };
-    if present {
+    if output_device_present(&opened) {
         return;
     }
 
@@ -1046,8 +1051,18 @@ fn check_output_device_health(actor: &mut AudioActorState) {
     }
     set_slot_error(
         &actor.stream_error,
-        Some("output device disconnected".to_string()),
+        Some(OUTPUT_DEVICE_LOST_ERROR.to_string()),
     );
+}
+
+fn output_device_present(name: &str) -> bool {
+    match rodio::cpal::default_host().output_devices() {
+        Ok(devices) => devices
+            .into_iter()
+            .any(|d| d.name().ok().as_deref() == Some(name)),
+        // Enumeration itself failing is not proof the device is gone.
+        Err(_) => true,
+    }
 }
 
 fn ensure_output_handle(actor: &mut AudioActorState) -> AppResult<OutputStreamHandle> {
@@ -1116,6 +1131,19 @@ fn handle_load(
     }
     if let Ok(mut slot) = active_stream_cancel.lock() {
         *slot = None;
+    }
+
+    // A device unplugged while nothing was loaded is not a loss to report: reopen quietly, or the
+    // health check would pause the song the listener just asked for.
+    if actor.sink.is_none()
+        && actor
+            .opened_device_name
+            .as_deref()
+            .is_some_and(|name| !output_device_present(name))
+    {
+        actor.stream_pair = None;
+        actor.opened_device_name = None;
+        actor.selected_device_id = None;
     }
 
     let handle = match ensure_output_handle(actor) {
@@ -1205,6 +1233,7 @@ fn handle_load(
     // New track, new error slot: nothing from the previous track can leak into this one.
     actor.stream_error = Arc::clone(&symphonia_src.stream_error);
     set_slot_error(&actor.stream_error, None);
+    actor.position_ns = Arc::clone(&symphonia_src.position_ns);
 
     let decoded_total_ms = symphonia_src.total_duration().map(|d| d.as_millis() as u64);
     let processed_source = EqNormalizerSource::new(
@@ -1251,9 +1280,18 @@ pub struct SymphoniaSource {
     decode_errs: usize,
     /// Set when the source ends because of a failure (not a clean end of stream).
     stream_error: StreamErrorSlot,
+    /// Song time where `buffer` starts, and the published position of the last sample taken.
+    buffer_start_ns: u64,
+    position_ns: Arc<AtomicU64>,
 }
 
 impl SymphoniaSource {
+    /// Song time covered by the first `samples` of the current buffer.
+    fn buffered_ns(&self, samples: usize) -> u64 {
+        let per_second = u64::from(self.sample_rate()) * u64::from(Source::channels(self).max(1));
+        samples as u64 * 1_000_000_000 / per_second
+    }
+
     /// Routes this source's failures into `slot` (the owning track's error slot).
     fn with_stream_error(mut self, slot: StreamErrorSlot) -> Self {
         self.stream_error = slot;
@@ -1362,7 +1400,46 @@ impl SymphoniaSource {
             total_duration,
             decode_errs: 0,
             stream_error: Arc::new(Mutex::new(None)),
+            buffer_start_ns: 0,
+            position_ns: Arc::new(AtomicU64::new(0)),
         })
+    }
+
+    /// The format lands on a packet boundary before `target_ns`: decode up to the target so the
+    /// reported position is the sound being heard.
+    fn skip_to(&mut self, target_ns: u64, seeked: &SeekedTo) {
+        let time_base = self
+            .format
+            .tracks()
+            .iter()
+            .find(|t| t.id == self.track_id)
+            .and_then(|t| t.time_base);
+        let ns = |ts| {
+            time_base
+                .and_then(|tb| tb.calc_time(ts))
+                .map(|t| t.as_nanos())
+        };
+        let lead_ns = match (ns(seeked.required_ts), ns(seeked.actual_ts)) {
+            (Some(required), Some(actual)) => required - actual,
+            _ => 0,
+        };
+        self.buffer_start_ns = (i128::from(target_ns) - lead_ns).max(0) as u64;
+        while self.decode_next_packet() {
+            let skip_ns = target_ns.saturating_sub(self.buffer_start_ns);
+            if skip_ns < self.buffered_ns(self.buffer.len()) {
+                let rate = u64::from(Source::sample_rate(self));
+                let frames = (skip_ns * rate + 500_000_000) / 1_000_000_000;
+                let channels = usize::from(Source::channels(self));
+                self.offset = (frames as usize * channels).min(self.buffer.len());
+                break;
+            }
+            // Spent: it must not replay if nothing follows.
+            self.offset = self.buffer.len();
+        }
+        self.position_ns.store(
+            self.buffer_start_ns + self.buffered_ns(self.offset),
+            Ordering::Relaxed,
+        );
     }
 
     /// Decodes the next packet into `buffer`. Returns false when the source must end; the reason is
@@ -1384,8 +1461,11 @@ impl SymphoniaSource {
             if packet.track_id != self.track_id {
                 continue;
             }
+            // Timed here, before decoding can change the spec the finished buffer was read at.
+            let finished_ns = self.buffered_ns(self.buffer.len());
             match self.decoder.decode(&packet) {
                 Ok(decoded) if decoded.frames() > 0 => {
+                    self.buffer_start_ns += finished_ns;
                     self.spec = decoded.spec().clone();
                     self.buffer.clear();
                     decoded.copy_to_vec_interleaved::<f32>(&mut self.buffer);
@@ -1421,6 +1501,10 @@ impl Iterator for SymphoniaSource {
             if self.offset < self.buffer.len() {
                 let val = self.buffer[self.offset];
                 self.offset += 1;
+                self.position_ns.store(
+                    self.buffer_start_ns + self.buffered_ns(self.offset),
+                    Ordering::Relaxed,
+                );
                 return Some(val);
             }
             if !self.decode_next_packet() {
@@ -1449,7 +1533,8 @@ impl Source for SymphoniaSource {
 
     fn try_seek(&mut self, pos: Duration) -> Result<(), SeekError> {
         let time = Time::from_millis_u64(pos.as_millis() as u64);
-        self.format
+        let seeked = self
+            .format
             .seek(
                 SeekMode::Accurate,
                 SeekTo::Time {
@@ -1461,7 +1546,9 @@ impl Source for SymphoniaSource {
                 underlying_source: "symphonia format seek failed",
             })?;
         self.decoder.reset();
-        self.offset = self.buffer.len();
+        self.buffer.clear();
+        self.offset = 0;
+        self.skip_to(pos.as_nanos() as u64, &seeked);
         Ok(())
     }
 }
@@ -3183,5 +3270,69 @@ mod tests {
         // Expect ~250ms (2000 samples) + ~200ms*2 loud = ~5200 samples, far less than 13200
         assert!(out.len() < total_input - 7000, "got {} samples", out.len());
         assert!(out.iter().filter(|&&s| s.abs() > 0.2).count() >= 3000);
+    }
+
+    #[test]
+    fn seek_reports_the_sound_it_lands_on() {
+        // A ramp, so each sample says which frame it is. WAV seeks to packets of 1152 frames.
+        let ramp: Vec<i16> = (0..16_000).map(|i| i as i16).collect();
+        let wav = build_test_wav_bytes(8_000, &ramp);
+        let mut source =
+            SymphoniaSource::new(Box::new(std::io::Cursor::new(wav)), Some("wav")).unwrap();
+
+        source.try_seek(Duration::from_millis(1_000)).unwrap();
+        assert_eq!(source.position_ns.load(Ordering::Relaxed), 1_000_000_000);
+        let frame = (source.next().unwrap() * 32_768.0).round() as i32;
+        assert_eq!(frame, 8_000);
+    }
+
+    /// Pulls `ms` of listening time from an idle sink playing 8 kHz mono at `speed`.
+    fn listen(queue: &mut impl Iterator<Item = f32>, speed: f32, ms: u32) {
+        for _ in 0..(8.0 * speed * ms as f32) as usize {
+            queue.next();
+        }
+    }
+
+    #[test]
+    fn position_and_seek_are_in_song_time_at_any_speed() {
+        let wav = build_test_wav_bytes(8_000, &vec![1_000i16; 8_000 * 20]);
+        let source =
+            SymphoniaSource::new(Box::new(std::io::Cursor::new(wav)), Some("wav")).unwrap();
+        let (sink, mut queue) = Sink::new_idle();
+        let mut actor = AudioActorState {
+            position_ns: Arc::clone(&source.position_ns),
+            has_track: true,
+            stopped: false,
+            ..AudioActorState::default()
+        };
+        sink.set_speed(2.0);
+        sink.append(source);
+        actor.sink = Some(sink);
+        let position = |actor: &AudioActorState| build_snapshot(actor).position_ms as i64;
+
+        listen(&mut queue, 2.0, 1_000);
+        assert!((position(&actor) - 2_000).abs() < 200);
+
+        actor.sink.as_ref().unwrap().set_speed(0.5);
+        listen(&mut queue, 0.5, 2_000);
+        assert!((position(&actor) - 3_000).abs() < 200);
+
+        // try_seek waits for the output to pull samples, so pull from another thread.
+        let done = Arc::new(AtomicBool::new(false));
+        let puller = std::thread::spawn({
+            let done = Arc::clone(&done);
+            move || {
+                while !done.load(Ordering::Relaxed) {
+                    listen(&mut queue, 0.5, 10);
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                queue
+            }
+        });
+        seek_active_sink(&actor, 10_000).unwrap();
+        done.store(true, Ordering::Relaxed);
+        puller.join().unwrap();
+        let after = position(&actor);
+        assert!((10_000..10_600).contains(&after), "{after}");
     }
 }

@@ -27,6 +27,8 @@ vi.mock('../../services/tauri', () => ({
   toggleShuffle: vi.fn(),
   enqueueTrack: vi.fn(),
   playNext: vi.fn(),
+  insertTracks: vi.fn(),
+  playQueueIndex: vi.fn(),
   enqueueTracks: vi.fn(),
   playNextTracks: vi.fn(),
   removeFromQueue: vi.fn(),
@@ -439,6 +441,47 @@ describe('usePlayerStore', () => {
     expect(usePlayerStore.getState().error).toBeTruthy();
   });
 
+  it('plays a queue entry by its index, so the second copy of a song stays the second', async () => {
+    const queue = [SECOND_TRACK, SECOND_TRACK];
+    usePlayerStore.setState((s) => ({ playback: { ...s.playback, queue, queueIndex: 0 } }));
+    vi.mocked(tauriService.playQueueIndex).mockImplementationOnce(async () => {
+      expect(usePlayerStore.getState().playback.queueIndex).toBe(1);
+      return { ...usePlayerStore.getState().playback, status: 'playing' };
+    });
+    await usePlayerStore.getState().playIndex(1);
+    expect(tauriService.playQueueIndex).toHaveBeenCalledWith(1, SECOND_TRACK, expect.anything());
+    expect(usePlayerStore.getState().playback.queueIndex).toBe(1);
+  });
+
+  it('reloads the queue when the entry under the click has changed', async () => {
+    usePlayerStore.setState((s) => ({ playback: { ...s.playback, queue: [SECOND_TRACK], queueIndex: 0 } }));
+    vi.mocked(tauriService.playQueueIndex).mockRejectedValueOnce(new Error('stale queue revision'));
+    const fresh = { ...usePlayerStore.getState().playback, queue: [], queueIndex: undefined };
+    vi.mocked(tauriService.getPlaybackState).mockResolvedValueOnce(fresh);
+    await usePlayerStore.getState().playIndex(0);
+    expect(usePlayerStore.getState().playback.queue).toEqual([]);
+  });
+
+  it('says the queue changed, in plain words, and reloads it when an edit or tap is stale', async () => {
+    const fresh = { ...PLAYING_STATE, queue: [SECOND_TRACK], queueIndex: 0 };
+    const stale = 'invalid input: stale_queue';
+    const actions = [
+      () => usePlayerStore.getState().playIndex(0),
+      () => usePlayerStore.getState().removeFromQueue(0),
+      () => usePlayerStore.getState().reorderQueue(0, 1),
+    ];
+    vi.mocked(tauriService.playQueueIndex).mockRejectedValueOnce(stale);
+    vi.mocked(tauriService.removeFromQueue).mockRejectedValueOnce(stale);
+    vi.mocked(tauriService.reorderQueue).mockRejectedValueOnce(stale);
+    for (const act of actions) {
+      usePlayerStore.setState({ playback: { ...PLAYING_STATE, queue: [SAMPLE_TRACK, SECOND_TRACK] }, error: null });
+      vi.mocked(tauriService.getPlaybackState).mockResolvedValueOnce(fresh);
+      await act();
+      expect(usePlayerStore.getState().error).toBe('The queue changed, try again');
+      expect(usePlayerStore.getState().playback.queue).toEqual([SECOND_TRACK]);
+    }
+  });
+
   it('handles playNext, removeFromQueue, reorderQueue, and clearQueue', async () => {
     vi.mocked(tauriService.playNext).mockResolvedValueOnce({
       ...PLAYING_STATE,
@@ -453,7 +496,7 @@ describe('usePlayerStore', () => {
       queue: [SECOND_TRACK, SAMPLE_TRACK],
     });
     await usePlayerStore.getState().reorderQueue(0, 1);
-    expect(tauriService.reorderQueue).toHaveBeenCalledWith(0, 1);
+    expect(tauriService.reorderQueue).toHaveBeenCalledWith(0, 1, SAMPLE_TRACK);
     expect(usePlayerStore.getState().playback.queue[0].id).toBe('track-2');
 
     vi.mocked(tauriService.removeFromQueue).mockResolvedValueOnce({
@@ -461,7 +504,7 @@ describe('usePlayerStore', () => {
       queue: [SECOND_TRACK],
     });
     await usePlayerStore.getState().removeFromQueue(1);
-    expect(tauriService.removeFromQueue).toHaveBeenCalledWith(1);
+    expect(tauriService.removeFromQueue).toHaveBeenCalledWith(1, SAMPLE_TRACK);
     expect(usePlayerStore.getState().playback.queue).toHaveLength(1);
 
     vi.mocked(tauriService.clearQueue).mockResolvedValueOnce({

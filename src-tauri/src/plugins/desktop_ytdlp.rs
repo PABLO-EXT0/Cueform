@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use agmusic_plugin_api::{AudioStream, PluginError};
+use agmusic_plugin_ytmusic::PrivateCookieFile;
 use serde_json::Value;
 use tauri::{AppHandle, Manager};
 
@@ -140,14 +141,6 @@ pub async fn update_desktop_ytdlp(app: &AppHandle) -> AppResult<String> {
     }
 }
 
-struct TempCookieFile(PathBuf);
-
-impl Drop for TempCookieFile {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
-    }
-}
-
 /// Converts a browser `Cookie` header string into Netscape cookie file format.
 pub fn format_netscape_cookies(cookie_header: &str) -> String {
     let mut out = String::from("# Netscape HTTP Cookie File\n");
@@ -158,7 +151,8 @@ pub fn format_netscape_cookies(cookie_header: &str) -> String {
         };
         let key = name.trim();
         let val = value.trim();
-        if key.is_empty() {
+        // A control character would corrupt the line, and yt-dlp prints bad lines to stderr.
+        if key.is_empty() || trimmed.contains(char::is_control) {
             continue;
         }
         for domain in [".youtube.com", ".google.com"] {
@@ -259,17 +253,15 @@ async fn run_ytdlp_once(
         "--no-warnings",
     ]);
 
-    let _cookie_guard = if let Some(raw_cookie) = cookie {
-        let cookie_path =
-            std::env::temp_dir().join(format!("agmusic-cookies-{}.txt", uuid::Uuid::new_v4()));
-        let body = format_netscape_cookies(raw_cookie);
-        tokio::fs::write(&cookie_path, body)
-            .await
-            .map_err(|err| PluginError::Internal(format!("failed to stage cookie file: {err}")))?;
-        cmd.arg("--cookies").arg(&cookie_path);
-        Some(TempCookieFile(cookie_path))
-    } else {
-        None
+    // Held until return; dropping the future (cancellation) removes the file as well.
+    let _cookie_file = match cookie {
+        Some(raw_cookie) => {
+            let file = PrivateCookieFile::create(&format_netscape_cookies(raw_cookie))
+                .map_err(|err| PluginError::Internal(format!("failed to stage cookie file: {err}")))?;
+            cmd.arg("--cookies").arg(file.path());
+            Some(file)
+        }
+        None => None,
     };
 
     cmd.arg(url);
@@ -376,5 +368,38 @@ mod tests {
         assert!(!is_retryable_cookie_error(
             "ERROR: Video unavailable"
         ));
+    }
+
+    /// Owner-only while `yt-dlp` runs, and gone when the run fails or is cancelled.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn cookie_file_is_private_and_removed_on_error_and_cancel() {
+        let dir = std::env::temp_dir().join(format!("yt-host-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (tag, then) in [("fail", "exit 1"), ("cancel", "exec sleep 30")] {
+            let bin = dir.join(tag);
+            let seen = dir.join(format!("{tag}.seen"));
+            let script = format!(
+                "#!/bin/sh\nwhile [ $# -gt 0 ]; do [ \"$1\" = --cookies ] && {{ ls -l \"$2\" | cut -c1-10; echo \"$2\"; }} > '{}'; shift; done\n{then}\n",
+                seen.display()
+            );
+            // Written by a child process so no open write handle can cause "text file busy".
+            let status = std::process::Command::new("sh")
+                .args(["-c", "printf %s \"$1\" > \"$2\" && chmod 755 \"$2\"", "sh", &script])
+                .arg(&bin)
+                .status()
+                .unwrap();
+            assert!(status.success());
+
+            let run = run_ytdlp_once(&bin, "url", Some("SID=abc"));
+            let res = tokio::time::timeout(Duration::from_secs(2), run).await;
+            assert_eq!(res.is_err(), tag == "cancel");
+
+            let seen = std::fs::read_to_string(seen).unwrap();
+            let (perms, path) = seen.trim().split_once('\n').unwrap();
+            assert_eq!(perms, "-rw-------");
+            assert!(!Path::new(path).exists());
+        }
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

@@ -236,6 +236,8 @@ pub(crate) mod test_support {
 
 #[cfg(test)]
 mod tests {
+    use agmusic_plugin_api::RepeatMode;
+
     use super::test_support::controller_with_queue;
     use super::*;
 
@@ -310,7 +312,7 @@ mod tests {
         let (ctrl, _db, _t) = controller_with_queue().await;
         let a = ctrl.queue_revision();
         assert_eq!(a, ctrl.queue_revision());
-        ctrl.toggle_shuffle().unwrap();
+        ctrl.set_repeat_mode(RepeatMode::All).unwrap();
         assert_eq!(a, ctrl.queue_revision(), "non-queue changes keep the revision");
     }
 

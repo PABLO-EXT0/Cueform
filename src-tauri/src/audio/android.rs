@@ -87,6 +87,12 @@ impl AudioBackend for AndroidAudioBackend {
         self.run_blocking(|app| app.android_audio().stop()).await
     }
 
+    /// `stop` would drop the media item and with it the notification; pausing keeps both and
+    /// still cancels the player's own retries.
+    async fn park(&self) -> AppResult<()> {
+        self.pause().await
+    }
+
     async fn get_snapshot(&self) -> Option<BackendPlaybackSnapshot> {
         match self
             .run_blocking(|app| app.android_audio().get_position())
@@ -101,6 +107,8 @@ impl AudioBackend for AndroidAudioBackend {
                     duration_ms: p.duration_ms,
                     is_playing: p.is_playing,
                     ended: p.ended,
+                    on_hold: p.on_hold,
+                    wants_play: p.play_when_ready,
                     pending_action: p.pending_action,
                     error: p.error,
                 })
@@ -158,7 +166,14 @@ impl AudioBackend for AndroidAudioBackend {
 
     async fn output_diagnostics(&self) -> AudioOutputDiagnostics {
         let started = std::time::Instant::now();
-        let responsive = self.get_snapshot().await.is_some();
+        // Peek: `get_snapshot` would consume a next/prev press that nobody here acts on.
+        let probe = self
+            .run_blocking(|app| app.android_audio().peek_position())
+            .await;
+        let responsive = probe.is_ok();
+        if let Some(device) = probe.ok().and_then(|p| p.output_device) {
+            self.cache_output_device(device);
+        }
         let response_ms = started.elapsed().as_millis() as u64;
 
         // Prefer the device Media3 last reported; otherwise ask the plugin for the active entry.

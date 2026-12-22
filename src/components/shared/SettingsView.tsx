@@ -367,7 +367,7 @@ export function SettingsView() {
   const currentVersion = updateInfo?.currentVersion ?? '0.1.0';
 
   const summaries: Record<SettingsSectionId, string> = {
-    playback: `${offlineMode ? 'Offline only, ' : dataSaver ? 'Data Saver, ' : ''}Wi-Fi ${formatQualityLabel(wifiQuality).toLowerCase()}, crossfade ${crossfadeSecs === 0 ? 'off' : `${crossfadeSecs}s`}, ${playbackSpeed}x${normalization ? ', volume evened' : ''}`,
+    playback: `${offlineMode ? 'Offline only, ' : dataSaver ? 'Data Saver, ' : ''}Wi-Fi ${formatQualityLabel(wifiQuality).toLowerCase()}, ${isAndroid ? '' : `crossfade ${crossfadeSecs === 0 ? 'off' : `${crossfadeSecs}s`}, `}${playbackSpeed}x${normalization ? ', volume evened' : ''}`,
     appearance: `Theme ${theme}, ${density} lists`,
     sync: `${hasYtmusicCookie ? 'YT Music signed in' : 'YT Music anonymous'}, ${syncStatus.configured ? `syncing as @${syncStatus.githubUser ?? 'github'}` : 'cloud sync off'}`,
     plugins:
@@ -489,31 +489,30 @@ export function SettingsView() {
               </div>
             </SettingRow>
 
-            <SettingRow
-              label="Crossfade"
-              hint={
-                isAndroid
-                  ? 'Android can’t blend songs yet. Above off, songs end this many seconds early'
-                  : 'Blends the end of one song into the next, up to 12 seconds'
-              }
-            >
-              <input
-                type="range"
-                aria-label="Crossfade duration in seconds"
-                min={0}
-                max={12}
-                step={1}
-                value={crossfadeSecs}
-                onChange={(e) => void setCrossfade(Number(e.target.value))}
-                style={{
-                  background: `linear-gradient(to right, var(--acc) ${(crossfadeSecs / 12) * 100}%, var(--line) ${(crossfadeSecs / 12) * 100}%)`,
-                }}
-                className="cueform-range h-[3px] w-48 rounded-full max-md:my-4"
-              />
-              <span className="w-10 text-right text-sm tabular-nums">
-                {crossfadeSecs === 0 ? 'Off' : `${crossfadeSecs}s`}
-              </span>
-            </SettingRow>
+            {/* The Android player has no crossfade. */}
+            {!isAndroid && (
+              <SettingRow
+                label="Crossfade"
+                hint="Blends the end of one song into the next, up to 12 seconds"
+              >
+                <input
+                  type="range"
+                  aria-label="Crossfade duration in seconds"
+                  min={0}
+                  max={12}
+                  step={1}
+                  value={crossfadeSecs}
+                  onChange={(e) => void setCrossfade(Number(e.target.value))}
+                  style={{
+                    background: `linear-gradient(to right, var(--acc) ${(crossfadeSecs / 12) * 100}%, var(--line) ${(crossfadeSecs / 12) * 100}%)`,
+                  }}
+                  className="cueform-range h-[3px] w-48 rounded-full max-md:my-4"
+                />
+                <span className="w-10 text-right text-sm tabular-nums">
+                  {crossfadeSecs === 0 ? 'Off' : `${crossfadeSecs}s`}
+                </span>
+              </SettingRow>
+            )}
 
             <SettingRow label="Audio output" hint="Choose a speaker, DAC or Bluetooth device">
               <SelectMenu
