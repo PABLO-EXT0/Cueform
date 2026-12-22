@@ -28,7 +28,8 @@ use crate::plugins::PluginHost;
 pub const STALE_QUEUE_ERR: &str = "stale_queue";
 const PREV_TRACK_RESTART_THRESHOLD_MS: u64 = 3_000;
 const SESSION_SAVE_INTERVAL: Duration = Duration::from_secs(5);
-const BACKEND_SYNC_CACHE_MS: Duration = Duration::from_millis(1_500);
+// Kept short: the UI draws lyrics from this position, so a long cache shows them seconds late.
+const BACKEND_SYNC_CACHE_MS: Duration = Duration::from_millis(100);
 const SETTING_AUTOPLAY: &str = "autoplay";
 const SETTING_CROSSFADE_SECS: &str = "crossfade_secs";
 /// Device-local output volume (not in the syncable settings keys).
@@ -2085,8 +2086,9 @@ impl PlaybackController {
     }
 
     /// Synchronizes playback position and duration from the [`AudioBackend`] while playing,
-    /// returning a snapshot of the current [`PlaybackState`] and skipping redundant JNI calls
-    /// when `tick_monitor` synced recently.
+    /// returning a snapshot of the current [`PlaybackState`]. Skips the backend read only when
+    /// it was synced within [`BACKEND_SYNC_CACHE_MS`]. A snapshot read across a play-generation
+    /// change, or one that times out, is discarded and the cached state is returned.
     pub async fn sync_state(&self) -> AppResult<PlaybackState> {
         let is_playing = {
             let guard = self
@@ -2105,7 +2107,15 @@ impl PlaybackController {
                 .is_some_and(|ts| ts.elapsed() < BACKEND_SYNC_CACHE_MS);
 
             if !recently_synced {
-                if let Some(snap) = self.backend.get_snapshot().await {
+                // Same guard as `tick_monitor`: a play request mid-read makes the snapshot stale.
+                let gen_before = self.play_generation.load(Ordering::SeqCst);
+                let snap_opt =
+                    tokio::time::timeout(BACKEND_SNAPSHOT_TIMEOUT, self.backend.get_snapshot())
+                        .await
+                        .ok()
+                        .flatten()
+                        .filter(|_| self.play_generation.load(Ordering::SeqCst) == gen_before);
+                if let Some(snap) = snap_opt {
                     if let Ok(mut sync_guard) = self.last_backend_sync.write() {
                         *sync_guard = Some(Instant::now());
                     }
@@ -4227,6 +4237,78 @@ mod tests {
 
         let synced = ctrl.sync_state().await.unwrap();
         assert_eq!(synced.position_ms, 10_000);
+    }
+
+    #[tokio::test]
+    async fn sync_state_reports_backend_progress_shortly_after_tick() {
+        let db = Arc::new(Database::open_in_memory().unwrap());
+        let host = Arc::new(PluginHost::new(Arc::clone(&db)));
+        host.register(Arc::new(DummyResolver {
+            manifest: dummy_manifest(),
+            related: Vec::new(),
+        }))
+        .unwrap();
+
+        let playing = |position_ms| BackendPlaybackSnapshot {
+            position_ms,
+            duration_ms: 100_000,
+            is_playing: true,
+            ..Default::default()
+        };
+        let backend = Arc::new(SnapshotReportingBackend::new(playing(2_000)));
+        let ctrl = PlaybackController::new(host, backend.clone(), db);
+        ctrl.play_track(sample_track("1", 100_000), None, None)
+            .await
+            .unwrap();
+        ctrl.tick_monitor().await;
+
+        backend.set_snapshot(playing(3_000));
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        let synced = ctrl.sync_state().await.unwrap();
+        assert_eq!(synced.position_ms, 3_000);
+    }
+
+    #[tokio::test]
+    async fn sync_state_discards_snapshot_when_generation_changes_mid_read() {
+        let db = Arc::new(Database::open_in_memory().unwrap());
+        let host = Arc::new(PluginHost::new(Arc::clone(&db)));
+        host.register(Arc::new(DummyResolver {
+            manifest: dummy_manifest(),
+            related: Vec::new(),
+        }))
+        .unwrap();
+
+        let backend = Arc::new(GatedSnapshotBackend {
+            snapshot: BackendPlaybackSnapshot {
+                position_ms: 5_000,
+                duration_ms: 100_000,
+                is_playing: true,
+                ..Default::default()
+            },
+            loads: std::sync::atomic::AtomicUsize::new(0),
+            armed: std::sync::atomic::AtomicBool::new(false),
+            entered: tokio::sync::Notify::new(),
+            release: tokio::sync::Notify::new(),
+        });
+        let ctrl = PlaybackController::new(host, backend.clone(), db);
+        ctrl.play_track(sample_track("1", 100_000), None, None)
+            .await
+            .unwrap();
+        let before = ctrl.get_state().unwrap().position_ms;
+
+        backend
+            .armed
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let bump = async {
+            backend.entered.notified().await;
+            // A newer play request starts while the sync's snapshot is in flight.
+            ctrl.play_generation.fetch_add(1, Ordering::SeqCst);
+            backend.release.notify_one();
+        };
+        let (synced, ()) = tokio::join!(ctrl.sync_state(), bump);
+
+        assert_eq!(synced.unwrap().position_ms, before);
+        assert!(ctrl.last_backend_sync.read().unwrap().is_none());
     }
 
     #[tokio::test]
