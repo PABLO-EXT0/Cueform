@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
@@ -1118,6 +1118,13 @@ impl Database {
     pub fn clear_downloads(&self) -> AppResult<()> {
         let mut conn = self.lock_conn()?;
         let tx = conn.transaction()?;
+        // Clearing is a removal: without tombstones the next sync downloads everything again.
+        let keys: Vec<(String, String)> = {
+            let mut stmt = tx.prepare("SELECT plugin_id, track_id FROM downloaded_tracks")?;
+            let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            rows.collect::<Result<_, _>>()?
+        };
+        record_download_tombstones_with_conn(&tx, &keys)?;
         tx.execute("DELETE FROM downloaded_tracks", [])?;
         tx.execute("DELETE FROM playlist_tracks", [])?;
         tx.execute("DELETE FROM playlists", [])?;
@@ -1264,13 +1271,13 @@ impl Database {
             )?;
             true
         };
-        tx.commit()?;
-        drop(conn);
+        // Same transaction, so a concurrent sync never sees the unlike without its tombstone.
         if liked {
-            let _ = self.clear_unliked_track_tombstone(&track.plugin_id, &track.id);
+            clear_like_tombstone_with_conn(&tx, &track.plugin_id, &track.id)?;
         } else {
-            let _ = self.record_unliked_track_tombstone(&track.plugin_id, &track.id);
+            record_like_tombstone_with_conn(&tx, &track.plugin_id, &track.id)?;
         }
+        tx.commit()?;
         Ok(liked)
     }
 
@@ -1573,17 +1580,15 @@ impl Database {
 
     /// Deletes a local user playlist and all of its track entries.
     pub fn delete_user_playlist(&self, id: &str) -> AppResult<()> {
-        {
-            let mut conn = self.lock_conn()?;
-            let tx = conn.transaction()?;
-            tx.execute(
-                "DELETE FROM user_playlist_tracks WHERE playlist_id = ?1",
-                params![id],
-            )?;
-            tx.execute("DELETE FROM user_playlists WHERE id = ?1", params![id])?;
-            tx.commit()?;
-        }
-        let _ = self.record_deleted_playlist_tombstone(id);
+        let mut conn = self.lock_conn()?;
+        let tx = conn.transaction()?;
+        tx.execute(
+            "DELETE FROM user_playlist_tracks WHERE playlist_id = ?1",
+            params![id],
+        )?;
+        tx.execute("DELETE FROM user_playlists WHERE id = ?1", params![id])?;
+        record_playlist_tombstone_with_conn(&tx, id)?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -2238,6 +2243,14 @@ impl Database {
         let norm_title = title.to_ascii_lowercase();
 
         let mut conn = self.lock_conn()?;
+        // Deleted here since the sync took its snapshot: the newer deletion wins.
+        let tombstones: Vec<DeletedEntry> = read_list(&conn, SETTING_SYNC_DELETED_PLAYLISTS)?;
+        if tombstones
+            .iter()
+            .any(|e| e.id == playlist.id && e.deleted_at >= playlist.updated_at)
+        {
+            return Ok(false);
+        }
         let existing_by_id: Option<(String, String, Option<String>, Option<String>, i64)> = conn
             .query_row(
                 "SELECT id, title, description, artwork_url, updated_at
@@ -2422,7 +2435,16 @@ impl Database {
         {
             let mut conn = self.lock_conn()?;
             let tx = conn.transaction()?;
+            let tombstones: Vec<DeletedLikeEntry> = read_list(&tx, SETTING_SYNC_UNLIKED_TRACKS)?;
             for entry in entries {
+                // Unliked here at or after this like (e.g. while the sync was waiting).
+                if tombstones.iter().any(|e| {
+                    e.plugin_id == entry.track.plugin_id
+                        && e.track_id == entry.track.id
+                        && e.deleted_at >= entry.liked_at
+                }) {
+                    continue;
+                }
                 upsert_track_with_conn(&tx, &entry.track)?;
                 let existing: Option<i64> = tx
                     .query_row(
@@ -2449,11 +2471,9 @@ impl Database {
                         params![entry.track.plugin_id, entry.track.id, effective_ts],
                     )?;
                 }
+                clear_like_tombstone_with_conn(&tx, &entry.track.plugin_id, &entry.track.id)?;
             }
             tx.commit()?;
-        }
-        for entry in entries {
-            let _ = self.clear_unliked_track_tombstone(&entry.track.plugin_id, &entry.track.id);
         }
         Ok(added)
     }
@@ -2498,31 +2518,71 @@ impl Database {
 
     /// Records or refreshes an unlike tombstone for `(plugin_id, track_id)`.
     pub fn record_unliked_track_tombstone(&self, plugin_id: &str, track_id: &str) -> AppResult<()> {
-        let now = Utc::now().timestamp();
-        let mut list = self.list_unliked_track_tombstones()?;
-        if let Some(existing) = list
-            .iter_mut()
-            .find(|e| e.plugin_id == plugin_id && e.track_id == track_id)
-        {
-            existing.deleted_at = now;
-        } else {
-            list.push(DeletedLikeEntry {
-                plugin_id: plugin_id.to_string(),
-                track_id: track_id.to_string(),
-                deleted_at: now,
-            });
-        }
-        self.save_unliked_track_tombstones(&list)
+        record_like_tombstone_with_conn(&*self.lock_conn()?, plugin_id, track_id)
     }
 
     /// Removes any stored unlike tombstone for `(plugin_id, track_id)` after a newer like.
     pub fn clear_unliked_track_tombstone(&self, plugin_id: &str, track_id: &str) -> AppResult<()> {
-        let mut list = self.list_unliked_track_tombstones()?;
-        let before = list.len();
-        list.retain(|e| !(e.plugin_id == plugin_id && e.track_id == track_id));
-        if list.len() != before {
-            self.save_unliked_track_tombstones(&list)?;
-        }
+        clear_like_tombstone_with_conn(&*self.lock_conn()?, plugin_id, track_id)
+    }
+
+    /// Saves a sync's merged tombstones without losing what was written while it waited on the
+    /// network. `base` is what the sync read before waiting; anything that differs from it now was
+    /// changed locally in the meantime.
+    pub fn save_merged_sync_tombstones(
+        &self,
+        base: (&[DeletedEntry], &[DeletedDownloadEntry], &[DeletedLikeEntry]),
+        merged: (&[DeletedEntry], &[DeletedDownloadEntry], &[DeletedLikeEntry]),
+    ) -> AppResult<()> {
+        let mut conn = self.lock_conn()?;
+        let tx = conn.transaction()?;
+
+        let playlists = |list: &[DeletedEntry]| -> BTreeMap<String, i64> {
+            list.iter().map(|e| (e.id.clone(), e.deleted_at)).collect()
+        };
+        let current: Vec<DeletedEntry> = read_list(&tx, SETTING_SYNC_DELETED_PLAYLISTS)?;
+        let out: Vec<DeletedEntry> =
+            merge_tombstones(playlists(base.0), playlists(merged.0), playlists(&current))
+                .into_iter()
+                .map(|(id, deleted_at)| DeletedEntry { id, deleted_at })
+                .collect();
+        write_list(&tx, SETTING_SYNC_DELETED_PLAYLISTS, &out)?;
+
+        let downloads = |list: &[DeletedDownloadEntry]| -> BTreeMap<(String, String), i64> {
+            list.iter()
+                .map(|e| ((e.track_id.clone(), e.plugin_id.clone()), e.deleted_at))
+                .collect()
+        };
+        let current: Vec<DeletedDownloadEntry> = read_list(&tx, SETTING_SYNC_DELETED_DOWNLOADS)?;
+        let out: Vec<DeletedDownloadEntry> =
+            merge_tombstones(downloads(base.1), downloads(merged.1), downloads(&current))
+                .into_iter()
+                .map(|((track_id, plugin_id), deleted_at)| DeletedDownloadEntry {
+                    plugin_id,
+                    track_id,
+                    deleted_at,
+                })
+                .collect();
+        write_list(&tx, SETTING_SYNC_DELETED_DOWNLOADS, &out)?;
+
+        let likes = |list: &[DeletedLikeEntry]| -> BTreeMap<(String, String), i64> {
+            list.iter()
+                .map(|e| ((e.track_id.clone(), e.plugin_id.clone()), e.deleted_at))
+                .collect()
+        };
+        let current: Vec<DeletedLikeEntry> = read_list(&tx, SETTING_SYNC_UNLIKED_TRACKS)?;
+        let out: Vec<DeletedLikeEntry> =
+            merge_tombstones(likes(base.2), likes(merged.2), likes(&current))
+                .into_iter()
+                .map(|((track_id, plugin_id), deleted_at)| DeletedLikeEntry {
+                    plugin_id,
+                    track_id,
+                    deleted_at,
+                })
+                .collect();
+        write_list(&tx, SETTING_SYNC_UNLIKED_TRACKS, &out)?;
+
+        tx.commit()?;
         Ok(())
     }
 
@@ -2556,17 +2616,7 @@ impl Database {
     }
 
     pub fn record_deleted_playlist_tombstone(&self, id: &str) -> AppResult<()> {
-        let now = Utc::now().timestamp();
-        let mut list = self.list_deleted_playlist_tombstones()?;
-        if let Some(existing) = list.iter_mut().find(|e| e.id == id) {
-            existing.deleted_at = now;
-        } else {
-            list.push(DeletedEntry {
-                id: id.to_string(),
-                deleted_at: now,
-            });
-        }
-        self.save_deleted_playlist_tombstones(&list)
+        record_playlist_tombstone_with_conn(&*self.lock_conn()?, id)
     }
 
     pub fn list_deleted_download_tombstones(&self) -> AppResult<Vec<DeletedDownloadEntry>> {
@@ -2583,32 +2633,19 @@ impl Database {
     }
 
     pub fn record_deleted_download_tombstone(&self, plugin_id: &str, track_id: &str) -> AppResult<()> {
-        if plugin_id == "local" {
-            return Ok(());
-        }
-        let now = Utc::now().timestamp();
-        let mut list = self.list_deleted_download_tombstones()?;
-        if let Some(existing) = list
-            .iter_mut()
-            .find(|e| e.plugin_id == plugin_id && e.track_id == track_id)
-        {
-            existing.deleted_at = now;
-        } else {
-            list.push(DeletedDownloadEntry {
-                plugin_id: plugin_id.to_string(),
-                track_id: track_id.to_string(),
-                deleted_at: now,
-            });
-        }
-        self.save_deleted_download_tombstones(&list)
+        record_download_tombstones_with_conn(
+            &*self.lock_conn()?,
+            &[(plugin_id.to_string(), track_id.to_string())],
+        )
     }
 
     pub fn clear_deleted_download_tombstone(&self, plugin_id: &str, track_id: &str) -> AppResult<()> {
-        let mut list = self.list_deleted_download_tombstones()?;
+        let conn = self.lock_conn()?;
+        let mut list: Vec<DeletedDownloadEntry> = read_list(&conn, SETTING_SYNC_DELETED_DOWNLOADS)?;
         let before = list.len();
         list.retain(|e| !(e.plugin_id == plugin_id && e.track_id == track_id));
         if list.len() != before {
-            self.save_deleted_download_tombstones(&list)?;
+            write_list(&conn, SETTING_SYNC_DELETED_DOWNLOADS, &list)?;
         }
         Ok(())
     }
@@ -3120,6 +3157,110 @@ impl Database {
             top_albums,
         })
     }
+}
+
+// Tombstone lists live in `settings`; these take a connection so a removal and its tombstone, or a
+// read and its rewrite, happen under one lock.
+fn read_list<T: serde::de::DeserializeOwned>(conn: &Connection, key: &str) -> AppResult<Vec<T>> {
+    let raw: Option<String> = conn
+        .query_row("SELECT value FROM settings WHERE key = ?1", params![key], |row| row.get(0))
+        .optional()?;
+    Ok(raw
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default())
+}
+
+fn write_list<T: Serialize>(conn: &Connection, key: &str, list: &[T]) -> AppResult<()> {
+    let json = serde_json::to_string(list)
+        .map_err(|err| AppError::Database(format!("failed to serialize {key}: {err}")))?;
+    conn.execute(
+        "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, ?3)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+        params![key, json, Utc::now().timestamp()],
+    )?;
+    Ok(())
+}
+
+fn record_playlist_tombstone_with_conn(conn: &Connection, id: &str) -> AppResult<()> {
+    let now = Utc::now().timestamp();
+    let mut list: Vec<DeletedEntry> = read_list(conn, SETTING_SYNC_DELETED_PLAYLISTS)?;
+    list.retain(|e| e.id != id);
+    list.push(DeletedEntry {
+        id: id.to_string(),
+        deleted_at: now,
+    });
+    write_list(conn, SETTING_SYNC_DELETED_PLAYLISTS, &list)
+}
+
+fn record_download_tombstones_with_conn(
+    conn: &Connection,
+    keys: &[(String, String)],
+) -> AppResult<()> {
+    let now = Utc::now().timestamp();
+    let mut list: Vec<DeletedDownloadEntry> = read_list(conn, SETTING_SYNC_DELETED_DOWNLOADS)?;
+    // Imported local files never sync, so they need no tombstone.
+    for (plugin_id, track_id) in keys.iter().filter(|(plugin_id, _)| plugin_id != "local") {
+        list.retain(|e| !(&e.plugin_id == plugin_id && &e.track_id == track_id));
+        list.push(DeletedDownloadEntry {
+            plugin_id: plugin_id.clone(),
+            track_id: track_id.clone(),
+            deleted_at: now,
+        });
+    }
+    write_list(conn, SETTING_SYNC_DELETED_DOWNLOADS, &list)
+}
+
+fn record_like_tombstone_with_conn(
+    conn: &Connection,
+    plugin_id: &str,
+    track_id: &str,
+) -> AppResult<()> {
+    let now = Utc::now().timestamp();
+    let mut list: Vec<DeletedLikeEntry> = read_list(conn, SETTING_SYNC_UNLIKED_TRACKS)?;
+    list.retain(|e| !(e.plugin_id == plugin_id && e.track_id == track_id));
+    list.push(DeletedLikeEntry {
+        plugin_id: plugin_id.to_string(),
+        track_id: track_id.to_string(),
+        deleted_at: now,
+    });
+    write_list(conn, SETTING_SYNC_UNLIKED_TRACKS, &list)
+}
+
+fn clear_like_tombstone_with_conn(
+    conn: &Connection,
+    plugin_id: &str,
+    track_id: &str,
+) -> AppResult<()> {
+    let mut list: Vec<DeletedLikeEntry> = read_list(conn, SETTING_SYNC_UNLIKED_TRACKS)?;
+    let before = list.len();
+    list.retain(|e| !(e.plugin_id == plugin_id && e.track_id == track_id));
+    if list.len() != before {
+        write_list(conn, SETTING_SYNC_UNLIKED_TRACKS, &list)?;
+    }
+    Ok(())
+}
+
+/// Three-way merge of one tombstone list: newest wins, and a tombstone cleared locally during the
+/// sync (re-like, re-download) stays cleared unless the merge brought a newer removal.
+fn merge_tombstones<K: Ord + Clone>(
+    base: BTreeMap<K, i64>,
+    merged: BTreeMap<K, i64>,
+    current: BTreeMap<K, i64>,
+) -> BTreeMap<K, i64> {
+    let keys: BTreeSet<&K> = merged.keys().chain(current.keys()).collect();
+    keys.into_iter()
+        .filter_map(|key| {
+            let (b, m, c) = (base.get(key), merged.get(key), current.get(key));
+            let ts = if c == b {
+                m.copied()
+            } else if c.is_none() {
+                m.copied().filter(|m| b.is_none_or(|b| m > b))
+            } else {
+                c.copied().max(m.copied())
+            };
+            ts.map(|ts| (key.clone(), ts))
+        })
+        .collect()
 }
 
 fn cache_imported_track(conn: &Connection, track: &Track) -> AppResult<()> {
@@ -3759,5 +3900,65 @@ mod tests {
         db.upsert_track(&t2).unwrap();
         db.update_track_duration(&t2.plugin_id, &t2.id, 184_000).unwrap();
         assert_eq!(db.get_track(&t2.plugin_id, &t2.id).unwrap().unwrap().duration_ms, 184_000);
+    }
+
+    #[test]
+    fn clear_downloads_leaves_removal_tombstones_except_for_local_files() {
+        let db = Database::open_in_memory().unwrap();
+        let synced = sample_track("t1");
+        let mut local = sample_track("f1");
+        local.plugin_id = "local".into();
+        for t in [&synced, &local] {
+            db.upsert_download(t, "/x", "audio/mp4", 0, 1, 1, "completed", None)
+                .unwrap();
+        }
+
+        db.clear_downloads().unwrap();
+
+        let tombs = db.list_deleted_download_tombstones().unwrap();
+        assert_eq!(tombs.len(), 1);
+        assert_eq!((tombs[0].plugin_id.as_str(), tombs[0].track_id.as_str()), ("ytmusic", "t1"));
+    }
+
+    #[test]
+    fn saving_merged_tombstones_keeps_local_changes_made_during_the_sync() {
+        let db = Database::open_in_memory().unwrap();
+        let like = |id: &str, deleted_at| DeletedLikeEntry {
+            plugin_id: "ytmusic".into(),
+            track_id: id.into(),
+            deleted_at,
+        };
+        // Before the network wait: "cleared" and "expired" had tombstones.
+        let base = [like("cleared", 100), like("expired", 1)];
+        // During the wait: "cleared" was re-liked and "fresh" was unliked.
+        db.save_unliked_track_tombstones(&[like("expired", 1), like("fresh", 500)])
+            .unwrap();
+        let merged = [like("cleared", 100), like("remote", 300)];
+
+        db.save_merged_sync_tombstones((&[], &[], &base), (&[], &[], &merged))
+            .unwrap();
+
+        assert_eq!(
+            db.list_unliked_track_tombstones().unwrap(),
+            vec![like("fresh", 500), like("remote", 300)]
+        );
+    }
+
+    #[test]
+    fn synced_data_does_not_resurrect_removed_playlists_or_likes() {
+        let db = Database::open_in_memory().unwrap();
+        let playlist = db.create_user_playlist("Gym", None).unwrap();
+        let snapshot = db.export_sync_playlists().unwrap().remove(0);
+        db.delete_user_playlist(&playlist.id).unwrap();
+        assert!(!db.upsert_synced_playlist(&snapshot).unwrap());
+        assert!(db.list_user_playlists().unwrap().is_empty());
+
+        let track = sample_track("t1");
+        db.toggle_like_track(&track).unwrap();
+        let entry = db.list_liked_tracks_with_timestamps().unwrap().remove(0);
+        db.toggle_like_track(&track).unwrap();
+        assert_eq!(db.add_liked_tracks_with_timestamps(&[entry]).unwrap(), 0);
+        assert!(db.list_liked_tracks().unwrap().is_empty());
+        assert_eq!(db.list_unliked_track_tombstones().unwrap().len(), 1);
     }
 }
