@@ -60,6 +60,8 @@ const ACTOR_REPLY_TIMEOUT: Duration = Duration::from_secs(30);
 /// mixer so every later track was silent and the backend wedged until restart.
 const STREAM_CANCELLED_KIND: std::io::ErrorKind = std::io::ErrorKind::ConnectionAborted;
 
+// Commands are rare and short-lived; boxing the load payload would buy nothing.
+#[allow(clippy::large_enum_variant)]
 enum AudioActorCmd {
     Load {
         track: Track,
@@ -1786,6 +1788,8 @@ async fn fetch_googlevideo_stream_chunk(
 ) -> Result<Vec<u8>, String> {
     let mut last_retry_err: Option<String> = None;
 
+    // `attempt` also counts past the end of the backoff table.
+    #[allow(clippy::needless_range_loop)]
     for attempt in 0..STREAM_CHUNK_MAX_ATTEMPTS {
         if cancel.load(Ordering::Relaxed) {
             return Err("audio stream cancelled".to_string());
@@ -2487,10 +2491,7 @@ impl<S: Source<Item = f32>> EqNormalizerSource<S> {
         while skipped < max_skip_samples {
             frame.clear();
             for _ in 0..channels {
-                let Some(s) = self.inner.next() else {
-                    return None;
-                };
-                frame.push(s);
+                frame.push(self.inner.next()?);
             }
             if frame.iter().any(|s| s.abs() >= SILENCE_THRESHOLD) {
                 self.consecutive_silent_samples = 0;
@@ -2533,8 +2534,8 @@ impl<S: Source<Item = f32>> Iterator for EqNormalizerSource<S> {
         self.channel_idx = (ch + 1) % channels;
 
         let states = &mut self.channel_states[ch];
-        for band in 0..5 {
-            sample = states[band].process(sample, &self.coeffs[band]);
+        for (state, coeffs) in states.iter_mut().zip(&self.coeffs) {
+            sample = state.process(sample, coeffs);
         }
 
         if self.normalization.load(Ordering::Relaxed) {

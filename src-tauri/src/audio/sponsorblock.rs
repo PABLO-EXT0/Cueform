@@ -137,8 +137,8 @@ impl SponsorBlockClient {
         let Ok(mut cache) = self.cache.write() else {
             return;
         };
-        if cache.contains_key(&key) {
-            cache.insert(key, value);
+        if let Some(entry) = cache.get_mut(&key) {
+            *entry = value;
             return;
         }
         if let Ok(mut order) = self.cache_order.lock() {
