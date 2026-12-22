@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use agmusic_plugin_api::{AudioStream, Playlist, StreamQuality, Track};
 use reqwest::{header::RANGE, Client, StatusCode};
+use sha2::{Digest, Sha256};
 use tokio::io::{AsyncWriteExt, BufWriter};
 use tokio::sync::{watch, Semaphore};
 use tracing::warn;
@@ -221,6 +222,11 @@ impl DownloadManager {
                 self.db
                     .mark_download_failed(plugin_id, track_id, "cancelled", None)?;
             }
+            // The user removed it: without a tombstone the next sync queues it again.
+            if existing.status != "completed" {
+                self.db
+                    .record_deleted_download_tombstone(plugin_id, track_id)?;
+            }
         }
         publish_download_notification(
             &self.db,
@@ -239,7 +245,10 @@ impl DownloadManager {
             if !existing.file_path.is_empty() {
                 let final_path = PathBuf::from(&existing.file_path);
                 let part_path = part_path_for(&final_path);
-                let _ = tokio::fs::remove_file(&final_path).await;
+                // Only a completed row owns its final name; otherwise it may be another song's file.
+                if existing.status == "completed" {
+                    let _ = tokio::fs::remove_file(&final_path).await;
+                }
                 let _ = tokio::fs::remove_file(&part_path).await;
             }
         }
@@ -249,10 +258,11 @@ impl DownloadManager {
             sanitize_filename_component(plugin_id),
             sanitize_filename_component(track_id)
         );
+        let staging_prefix = format!("{}.", staging_stem(plugin_id, track_id));
         if let Ok(mut entries) = tokio::fs::read_dir(&self.downloads_dir).await {
             while let Ok(Some(entry)) = entries.next_entry().await {
                 if let Some(name) = entry.file_name().to_str() {
-                    if name.starts_with(&prefix) {
+                    if name.starts_with(&prefix) || name.starts_with(&staging_prefix) {
                         let _ = tokio::fs::remove_file(entry.path()).await;
                     }
                 }
@@ -472,6 +482,7 @@ impl DownloadManager {
                 .filter(|s| !s.is_empty())
                 .unwrap_or_else(|| extension_from_mime(&item.mime_type));
             let parent = path.parent().unwrap_or(&self.downloads_dir);
+            let _guard = FINAL_NAME_LOCK.lock().unwrap_or_else(|e| e.into_inner());
             let new_name = build_download_filename(parent, &item.track, ext, Some(&path));
             let new_path = parent.join(new_name);
             if new_path != path {
@@ -826,21 +837,13 @@ async fn run_download_task(
             }
 
             let ext = extension_from_mime(&stream.mime_type);
-            let existing_path = ctx
-                .db
-                .get_download(&track.plugin_id, &track.id)
-                .ok()
-                .flatten()
-                .filter(|d| !d.file_path.is_empty())
-                .map(|d| PathBuf::from(d.file_path));
-            let base_name = build_download_filename(
-                &ctx.downloads_dir,
-                &track,
-                ext,
-                existing_path.as_deref(),
-            );
-            let final_path = ctx.downloads_dir.join(base_name);
-            let part_path = part_path_for(&final_path);
+            // The readable name is chosen only once the file is complete. Until then the row and
+            // the partial file use a name that belongs to this song alone.
+            let staging_path = ctx.downloads_dir.join(format!(
+                "{}.{ext}",
+                staging_stem(&track.plugin_id, &track.id)
+            ));
+            let part_path = part_path_for(&staging_path);
 
             let existing_bytes = tokio::fs::metadata(&part_path)
                 .await
@@ -849,7 +852,7 @@ async fn run_download_task(
 
             let _ = ctx.db.upsert_download(
                 &track,
-                &final_path.to_string_lossy(),
+                &staging_path.to_string_lossy(),
                 &stream.mime_type,
                 stream.bitrate,
                 existing_bytes,
@@ -888,8 +891,7 @@ async fn run_download_task(
 
             match transfer_result {
                 Ok(total_bytes) => {
-                    tokio::fs::rename(&part_path, &final_path)
-                        .await
+                    let final_path = finalize_download(&ctx.downloads_dir, &track, ext, &part_path)
                         .map_err(|err| format!("failed to finalize downloaded file: {err}"))?;
                     cleanup_stale_part_files(&ctx.downloads_dir, &track.plugin_id, &track.id).await;
                     let meta_path = final_path.clone();
@@ -1598,6 +1600,37 @@ fn part_path_for(final_path: &Path) -> PathBuf {
     PathBuf::from(os)
 }
 
+/// Stem of a song's in-progress file, unique per plugin id and track id. Partial files named after
+/// the readable title (older versions) are never resumed: they may hold another song's bytes.
+fn staging_stem(plugin_id: &str, track_id: &str) -> String {
+    let digest = Sha256::digest(format!("{plugin_id}\0{track_id}").as_bytes());
+    let hex: String = digest.iter().take(16).map(|b| format!("{b:02x}")).collect();
+    format!("dl-{hex}")
+}
+
+/// Held while a readable name is picked and taken, so two songs cannot pick the same one.
+static FINAL_NAME_LOCK: Mutex<()> = Mutex::new(());
+
+/// Moves a finished partial file to its readable name without ever replacing an existing file.
+fn finalize_download(
+    downloads_dir: &Path,
+    track: &Track,
+    ext: &str,
+    part_path: &Path,
+) -> std::io::Result<PathBuf> {
+    let _guard = FINAL_NAME_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let name = build_download_filename(downloads_dir, track, ext, None);
+    let mut final_path = downloads_dir.join(&name);
+    let stem = name.strip_suffix(&format!(".{ext}")).unwrap_or(&name);
+    let mut n = 2;
+    while final_path.exists() {
+        final_path = downloads_dir.join(format!("{stem} ({n}).{ext}"));
+        n += 1;
+    }
+    std::fs::rename(part_path, &final_path)?;
+    Ok(final_path)
+}
+
 fn is_non_retryable_download_error(raw: &str) -> bool {
     let lower = raw.to_ascii_lowercase();
     [
@@ -1620,10 +1653,13 @@ async fn cleanup_stale_part_files(downloads_dir: &Path, plugin_id: &str, track_i
         sanitize_filename_component(plugin_id),
         sanitize_filename_component(track_id)
     );
+    let staging_prefix = format!("{}.", staging_stem(plugin_id, track_id));
     if let Ok(mut entries) = tokio::fs::read_dir(downloads_dir).await {
         while let Ok(Some(entry)) = entries.next_entry().await {
             if let Some(name) = entry.file_name().to_str() {
-                if name.starts_with(&prefix) && name.ends_with(".part") {
+                if (name.starts_with(&prefix) || name.starts_with(&staging_prefix))
+                    && name.ends_with(".part")
+                {
                     let _ = tokio::fs::remove_file(entry.path()).await;
                 }
             }
@@ -2515,5 +2551,124 @@ ERROR: network error: HTTP 500 Internal Server Error";
 
         server.abort();
         let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    /// Manager whose "test" plugin serves `stream_url`, in a fresh temp dir.
+    fn manager_for(stream_url: String) -> (Arc<Database>, DownloadManager, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("cueform-dl-{}", uuid::Uuid::new_v4()));
+        let db = Arc::new(Database::open_in_memory().unwrap());
+        let host = Arc::new(PluginHost::new(Arc::clone(&db)));
+        host.register(Arc::new(LocalTestPlugin {
+            manifest: test_manifest(),
+            stream_url,
+            playlist_tracks: vec![],
+        }))
+        .unwrap();
+        let mgr = DownloadManager::new(Arc::clone(&db), host, dir.clone()).unwrap();
+        (db, mgr, dir)
+    }
+
+    #[tokio::test]
+    async fn cancel_leaves_a_tombstone_that_a_new_download_clears() {
+        // A server that accepts and never answers keeps the download in flight.
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let (db, mgr, dir) =
+            manager_for(format!("http://{}/a", listener.local_addr().unwrap()));
+        let track = sample_track("c1");
+
+        mgr.download_track(track.clone(), None).await.unwrap();
+        mgr.cancel_download("test", "c1").await.unwrap();
+        assert_eq!(db.list_deleted_download_tombstones().unwrap().len(), 1);
+
+        mgr.download_track(track, None).await.unwrap();
+        assert!(db.list_deleted_download_tombstones().unwrap().is_empty());
+        mgr.clear_all_downloads().await.unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn failed_download_is_not_treated_as_removed() {
+        let (db, mgr, dir) = manager_for("http://127.0.0.1:1/unreachable".into());
+        mgr.download_track(sample_track("f1"), None).await.unwrap();
+        for _ in 0..200 {
+            if db.get_download("test", "f1").unwrap().unwrap().status == "failed" {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        assert_eq!(db.get_download("test", "f1").unwrap().unwrap().status, "failed");
+        assert!(db.list_deleted_download_tombstones().unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn songs_with_the_same_name_keep_separate_partial_and_final_files() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 1024];
+                    let _ = socket.read(&mut buf).await;
+                    let ranged = String::from_utf8_lossy(&buf).to_ascii_lowercase().contains("range:");
+                    let status = if ranged { "206 Partial Content" } else { "200 OK" };
+                    let resp = format!("HTTP/1.1 {status}\r\nContent-Length: 4\r\nConnection: close\r\n\r\nSONG");
+                    let _ = socket.write_all(resp.as_bytes()).await;
+                });
+            }
+        });
+        let (db, mgr, dir) = manager_for(format!("http://{addr}/a"));
+        // Left by an older version under the shared readable name: nobody may resume it.
+        std::fs::write(dir.join("Artist - Same.m4a.part"), b"OTHER").unwrap();
+
+        let ids = ["same-id-prefix-1", "same-id-prefix-2", "same-id-prefix-3"];
+        for id in ids {
+            let mut track = sample_track(id);
+            track.title = "Same".into();
+            mgr.download_track(track, None).await.unwrap();
+        }
+        let mut paths = std::collections::HashSet::new();
+        for id in ids {
+            for _ in 0..200 {
+                if db.get_completed_download("test", id).unwrap().is_some() {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+            }
+            let done = db.get_completed_download("test", id).unwrap().unwrap();
+            assert_eq!(std::fs::read(&done.file_path).unwrap(), b"SONG");
+            paths.insert(done.file_path);
+        }
+        assert_eq!(paths.len(), 3);
+        assert!(paths.contains(&*dir.join("Artist - Same.m4a").to_string_lossy()));
+        assert_ne!(staging_stem("test", "a/b"), staging_stem("test", "a_b"));
+        assert_ne!(staging_stem("one", "x"), staging_stem("two", "x"));
+
+        server.abort();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn deleting_an_unfinished_download_keeps_another_songs_file() {
+        let (db, mgr, dir) = manager_for("http://127.0.0.1:1/unused".into());
+        // A row written by an older version points at the name another song finished under.
+        let shared = dir.join("Artist - Same.m4a");
+        std::fs::write(&shared, b"other song").unwrap();
+        db.upsert_download(
+            &sample_track("p1"),
+            &shared.to_string_lossy(),
+            "audio/mp4",
+            0,
+            0,
+            0,
+            "paused",
+            None,
+        )
+        .unwrap();
+
+        mgr.delete_download("test", "p1").await.unwrap();
+
+        assert!(shared.exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
