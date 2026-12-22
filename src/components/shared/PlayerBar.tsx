@@ -31,8 +31,8 @@ import { mediaKey } from '../../stores/utils';
 import type { SleepTimerMode } from '../../types';
 import { triggerHaptic } from '../../utils/haptics';
 import '../desktop/deck.css';
+import { StackStrip } from '../tape/StackStrip';
 import { TapeStrip } from '../tape/TapeStrip';
-import { useTapeZoom, ZOOMS } from '../tape/useTapeZoom';
 import { EqualizerModal } from './EqualizerModal';
 import { formatDurationMs, formatStreamQualityBadge } from './format';
 import { TrackArt } from './TrackArt';
@@ -154,9 +154,6 @@ export function PlayerBar() {
   const audioDevices = useSettingsStore((s) => s.audioDevices);
   const loadAudioOutputDevices = useSettingsStore((s) => s.loadAudioOutputDevices);
   const selectAudioOutputDevice = useSettingsStore((s) => s.selectAudioOutputDevice);
-
-  const zoom = useTapeZoom((s) => s.pps);
-  const setZoom = useTapeZoom((s) => s.setPps);
 
   const inTauri = isTauriRuntime();
   const track = playback.currentTrack;
@@ -364,7 +361,7 @@ export function PlayerBar() {
     }
     return (
       <div className="bg-soft">
-        <TapeStrip mini />
+        <TapeStrip />
         <div
           onTouchStart={handleMiniTouchStart}
           onTouchMove={handleMiniTouchMove}
@@ -431,7 +428,7 @@ export function PlayerBar() {
         </section>
       )}
 
-      <TapeStrip />
+      <StackStrip />
 
       <footer className="deck-bar">
         <div className="deck-left">
@@ -692,14 +689,6 @@ export function PlayerBar() {
               }}
               className="cueform-range mr-1 h-[3px] w-20 shrink-0 rounded-full"
             />
-          </div>
-
-          <div role="group" aria-label="Tape zoom" className="deck-zoom seg bg-soft-2">
-            {ZOOMS.map((z) => (
-              <button key={z.id} type="button" aria-pressed={Math.abs(zoom - z.pps) < 0.01} onClick={() => setZoom(z.pps)}>
-                {z.label}
-              </button>
-            ))}
           </div>
         </div>
       </footer>

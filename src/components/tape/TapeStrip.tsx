@@ -1,57 +1,31 @@
-import { useEffect, useRef } from 'react';
+import { useRef } from 'react';
 import { usePlayerStore } from '../../stores/usePlayerStore';
 import { formatDurationMs } from '../shared/format';
 import { applySeekDelta } from '../shared/uiMath';
 import { paintTape } from './paint';
 import { playheadMs } from './playhead';
-import { setTapeTarget, useTapeDrag } from './tapeDrag';
+import { useTapeDrag } from './tapeDrag';
 import { useTapeCanvas } from './useTapeCanvas';
-import { useTapeZoom } from './useTapeZoom';
 
 const HEAD = 0.3;
+const PPS = 1.7;
 
-/** The queue as a strip of time. Tall on desktop; a thin one above the phone's player bar. */
-export function TapeStrip({ mini = false }: { mini?: boolean }) {
+/** The thin queue strip above the phone's player bar. The desktop uses StackStrip. */
+export function TapeStrip() {
   const ref = useRef<HTMLCanvasElement>(null);
-  const zoom = useTapeZoom((s) => s.pps);
-  const setPps = useTapeZoom((s) => s.setPps);
-  const { away, tip, api } = useTapeCanvas(ref, {
-    axis: 'x',
-    pps: mini ? 1.7 : zoom,
+  const { away, api } = useTapeCanvas(ref, {
+    pps: PPS,
     head: HEAD,
     paint: paintTape,
-    onZoom: mini ? undefined : setPps,
   });
   const track = usePlayerStore((s) => s.playback.currentTrack);
   const durationMs = usePlayerStore((s) => s.playback.durationMs || s.playback.currentTrack?.durationMs || 0);
   const positionMs = usePlayerStore((s) => s.playback.positionMs);
   const count = usePlayerStore((s) => s.playback.queue.length);
   const seek = usePlayerStore((s) => s.seek);
-  const dragging = useTapeDrag((s) => s.drag !== null);
-
-  useEffect(() => {
-    if (mini) return;
-    const inside = (x: number, y: number) => {
-      const r = ref.current?.getBoundingClientRect();
-      return Boolean(r && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom);
-    };
-    setTapeTarget({
-      over: (x, y) => {
-        const ok = inside(x, y);
-        if (ok) api.setGap(api.gapAt(x, y));
-        return ok;
-      },
-      drop: (x, y) => (inside(x, y) ? api.gapAt(x, y) : null),
-      leave: () => api.setGap(null),
-    });
-    return () => setTapeTarget(null);
-  }, [mini, api]);
 
   return (
-    <div
-      className={`tape-strip relative ${mini ? 'h-[54px]' : 'h-[150px] [@media(max-height:640px)]:h-[118px]'} ${dragging ? 'is-target' : ''}`}
-      data-no-sheet-swipe="true"
-    >
+    <div className="tape-strip relative h-[54px]" data-no-sheet-swipe="true">
       <canvas
         ref={ref}
         role="slider"
@@ -72,20 +46,11 @@ export function TapeStrip({ mini = false }: { mini?: boolean }) {
       />
       {count === 0 && (
         <p className="pointer-events-none absolute inset-0 flex items-center justify-center px-6 text-center text-sm font-semibold text-ink-2">
-          {mini ? 'The tape is empty' : 'The tape is empty. Play something, or drag a song or an album here.'}
+          The tape is empty
         </p>
       )}
-      {tip && !dragging && (
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute top-1 -translate-x-1/2 whitespace-nowrap rounded bg-ink px-2 py-0.5 text-xs font-semibold text-canvas"
-          style={{ left: tip.x }}
-        >
-          {tip.text}
-        </span>
-      )}
       {away && (
-        <button type="button" onClick={api.toNow} className={`v-btn v-btn-primary absolute right-4 ${mini ? 'top-2' : 'top-9'}`}>
+        <button type="button" onClick={api.toNow} className="v-btn v-btn-primary absolute right-4 top-2">
           Back to now
         </button>
       )}
