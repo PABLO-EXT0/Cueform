@@ -1,7 +1,7 @@
 import type { Lyrics, PlaybackState } from '../../types';
 import { coverColors } from './coverColors';
 import { coverOf, keyOf, loadWords, tapeDataChanged, waveOf, wordsOf } from './tapeData';
-import { clockAt, rulerStep, type TapeLayout } from './tapeMath';
+import { clockAt, placeWords, rulerStep, type TapeLayout } from './tapeMath';
 
 /** Page colours the canvas needs; read from CSS so light and dark both work. */
 export interface Theme {
@@ -94,6 +94,20 @@ const activeLine = (words: Lyrics, ms: number): number => {
   for (let i = 0; i < words.lines.length && words.lines[i].timeMs <= ms; i += 1) found = i;
   return found;
 };
+
+/** Fits a lyric line into `room` px: shrinks the font (never below 13) first, then clips what is left. */
+function fitLine(x: Ctx, text: string, weight: number, room: number): { size: number; text: string; width: number } {
+  font(x, weight, 20);
+  let width = x.measureText(text).width;
+  if (width <= room) return { size: 20, text, width };
+  // Measured ratio gives the size; re-measure since glyph widths do not scale exactly.
+  const size = Math.max(13, Math.floor((20 * room) / width));
+  font(x, weight, size);
+  width = x.measureText(text).width;
+  if (width <= room) return { size, text, width };
+  const cut = clip(x, text, room);
+  return { size, text: cut, width: cut ? x.measureText(cut).width : 0 };
+}
 
 /** Words are only worth drawing (and fetching) when a second is at least this wide. */
 export const WORDS_PPS = 8;
@@ -191,18 +205,20 @@ export function paintTape(canvas: HTMLCanvasElement, scene: Scene, pps: number, 
       if (words === undefined && i >= index && i <= index + 1) loadWords(track);
       if (words?.synced) {
         const on = i === index ? activeLine(words, -layout.starts[i]) : -1;
-        const ends = [-Infinity, -Infinity];
-        words.lines.forEach((line, k) => {
-          const px = l + (line.timeMs / 1000) * pps;
-          if (px > w || px < -700 || !line.text) return;
-          x.globalAlpha = alpha * (k === on ? 1 : 0.75);
+        // Two fixed rows: a line keeps its row, so nothing is dropped or overprinted.
+        placeWords(words.lines, pps).forEach(({ index: k, row, atPx, roomPx }) => {
+          const px = l + atPx;
+          // Culled by where it sits, so only lines that can show are measured.
+          if (px > w || px + roomPx < 0) return;
+          const line = words.lines[k];
+          const sung = k === on;
+          const weight = sung ? 800 : 600;
+          const fit = fitLine(x, line.text, weight, roomPx);
+          if (px + fit.width < 0) return;
+          x.globalAlpha = alpha * (sung ? 1 : i === index && k < on ? 0.4 : 0.75);
           x.fillStyle = c.ink;
-          font(x, k === on ? 800 : 600, 20);
-          // Two rows: a line goes to the row that is free, so long lines never overprint.
-          const row = ends[0] <= ends[1] ? 0 : 1;
-          if (ends[row] > px) return;
-          x.fillText(line.text, px + 2, top + (row ? bh - 12 : bh - 40));
-          ends[row] = px + x.measureText(line.text).width + 18;
+          font(x, weight, fit.size);
+          if (fit.text) x.fillText(fit.text, px + 2, top + (row ? bh - 12 : bh - 40));
         });
       }
     }
