@@ -249,15 +249,24 @@ impl StoreService {
     }
 
     async fn find_entry(&self, id: &str, repo_url: Option<&str>) -> AppResult<(IndexEntry, String)> {
+        let mut fetch_error = None;
         for (repo, res) in self.fetch_all().await? {
             if repo_url.is_some_and(|r| r != repo) {
                 continue;
             }
-            if let Some(e) = res.unwrap_or_default().into_iter().find(|e| e.id == id) {
-                return Ok((e, repo));
+            match res {
+                Ok(list) => {
+                    if let Some(e) = list.into_iter().find(|e| e.id == id) {
+                        return Ok((e, repo));
+                    }
+                }
+                Err(e) => fetch_error = fetch_error.or(Some(e)),
             }
         }
-        Err(AppError::InvalidInput(format!("plugin `{id}` not found in registry")))
+        // An unreachable registry is not the same as a plugin that does not exist.
+        Err(fetch_error.unwrap_or_else(|| {
+            AppError::InvalidInput(format!("plugin `{id}` not found in registry"))
+        }))
     }
 
     // ---- install / update ------------------------------------------------------------

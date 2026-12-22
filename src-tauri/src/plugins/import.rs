@@ -41,6 +41,8 @@ pub struct SourceSummary {
     pub unmatched_count: u32,
     /// First [`MAX_LISTED_UNMATCHED`] unmatched tracks.
     pub unmatched: Vec<UnmatchedTrack>,
+    /// Tracks whose search failed; they are neither matched nor counted as unmatched.
+    pub search_failed: u32,
     pub truncated: bool,
     pub error: Option<String>,
 }
@@ -70,10 +72,11 @@ pub fn match_query(t: &Track) -> String {
     }
 }
 
-async fn match_one(host: &PluginHost, src: &Track) -> Option<Track> {
-    let res = host.search(&match_query(src), SearchType::Track, None).await.ok()?;
+/// `Err` means the search itself failed (offline, say), which is not the same as no match.
+async fn match_one(host: &PluginHost, src: &Track) -> AppResult<Option<Track>> {
+    let res = host.search(&match_query(src), SearchType::Track, None).await?;
     let candidates: Vec<Track> = res.tracks.into_iter().take(10).collect();
-    TrackMatcher::select_best_match(src, &candidates, MIN_MATCH_SCORE).map(|(t, _)| t.clone())
+    Ok(TrackMatcher::select_best_match(src, &candidates, MIN_MATCH_SCORE).map(|(t, _)| t.clone()))
 }
 
 /// Imports the requested `source_ids` of `plugin_id` into new local playlists.
@@ -122,6 +125,7 @@ pub async fn run_import(
             duplicates: 0,
             unmatched_count: 0,
             unmatched: Vec::new(),
+            search_failed: 0,
             truncated: false,
             error: None,
         };
@@ -166,6 +170,8 @@ pub async fn run_import(
 
         // 2. Match against the catalog, a few searches at a time, keeping source order.
         let mut matched: Vec<Option<Track>> = vec![None; tracks.len()];
+        let mut failed = vec![false; tracks.len()];
+        let mut search_error = None;
         let total = tracks.len();
         let mut done = 0usize;
         for chunk_start in (0..total).step_by(SEARCH_CONCURRENCY) {
@@ -175,8 +181,13 @@ pub async fn run_import(
                 set.spawn(async move { (i, match_one(&h, &src).await) });
             }
             while let Some(res) = set.join_next().await {
-                if let Ok((i, m)) = res {
-                    matched[i] = m;
+                match res {
+                    Ok((i, Ok(m))) => matched[i] = m,
+                    Ok((i, Err(e))) => {
+                        failed[i] = true;
+                        search_error = Some(e.to_string());
+                    }
+                    Err(_) => {}
                 }
                 done += 1;
             }
@@ -184,9 +195,10 @@ pub async fn run_import(
         }
 
         let mut resolved: Vec<Track> = Vec::new();
-        for (src, m) in tracks.iter().zip(matched) {
+        for ((src, m), failed) in tracks.iter().zip(matched).zip(failed) {
             match m {
                 Some(t) => resolved.push(t),
+                None if failed => summary.search_failed += 1,
                 None => {
                     summary.unmatched_count += 1;
                     if summary.unmatched.len() < MAX_LISTED_UNMATCHED {
@@ -196,6 +208,9 @@ pub async fn run_import(
             }
         }
         summary.matched = resolved.len() as u32;
+        if resolved.is_empty() && summary.search_failed > 0 {
+            summary.error = search_error;
+        }
 
         // 3. Create the local playlist (nothing is created when no track matched).
         if !resolved.is_empty() {

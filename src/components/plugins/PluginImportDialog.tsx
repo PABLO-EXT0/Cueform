@@ -301,6 +301,7 @@ export function PluginImportDialog({ plugin, onClose }: { plugin: PluginInfo; on
                     {s.added} added of {s.total} tracks
                     {s.duplicates > 0 ? `, ${s.duplicates} already in the playlist` : ''}
                     {s.unmatchedCount > 0 ? `, ${s.unmatchedCount} not matched` : ''}
+                    {s.searchFailed > 0 ? `, ${s.searchFailed} not searched (check your connection)` : ''}
                     {s.truncated ? ' (list was truncated)' : ''}.
                   </p>
                 )}
