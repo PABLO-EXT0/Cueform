@@ -2290,6 +2290,13 @@ impl PlaybackController {
                 return;
             }
 
+            // Every tick, not just on session saves, so listened time and scrobbles are accurate.
+            if is_playing_now {
+                if let Ok(guard) = self.state.read() {
+                    self.track_scrobbles(&guard);
+                }
+            }
+
             if is_playing_now && active_pos_ms >= STREAM_RECOVERY_HEALTHY_POSITION_MS {
                 if let Some(track) = active_track.as_ref() {
                     self.note_healthy_playback(track, active_pos_ms);
@@ -3320,7 +3327,21 @@ impl PlaybackController {
     /// background task; never blocks the caller and only logs failures.
     fn track_scrobbles(&self, state: &PlaybackState) {
         let actions = match self.scrobble_tracker.lock() {
-            Ok(mut tracker) => tracker.update_from_state(state, Utc::now().timestamp()),
+            Ok(mut tracker) => {
+                let before = tracker.listened().map(|(t, ms)| (t.id.clone(), ms));
+                let actions = tracker.update_from_state(state, Utc::now().timestamp());
+                // The listening history counts what was heard, so skips are not full listens.
+                if let Some((track, ms)) = tracker.listened() {
+                    let heard = match before {
+                        Some((id, was)) if id == track.id => ms.saturating_sub(was),
+                        _ => ms,
+                    };
+                    if heard > 0 {
+                        let _ = self.db.add_listened_ms(&track.plugin_id, &track.id, heard);
+                    }
+                }
+                actions
+            }
             Err(_) => return,
         };
         if actions.is_empty() {

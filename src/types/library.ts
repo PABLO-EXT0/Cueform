@@ -196,7 +196,10 @@ export interface ListeningStats {
   totalListeningMs: number;
   uniqueTracks: number;
   activeStreakDays: number;
+  /** Plays per UTC hour; use `playTimes` for local hours. */
   hourlyPlays: number[];
+  /** Unix seconds of each counted play. */
+  playTimes?: number[];
   topTracks: TopTrackStat[];
   topArtists: TopArtistStat[];
   topAlbums: TopAlbumStat[];

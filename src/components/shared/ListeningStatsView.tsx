@@ -40,6 +40,15 @@ function formatHourLabel(hour: number): string {
   return `${String(hour).padStart(2, '0')}:00`;
 }
 
+/** Plays per hour of the day in this device's time zone, from Unix seconds. */
+export function localHourlyPlays(playTimes: number[]): number[] {
+  const hours = new Array<number>(24).fill(0);
+  for (const time of playTimes) {
+    hours[new Date(time * 1000).getHours()] += 1;
+  }
+  return hours;
+}
+
 /** Personal listening statistics, from the local play history. */
 export function ListeningStatsView() {
   const inTauri = isTauriRuntime();
@@ -55,10 +64,7 @@ export function ListeningStatsView() {
   });
 
   const stats = statsQuery.data;
-  const hourly = useMemo(() => {
-    const raw = stats?.hourlyPlays ?? [];
-    return Array.from({ length: 24 }, (_, hour) => Math.max(0, raw[hour] ?? 0));
-  }, [stats?.hourlyPlays]);
+  const hourly = useMemo(() => localHourlyPlays(stats?.playTimes ?? []), [stats?.playTimes]);
 
   const maxHourlyPlays = useMemo(
     () => hourly.reduce((max, count) => Math.max(max, count), 0),

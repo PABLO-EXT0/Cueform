@@ -29,6 +29,7 @@ struct ActivePlay {
     started_at: Option<i64>,
     listened_ms: u64,
     last_pos_ms: u64,
+    last_at: i64,
     was_playing: bool,
     now_playing_sent: bool,
     scrobbled: bool,
@@ -42,6 +43,7 @@ impl ActivePlay {
             started_at: None,
             listened_ms: 0,
             last_pos_ms: pos_ms,
+            last_at: 0,
             was_playing: false,
             now_playing_sent: false,
             scrobbled: false,
@@ -56,6 +58,11 @@ pub struct ScrobbleTracker {
 }
 
 impl ScrobbleTracker {
+    /// The current play and how much of it has been listened to.
+    pub fn listened(&self) -> Option<(&Track, u64)> {
+        self.current.as_ref().map(|p| (&p.track, p.listened_ms))
+    }
+
     pub fn update_from_state(&mut self, state: &PlaybackState, now_unix: i64) -> Vec<ScrobbleAction> {
         self.update(
             state.status,
@@ -105,12 +112,15 @@ impl ScrobbleTracker {
                 *play = ActivePlay::new(track.clone(), play.duration_ms, position_ms);
             } else if status == PlaybackStatus::Playing && play.was_playing {
                 let delta = position_ms.saturating_sub(play.last_pos_ms);
-                if delta <= MAX_LISTEN_STEP_MS {
+                // Updates can arrive late (a sleeping phone); allow up to 2x speed for the gap.
+                let gap = u64::try_from(now_unix - play.last_at).unwrap_or(0);
+                if delta <= MAX_LISTEN_STEP_MS.max(gap.saturating_mul(2_000)) {
                     play.listened_ms += delta;
                 }
             }
         }
         play.last_pos_ms = position_ms;
+        play.last_at = now_unix;
         play.was_playing = status == PlaybackStatus::Playing;
 
         let mut actions = Vec::new();

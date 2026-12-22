@@ -5,7 +5,7 @@
 //! deleted. The Cueform database is assembled in a staging file and renamed into place only once
 //! it is complete, so a failed or interrupted import never leaves a half-written `cueform.db`.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Display;
 use std::fs;
 use std::io::Read;
@@ -16,6 +16,8 @@ use rusqlite::{params, Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 
+use crate::core::db::{Database, SyncedSetting, SYNCABLE_SETTING_KEYS};
+use crate::core::SecretStore;
 use crate::plugins::bootstrap::SECRET_YTMUSIC_COOKIE;
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -37,6 +39,7 @@ const FAILED_MARKER_FILENAME: &str = ".vesper-import-failed";
 const KEYRING_MARKER_FILENAME: &str = ".vesper-keyring-migrated";
 const STAGING_DB_FILENAME: &str = "cueform.db.vesper-staging";
 const SCRATCH_DB_FILENAME: &str = "vesper-import-scratch.db";
+const AGAIN_DB_FILENAME: &str = "vesper-import-again.db";
 /// Name a file is copied under before it is renamed into place.
 const COPY_TEMP_FILENAME: &str = ".vesper-import-copying";
 const COPIED_DIRS: [&str; 2] = ["plugins", "downloads"];
@@ -156,6 +159,254 @@ pub fn migrate_if_needed(app_data_dir: &Path) -> MigrationOutcome {
         message,
     });
     outcome
+}
+
+/// The manual "Import from Vesper again": merges a Vesper install into a Cueform library that is
+/// already in use. Only adds what is missing; nothing in Cueform is replaced or removed, and
+/// songs, likes and playlists removed in Cueform stay removed. Safe to run repeatedly.
+pub fn import_again(
+    app_data_dir: &Path,
+    db: &Database,
+    secrets: &dyn SecretStore,
+) -> Result<String, String> {
+    if !is_supported_build() {
+        return Err("Vesper import is desktop-only".to_string());
+    }
+    let legacy = legacy_dir(app_data_dir).ok_or("No Vesper install was found")?;
+    // Opening a database upgrades its schema, so work on a copy.
+    let scratch = app_data_dir.join(AGAIN_DB_FILENAME);
+    remove_db_files(&scratch);
+    let result = with_source_snapshot(
+        &legacy.join(LEGACY_DB_FILENAME),
+        &app_data_dir.join(SCRATCH_DB_FILENAME),
+        |conn| {
+            conn.execute("VACUUM INTO ?1", params![path_str(&scratch)?])
+                .map_err(err)?;
+            Ok(())
+        },
+    )
+    .and_then(|()| {
+        let old = Database::open(&scratch).map_err(err)?;
+        merge_library(app_data_dir, &legacy, &old, db, secrets)
+    });
+    remove_db_files(&scratch);
+    let report = result?;
+
+    // The library is in use now, so the automatic retry must never replace it.
+    let _ = fs::remove_file(app_data_dir.join(FAILED_MARKER_FILENAME));
+    let marker = app_data_dir.join(MARKER_FILENAME);
+    if !marker.exists() {
+        if let Err(e) = fs::write(&marker, b"{}") {
+            warn!(error = %e, "could not write the Vesper import marker");
+        }
+    }
+    Ok(report)
+}
+
+fn merge_library(
+    app_data_dir: &Path,
+    legacy: &Path,
+    old: &Database,
+    db: &Database,
+    secrets: &dyn SecretStore,
+) -> Result<String, String> {
+    let (songs, missing) = merge_downloads(app_data_dir, legacy, old, db)?;
+
+    let mut library = old.export_library_backup().map_err(err)?;
+    // Playlists keep their Vesper ids and go through their own merge below.
+    library.playlists.clear();
+    let unliked: HashSet<(String, String)> = db
+        .list_unliked_track_tombstones()
+        .map_err(err)?
+        .into_iter()
+        .map(|e| (e.plugin_id, e.track_id))
+        .collect();
+    let (tracks, liked_at) = library
+        .liked_tracks
+        .into_iter()
+        .zip(library.liked_at)
+        .filter(|(t, _)| !unliked.contains(&(t.plugin_id.clone(), t.id.clone())))
+        .unzip();
+    library.liked_tracks = tracks;
+    library.liked_at = liked_at;
+    let likes = db.import_library_backup(&library).map_err(err)?.liked_added;
+    let (playlists, appended) = db
+        .merge_missing_playlists(&old.export_sync_playlists().map_err(err)?)
+        .map_err(err)?;
+
+    db.merge_transfer_extras(
+        &old.transfer_history().map_err(err)?,
+        &old.transfer_listens().map_err(err)?,
+        &old.list_saved_albums().map_err(err)?,
+        &old.list_saved_artists().map_err(err)?,
+    )
+    .map_err(err)?;
+    db.merge_transfer_searches(&old.transfer_searches().map_err(err)?)
+        .map_err(err)?;
+
+    let offline: HashSet<(String, String)> = db
+        .list_offline_playlists()
+        .map_err(err)?
+        .into_iter()
+        .map(|p| (p.playlist.plugin_id, p.playlist.id))
+        .collect();
+    for saved in old.list_offline_playlists().map_err(err)? {
+        if !offline.contains(&(saved.playlist.plugin_id.clone(), saved.playlist.id.clone())) {
+            db.save_offline_playlist(&saved.playlist, &saved.tracks)
+                .map_err(err)?;
+        }
+    }
+
+    let mut settings = old.list_syncable_settings().map_err(err)?;
+    settings.extend(old.list_plugin_settings().map_err(err)?);
+    for key in ["volume", "desktop_eq_bands"] {
+        if let Some(value) = old.get_setting(key).map_err(err)? {
+            settings.insert(
+                key.to_string(),
+                SyncedSetting {
+                    value,
+                    updated_at: 0,
+                },
+            );
+        }
+    }
+    for (key, value) in settings {
+        let wanted = key.starts_with("plugin:")
+            || matches!(key.as_str(), "volume" | "desktop_eq_bands")
+            || (SYNCABLE_SETTING_KEYS.contains(&key.as_str()) && key != "extension_servers");
+        if wanted {
+            db.insert_transfer_setting(&key, &value).map_err(err)?;
+        }
+    }
+
+    // Whole plugin folders only: files are never mixed into one Cueform already has.
+    let (mut copied, mut skipped) = (0, 0);
+    if let Ok(entries) = fs::read_dir(legacy.join("plugins")) {
+        for entry in entries.flatten() {
+            let target = app_data_dir.join("plugins").join(entry.file_name());
+            if entry.path().is_dir() && !target.exists() {
+                copy_missing(&entry.path(), &target, &mut copied, &mut skipped)?;
+            }
+        }
+    }
+
+    // Through the store, which keeps the file in memory and may use the keyring.
+    let file = legacy.join(SECRETS_FILENAME);
+    if file.is_file() {
+        for (key, value) in read_secrets_map(&file)? {
+            if !key.starts_with("cloud_sync.") && !secrets.has_secret(&key).map_err(err)? {
+                secrets.set_secret(&key, &value).map_err(err)?;
+            }
+        }
+    }
+
+    let mut report = format!(
+        "Imported from Vesper: {playlists} playlists, {appended} songs added to existing playlists, {likes} likes and {songs} downloaded songs. Nothing in Cueform was replaced or removed. Restart Cueform to apply imported preferences and plugins."
+    );
+    if missing > 0 {
+        report.push_str(&format!(
+            "\n{missing} downloads were skipped because their files are gone."
+        ));
+    }
+    Ok(report)
+}
+
+/// Adds Vesper's finished downloads that Cueform does not list. Returns `(added, files_missing)`.
+fn merge_downloads(
+    app_data_dir: &Path,
+    legacy: &Path,
+    old: &Database,
+    db: &Database,
+) -> Result<(u32, u32), String> {
+    let removed: HashSet<(String, String)> = db
+        .list_deleted_download_tombstones()
+        .map_err(err)?
+        .into_iter()
+        .map(|e| (e.plugin_id, e.track_id))
+        .collect();
+    let mut owned: HashSet<PathBuf> = db
+        .list_downloads()
+        .map_err(err)?
+        .into_iter()
+        .map(|d| PathBuf::from(d.file_path))
+        .collect();
+    let (mut added, mut missing) = (0, 0);
+    for item in old.list_downloads().map_err(err)? {
+        let track = &item.track;
+        if item.status != "completed"
+            || removed.contains(&(track.plugin_id.clone(), track.id.clone()))
+            || db
+                .get_download(&track.plugin_id, &track.id)
+                .map_err(err)?
+                .is_some()
+        {
+            continue;
+        }
+        let source = PathBuf::from(&item.file_path);
+        if !source.is_file() {
+            missing += 1;
+            continue;
+        }
+        // Files inside Vesper's folder are copied; the person's own files stay where they are.
+        let path = match source.strip_prefix(legacy) {
+            Ok(rest)
+                if rest
+                    .components()
+                    .all(|c| matches!(c, std::path::Component::Normal(_))) =>
+            {
+                let mut target = app_data_dir.join(rest);
+                if let Some(parent) = target.parent() {
+                    fs::create_dir_all(parent).map_err(err)?;
+                }
+                let free = !owned.contains(&target)
+                    && (!target.exists()
+                        || is_truncated_copy(&source, &target).map_err(err)?
+                        || same_contents(&source, &target).map_err(err)?);
+                if !free {
+                    let extension = source.extension().and_then(|e| e.to_str()).unwrap_or("m4a");
+                    target.set_file_name(format!("{}.{extension}", uuid::Uuid::new_v4()));
+                }
+                if !target.exists() || is_truncated_copy(&source, &target).map_err(err)? {
+                    copy_whole(&source, &target).map_err(err)?;
+                }
+                target
+            }
+            _ => source.clone(),
+        };
+        let size = fs::metadata(&path).map_err(err)?.len();
+        if db
+            .insert_transferred_audio(
+                track,
+                &path.to_string_lossy(),
+                &item.mime_type,
+                item.bitrate,
+                size,
+            )
+            .map_err(err)?
+        {
+            owned.insert(path);
+            added += 1;
+        }
+    }
+    Ok((added, missing))
+}
+
+fn same_contents(a: &Path, b: &Path) -> std::io::Result<bool> {
+    if fs::metadata(a)?.len() != fs::metadata(b)?.len() {
+        return Ok(false);
+    }
+    let (mut a, mut b) = (fs::File::open(a)?, fs::File::open(b)?);
+    let (mut x, mut y) = ([0u8; 8192], [0u8; 8192]);
+    loop {
+        let n = a.read(&mut x)?;
+        if n == 0 {
+            return Ok(true);
+        }
+        b.read_exact(&mut y[..n])?;
+        if x[..n] != y[..n] {
+            return Ok(false);
+        }
+    }
 }
 
 /// Performs the import from `legacy` into `app_data_dir`. Does not check gating or existing state.
@@ -639,7 +890,6 @@ fn legacy_secret_keys(legacy: &Path, app_data_dir: &Path) -> BTreeSet<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::db::Database;
 
     /// Temporary directory that is removed on drop.
     struct TempRoot(PathBuf);
@@ -1023,6 +1273,98 @@ mod tests {
             assert!(matches!(outcome, MigrationOutcome::Skipped(_)), "{change}: {outcome:?}");
             assert!(!app.join(FAILED_MARKER_FILENAME).exists(), "{change}");
         }
+    }
+
+    struct MemorySecrets(Mutex<HashMap<String, String>>);
+
+    impl SecretStore for MemorySecrets {
+        fn set_secret(&self, key: &str, value: &str) -> crate::error::AppResult<()> {
+            self.0.lock().unwrap().insert(key.into(), value.into());
+            Ok(())
+        }
+        fn get_secret(&self, key: &str) -> crate::error::AppResult<Option<String>> {
+            Ok(self.0.lock().unwrap().get(key).cloned())
+        }
+        fn delete_secret(&self, key: &str) -> crate::error::AppResult<()> {
+            self.0.lock().unwrap().remove(key);
+            Ok(())
+        }
+        fn has_secret(&self, key: &str) -> crate::error::AppResult<bool> {
+            Ok(self.0.lock().unwrap().contains_key(key))
+        }
+    }
+
+    fn song(id: &str) -> agmusic_plugin_api::Track {
+        serde_json::from_value(serde_json::json!({
+            "pluginId": "ytmusic", "id": id, "title": id, "artists": [], "durationMs": 200000
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn vesper_import_again_only_adds_and_respects_removals() {
+        if !is_supported_build() {
+            return;
+        }
+        let root = TempRoot::new();
+        let legacy = make_legacy(root.path());
+        let old = Database::open(&legacy.join(LEGACY_DB_FILENAME)).unwrap();
+        old.upsert_track(&song("t1")).unwrap();
+        old.toggle_like_track(&song("kept")).unwrap();
+        old.toggle_like_track(&song("unliked")).unwrap();
+        let gym = old.create_user_playlist("Gym", None).unwrap();
+        old.add_track_to_user_playlist(&gym.id, &song("a")).unwrap();
+        let gone = old.create_user_playlist("Gone", None).unwrap();
+        old.add_history_entry(&song("a")).unwrap();
+        old.set_setting("autoplay", "false").unwrap();
+        old.set_setting("volume", "0.2").unwrap();
+        drop(old);
+        let before = snapshot(&legacy);
+
+        let app = root.path().join("com.cueform");
+        fs::create_dir_all(app.join("downloads")).unwrap();
+        // A file of Cueform's own under the name Vesper used.
+        fs::write(app.join("downloads/t1.m4a"), b"my own").unwrap();
+        let db = Database::open(&app.join(TARGET_DB_FILENAME)).unwrap();
+        db.toggle_like_track(&song("mine")).unwrap();
+        db.toggle_like_track(&song("unliked")).unwrap();
+        db.toggle_like_track(&song("unliked")).unwrap();
+        db.set_setting("volume", "0.9").unwrap();
+        let own = db.create_user_playlist("Gym", None).unwrap();
+        db.record_deleted_playlist_tombstone(&gone.id).unwrap();
+        let secrets = MemorySecrets(Mutex::new(HashMap::from([(
+            "ytmusic_cookie".to_string(),
+            "current".to_string(),
+        )])));
+
+        for _ in 0..2 {
+            import_again(&app, &db, &secrets).unwrap();
+
+            let liked: HashSet<String> = db
+                .list_liked_tracks()
+                .unwrap()
+                .into_iter()
+                .map(|t| t.id)
+                .collect();
+            assert_eq!(liked, HashSet::from(["mine".to_string(), "kept".to_string()]));
+            let playlists = db.export_sync_playlists().unwrap();
+            assert_eq!(playlists.len(), 2);
+            assert!(playlists.iter().any(|p| p.id == own.id && p.tracks.is_empty()));
+            assert!(playlists.iter().any(|p| p.id == gym.id && p.tracks.len() == 1));
+            assert_eq!(db.list_history(10).unwrap().len(), 1);
+            assert_eq!(db.get_setting("volume").unwrap().as_deref(), Some("0.9"));
+            assert_eq!(db.get_setting("autoplay").unwrap().as_deref(), Some("false"));
+            assert_eq!(secrets.get_secret("ytmusic_cookie").unwrap().as_deref(), Some("current"));
+            let downloads = db.list_downloads().unwrap();
+            // t2 points at a file that does not exist.
+            assert_eq!(downloads.len(), 1);
+            assert_eq!(fs::read(&downloads[0].file_path).unwrap(), b"audio-bytes");
+            assert_eq!(fs::read(app.join("downloads/t1.m4a")).unwrap(), b"my own");
+            assert!(app.join("plugins/lrclib/manifest.json").is_file());
+        }
+        assert_eq!(snapshot(&legacy), before);
+        assert!(app.join(MARKER_FILENAME).is_file());
+        assert!(!app.join(AGAIN_DB_FILENAME).exists());
     }
 
     #[test]
