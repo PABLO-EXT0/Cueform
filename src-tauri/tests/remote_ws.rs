@@ -10,7 +10,10 @@ use cueform_lib::audio::{PlaybackController, SimulatedAudioBackend};
 use cueform_lib::core::Database;
 use cueform_lib::plugins::PluginHost;
 use cueform_lib::remote::auth::AuthService;
-use cueform_lib::remote::server::{start_server_with, RunningServer, ServerOptions};
+use cueform_lib::remote::server::{
+    start_server_with, RunningServer, ServerOptions, HEADER_READ_TIMEOUT,
+    MAX_TCP_CONNECTIONS_PER_PEER,
+};
 use agmusic_plugin_api::{Playlist, Plugin, SearchType, Track};
 use agmusic_plugin_mock::MockPlugin;
 use futures_util::{SinkExt, StreamExt};
@@ -625,4 +628,48 @@ async fn shutdown_closes_sockets_with_desktop_shutdown_code() {
     let closer = tokio::spawn(async move { next_close(&mut ws).await });
     h.server.stop().await;
     assert_eq!(closer.await.unwrap(), (4503, "desktop_shutdown".to_string()));
+}
+
+/// Reads until the server closes the socket; false if it is still open after `within`.
+async fn closed_within(s: &mut tokio::net::TcpStream, within: Duration) -> bool {
+    use tokio::io::AsyncReadExt;
+    let mut sink = Vec::new();
+    tokio::time::timeout(within, s.read_to_end(&mut sink)).await.is_ok()
+}
+
+#[tokio::test]
+async fn unfinished_request_headers_time_out_but_websockets_stay_open() {
+    use tokio::io::AsyncWriteExt;
+    let h = harness().await;
+    let token = pair(&h).await;
+    let mut ws = connect(&h, &token).await;
+    next_of_type(&mut ws, "state").await;
+
+    let mut slow = tokio::net::TcpStream::connect(h.addr).await.unwrap();
+    slow.write_all(b"GET /health HTTP/1.1\r\nHost: x\r\n").await.unwrap();
+    assert!(closed_within(&mut slow, HEADER_READ_TIMEOUT + Duration::from_secs(5)).await);
+
+    // The upgraded socket is past the header timeout and still answers.
+    send(&mut ws, json!({"type": "command", "id": 7, "name": "play"})).await;
+    reply_for(&mut ws, 7).await;
+    h.server.stop().await;
+}
+
+#[tokio::test]
+async fn connections_per_peer_are_capped() {
+    let h = harness().await;
+    let mut held = Vec::new();
+    for _ in 0..MAX_TCP_CONNECTIONS_PER_PEER {
+        held.push(tokio::net::TcpStream::connect(h.addr).await.unwrap());
+    }
+    let mut extra = tokio::net::TcpStream::connect(h.addr).await.unwrap();
+    assert!(closed_within(&mut extra, Duration::from_secs(3)).await);
+    assert!(!closed_within(&mut held[0], Duration::from_millis(200)).await);
+
+    // Closing one frees its slot.
+    held.pop();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let health = reqwest::get(format!("http://{}/health", h.addr)).await.unwrap();
+    assert!(health.status().is_success());
+    h.server.stop().await;
 }

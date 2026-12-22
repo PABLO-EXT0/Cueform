@@ -46,7 +46,8 @@ export function RemoteControlSection() {
             <p className="text-sm font-semibold text-ink">Control from a phone on this network</p>
             <p className="text-xs text-ink-2">
               Lets paired phones on your Wi-Fi play, skip, seek and edit the queue. Traffic is not
-              encrypted; only enable on networks you trust.
+              encrypted; only enable on networks you trust. A phone unused for 180 days has to pair
+              again.
             </p>
           </div>
           <button
