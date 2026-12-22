@@ -451,6 +451,7 @@ pub fn run() {
             plugins::store::commands::store_install,
             plugins::store::commands::store_uninstall,
             plugins::store::commands::store_check_updates,
+            plugins::store::commands::store_update_changes,
             plugins::store::commands::store_update,
             plugins::store::commands::store_set_auto_update,
             plugins::store::commands::store_add_repo,

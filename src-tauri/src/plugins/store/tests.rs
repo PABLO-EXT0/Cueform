@@ -277,3 +277,44 @@ async fn uninstall_removes_the_plugins_data_and_nothing_else() {
     assert_eq!(db.get_setting("plugin:p.other:clientId").unwrap().as_deref(), Some("c"));
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn update_that_adds_capabilities_or_changes_oauth_needs_approval() {
+    use super::service::Outcome;
+    use std::sync::Arc;
+
+    let root = tmp("changes");
+    let db = Arc::new(crate::core::Database::open_in_memory().unwrap());
+    let svc = super::StoreService::new(db, root.clone(), "0.1.0").unwrap();
+    let perms = PluginPermissions { network: vec!["a.example".into()], secrets: true, ..Default::default() };
+    let apply = |version: &str, caps: &str, token_path: &str, approved: &[String]| {
+        let manifest = format!(
+            r#"{{"id":"p","name":"T","version":"{version}","description":"d","author":"a",
+            "capabilities":[{caps}],"apiVersion":3,"entry":"main.js",
+            "permissions":{{"network":["a.example"],"secrets":true}},
+            "settings":[{{"key":"clientId","label":"c","kind":"string"}}],
+            "oauth":{{"authorizeUrl":"https://a.example/auth","tokenUrl":"https://a.example/{token_path}","scopes":["read"]}}}}"#
+        );
+        let data = zip_with(&[("plugin.json", &manifest), ("main.js", "// js")]);
+        let mut e = entry(version, perms.clone());
+        e.sha256 = sha256_hex(&data);
+        svc.apply_package(&e, "https://third.example/index.json", &data, approved).unwrap()
+    };
+    let version = || install::read_manifest(&root, "p").unwrap().version;
+
+    // A new install was approved by its permissions dialog.
+    assert!(matches!(apply("1.0.0", r#""lyrics""#, "token", &[]), Outcome::Installed(_)));
+    assert!(matches!(apply("1.1.0", r#""lyrics""#, "token", &[]), Outcome::Installed(_)));
+
+    let Outcome::NeedsApproval(changes) = apply("2.0.0", r#""lyrics","scrobbler""#, "token2", &[]) else {
+        panic!("applied without asking");
+    };
+    assert_eq!(changes, ["capability:scrobbler", "oauth.tokenUrl:https://a.example/token2"]);
+    assert_eq!(version(), "1.1.0");
+    // Approving one set of changes does not cover another.
+    assert!(matches!(apply("2.0.0", r#""lyrics","scrobbler""#, "token3", &changes), Outcome::NeedsApproval(_)));
+    assert!(matches!(apply("2.0.0", r#""lyrics","scrobbler""#, "token2", &changes), Outcome::Installed(_)));
+    assert_eq!(version(), "2.0.0");
+    assert!(std::fs::read_dir(&root).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().starts_with(".staging")));
+    let _ = std::fs::remove_dir_all(&root);
+}
