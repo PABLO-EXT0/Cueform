@@ -16,7 +16,7 @@ interface MiniPlayerProps {
   className?: string;
 }
 
-/** Docked single-layer frosted-glass mini-player: art, title, next and a chameleon play button over a progress hairline. */
+/** Docked mini-player: art, title, play and next under a progress line. */
 export function MiniPlayer({
   title,
   subtitle,
@@ -27,61 +27,49 @@ export function MiniPlayer({
   onOpen,
   onToggle,
   onNext,
-  className = 'mx-3 mb-2',
+  className = '',
 }: MiniPlayerProps) {
   const pct = Math.max(0, Math.min(100, progressPct));
   return (
-    <div
-      className={`v-glass-capsule relative shrink-0 overflow-hidden rounded-[20px] shadow-[0_12px_32px_rgba(0,0,0,0.52)] ${className}`}
-    >
-      <div className="flex items-center gap-2.5 px-2.5 py-2">
+    <div className={`shrink-0 bg-soft ${className}`}>
+      <div className="h-[3px] bg-soft-2" aria-hidden="true">
+        <div className="h-full bg-acc transition-[width] duration-200" style={{ width: `${pct}%` }} />
+      </div>
+      <div className="flex items-center gap-1 py-2 pl-3 pr-2">
         <button
           type="button"
           aria-label="Open Now Playing"
           onClick={onOpen}
-          className="press flex min-w-0 flex-1 items-center gap-3 text-left"
+          className="press flex min-h-11 min-w-0 flex-1 items-center gap-3 text-left"
         >
           {art}
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-[13px] font-semibold leading-tight text-[#F4F1EA]">
-              {title}
-            </span>
-            <span className="mt-0.5 block truncate text-[11px] leading-tight text-[#A5A29B]">
-              {subtitle}
-            </span>
+            <span className="block truncate text-sm font-bold leading-tight text-ink">{title}</span>
+            <span className="block truncate text-xs text-ink-2">{subtitle}</span>
           </span>
-        </button>
-        <button
-          type="button"
-          aria-label="Next"
-          onClick={onNext}
-          className="press flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[#A5A29B] transition-colors hover:bg-white/[0.08] hover:text-[#F4F1EA]"
-        >
-          <SkipForward className="h-[18px] w-[18px]" strokeWidth={1.65} />
         </button>
         <button
           type="button"
           aria-label={playing ? 'Pause' : 'Play'}
           onClick={onToggle}
-          className="v-accent-btn press flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--accent-gold,#E4BE78)] text-[#0B0D12]"
+          className="press flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-acc text-on-acc"
         >
           {loading ? (
-            <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.8} />
+            <Loader2 className="h-5 w-5 animate-spin" strokeWidth={2} />
           ) : playing ? (
-            <Pause className="h-4 w-4" strokeWidth={1.8} fill="currentColor" />
+            <Pause className="h-5 w-5" strokeWidth={1.6} fill="currentColor" />
           ) : (
-            <Play className="h-4 w-4 translate-x-[0.5px]" strokeWidth={1.8} fill="currentColor" />
+            <Play className="h-5 w-5" strokeWidth={1.6} fill="currentColor" />
           )}
         </button>
-      </div>
-      <div
-        className="pointer-events-none absolute inset-x-4 bottom-0 h-[2px] rounded-full bg-white/[0.10]"
-        aria-hidden="true"
-      >
-        <div
-          className="h-full rounded-full bg-[var(--accent-gold,#E4BE78)] transition-[width] duration-200"
-          style={{ width: `${pct}%` }}
-        />
+        <button
+          type="button"
+          aria-label="Next"
+          onClick={onNext}
+          className="press flex h-12 w-12 shrink-0 items-center justify-center rounded-md text-ink"
+        >
+          <SkipForward className="h-5 w-5" strokeWidth={2} fill="currentColor" />
+        </button>
       </div>
     </div>
   );

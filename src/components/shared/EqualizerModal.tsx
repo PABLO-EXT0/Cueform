@@ -1,103 +1,77 @@
-import { Sliders, X } from 'lucide-react';
-import { useState } from 'react';
-import {
-  EQ_BAND_LABELS,
-  EQ_PRESETS,
-  desktopAudioBridge,
-  type EqPresetName,
-} from '../../services/desktopAudio';
+import { X } from 'lucide-react';
+import { useEffect } from 'react';
+import { EQ_BAND_LABELS } from '../../services/desktopAudio';
+import { PRESET_NAMES, presetFor, useEqualizer } from './useEqualizer';
 
 interface EqualizerModalProps {
   open: boolean;
   onClose: () => void;
 }
 
-const PRESET_NAMES = Object.keys(EQ_PRESETS) as EqPresetName[];
-
-/** Interactive 5-band Equalizer modal in Obsidian Warm Charcoal & Gold. */
+/** Quick 5-band equalizer over any screen; the Sound page shares its state. */
 export function EqualizerModal({ open, onClose }: EqualizerModalProps) {
-  const [bands, setBands] = useState<number[]>(() =>
-    desktopAudioBridge.getEqBands(),
-  );
+  const bands = useEqualizer((s) => s.bands);
+  const handleSliderChange = useEqualizer((s) => s.setBand);
+  const handlePreset = useEqualizer((s) => s.applyPreset);
+  const reload = useEqualizer((s) => s.reload);
+
+  useEffect(() => {
+    if (open) reload();
+  }, [open, reload]);
 
   if (!open) {
     return null;
   }
 
-  const activePreset = PRESET_NAMES.find((name) =>
-    EQ_PRESETS[name].every((v, idx) => Math.abs(v - (bands[idx] ?? 0)) < 0.01),
-  );
-
-  const handleSliderChange = (index: number, value: number) => {
-    setBands(desktopAudioBridge.setEqBand(index, value));
-  };
-
-  const handlePreset = (name: EqPresetName) => {
-    setBands(desktopAudioBridge.applyEqPreset(name));
-  };
+  const activePreset = presetFor(bands);
 
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-label="Desktop equalizer"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0A0A09]/80 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-canvas/80 p-4"
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-lg rounded-[var(--r-card)] border border-[rgba(244,241,234,0.1)] bg-[#0E0D0B] p-5"
+        className="max-h-full w-full max-w-lg overflow-y-auto rounded-[var(--r-sheet)] border border-line bg-canvas p-5"
       >
         <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-full border border-[rgba(244,241,234,0.08)] bg-[#131210] text-[#D4AF6A]">
-              <Sliders className="h-4 w-4" strokeWidth={1.5} />
-            </div>
-            <div>
-              <h2 className="text-base font-semibold text-[#F4F1EA]">
-                Desktop equalizer
-              </h2>
-              <p className="text-xs text-[#A09A8E]">
-                5-band live equalizer saved automatically
-              </p>
-            </div>
+          <div>
+            <h2 className="text-xl text-ink">Desktop equalizer</h2>
+            <p className="text-xs text-ink-2">Changes apply at once and are saved</p>
           </div>
           <button
             type="button"
             aria-label="Close equalizer"
             onClick={onClose}
-            className="flex h-9 w-9 items-center justify-center rounded-full text-[#A09A8E] transition-colors hover:bg-[#1C1B18] hover:text-[#F4F1EA]"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-ink-2 hover:bg-soft hover:text-ink"
           >
-            <X className="h-4 w-4" strokeWidth={1.5} />
+            <X className="h-4 w-4" strokeWidth={1.7} />
           </button>
         </div>
 
         <div className="mt-4 flex flex-wrap gap-1.5">
-          {PRESET_NAMES.map((preset) => {
-            const active = activePreset === preset;
-            return (
-              <button
-                key={preset}
-                type="button"
-                onClick={() => handlePreset(preset)}
-                className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
-                  active
-                    ? 'border-[rgba(212,175,106,0.36)] bg-[#1C1B18] text-[#D4AF6A]'
-                    : 'border-[rgba(244,241,234,0.08)] bg-[#131210] text-[#A09A8E] hover:bg-[#1C1B18] hover:text-[#F4F1EA]'
-                }`}
-              >
-                {preset}
-              </button>
-            );
-          })}
+          {PRESET_NAMES.map((preset) => (
+            <button
+              key={preset}
+              type="button"
+              aria-pressed={activePreset === preset}
+              onClick={() => handlePreset(preset)}
+              className="min-h-11 rounded-md px-3 text-sm font-semibold text-ink-2 hover:bg-soft aria-pressed:bg-ink aria-pressed:text-canvas md:min-h-9"
+            >
+              {preset}
+            </button>
+          ))}
         </div>
 
-        <div className="mt-5 grid grid-cols-5 gap-3 rounded-[var(--r-row)] border border-[rgba(244,241,234,0.08)] bg-[#131210] p-4">
+        <div className="mt-5 grid grid-cols-5 gap-2">
           {EQ_BAND_LABELS.map((label, idx) => {
             const gain = bands[idx] ?? 0;
             return (
               <div key={label} className="flex flex-col items-center gap-2">
-                <span className="text-[11px] font-medium tabular-nums text-[#D4AF6A]">
+                <span className="text-xs font-semibold tabular-nums text-ink">
                   {gain > 0 ? `+${gain}` : `${gain}`} dB
                 </span>
                 <input
@@ -108,29 +82,19 @@ export function EqualizerModal({ open, onClose }: EqualizerModalProps) {
                   value={gain}
                   aria-label={`${label} gain`}
                   onChange={(e) => handleSliderChange(idx, Number(e.target.value))}
-                  className="h-32 w-2 cursor-pointer accent-[#D4AF6A] [writing-mode:vertical-lr] [direction:rtl]"
+                  className="h-32 w-9 cursor-pointer accent-acc [writing-mode:vertical-lr] [direction:rtl]"
                 />
-                <span className="text-[11px] tabular-nums text-[#A09A8E]">
-                  {label}
-                </span>
+                <span className="text-xs tabular-nums text-ink-2">{label}</span>
               </div>
             );
           })}
         </div>
 
         <div className="mt-4 flex justify-end gap-2">
-          <button
-            type="button"
-            onClick={() => handlePreset('Flat')}
-            className="rounded-full border border-[rgba(244,241,234,0.08)] bg-[#1C1B18] px-3.5 py-2 text-xs font-medium text-[#F4F1EA] transition-colors hover:bg-[#24221E]"
-          >
+          <button type="button" onClick={() => handlePreset('Flat')} className="v-btn">
             Reset flat
           </button>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-full bg-[#D4AF6A] px-4 py-2 text-xs font-semibold text-[#14110A] transition-colors hover:bg-[#E0BD7C]"
-          >
+          <button type="button" onClick={onClose} className="v-btn v-btn-primary">
             Done
           </button>
         </div>

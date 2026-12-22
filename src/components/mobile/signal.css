@@ -1,243 +1,209 @@
-/* Signal theme for phone UI. Scoped to .sig so shared components pick up the accent. */
-.sig {
-  --sig-bg: #161719;
-  --sig-rail: #121315;
-  --sig-surface: #292a2c;
-  --sig-line: rgba(255, 255, 255, 0.08);
-  --sig-text: #f2f2f0;
-  --sig-dim: #9a9b9e;
-  --sig-accent: #ff783c;
-  --accent-rgb: 255, 120, 60;
-  --accent-gold: #ff783c;
-  --accent-gold-soft: rgba(255, 120, 60, 0.16);
-  --accent-gold-border: rgba(255, 120, 60, 0.42);
-  --r-ctl: 8px;
-  --r-row: 8px;
-  --r-card: 10px;
-  background-color: var(--sig-bg);
-  color: var(--sig-text);
-  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
-}
+/* Phone now playing, bottom navigation and remote. */
 
 .sig-nav {
   display: grid;
   flex-shrink: 0;
-  background: var(--sig-rail);
-  border-top: 1px solid var(--sig-line);
+  background: var(--soft);
   padding-bottom: env(safe-area-inset-bottom);
 }
 
 .sig-nav button {
   position: relative;
   display: flex;
-  min-height: 52px;
+  min-width: 0;
+  min-height: 56px;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 2px;
-  color: var(--sig-dim);
-  font-size: 11px;
-  font-weight: 500;
-  transition: color var(--dur-fast);
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .sig-nav button[aria-current="page"] {
-  color: var(--sig-accent);
+  color: var(--acc);
 }
 
 .sig-badge {
   position: absolute;
-  top: -4px;
-  right: -10px;
-  min-width: 16px;
+  top: -5px;
+  left: 14px;
+  min-width: 18px;
   padding: 0 4px;
-  border-radius: 8px;
-  background: var(--sig-accent);
-  color: #161719;
-  font-size: 10px;
+  border-radius: 4px;
+  background: var(--acc);
+  color: var(--on-acc);
+  font-size: 13px;
   font-weight: 700;
-  line-height: 16px;
+  line-height: 17px;
   text-align: center;
 }
 
-.sig-surface {
-  background: var(--sig-surface);
-  border: 1px solid var(--sig-line);
-  border-radius: 10px;
+.np-screen {
+  background: var(--canvas);
+  color: var(--ink);
 }
 
-/* Record Room sleeve: square cover with the record sliding out on the right. */
-.sig-sleeve {
-  position: absolute;
-  inset: 0;
-}
-
-.sig-sleeve-cover {
-  position: absolute;
-  top: 9%;
-  left: 0;
-  z-index: 1;
-  width: 82%;
-  height: 82%;
-  overflow: hidden;
-  border-radius: 4px;
-  box-shadow: 6px 8px 28px rgba(0, 0, 0, 0.55);
-}
-
-.sig-record {
-  position: absolute;
-  top: 9%;
-  right: 0;
-  width: 82%;
-  height: 82%;
-  border-radius: 50%;
-  background:
-    radial-gradient(circle, #121315 0 4%, transparent 4.5%),
-    radial-gradient(circle, var(--sig-accent) 0 24%, transparent 24.5%),
-    repeating-radial-gradient(circle, #0c0c0d 0 2px, #1b1c1e 3px 4px);
-  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.5);
-}
-
-.sig-record.is-spinning {
-  animation: sig-spin 6s linear infinite;
-}
-
-@keyframes sig-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-.sig-seg {
+.np-playing {
   display: flex;
-  gap: 2px;
-  padding: 2px;
-  border-radius: 8px;
-  background: var(--sig-rail);
-  border: 1px solid var(--sig-line);
-}
-
-.sig-seg button {
+  min-height: 0;
   flex: 1;
-  min-width: 0;
-  height: 32px;
-  padding: 0 14px;
-  border-radius: 6px;
-  color: var(--sig-dim);
-  font-size: 13px;
-  font-weight: 500;
+  flex-direction: column;
 }
 
-.sig .sig-view-seg button {
-  padding-right: 6px;
-  padding-left: 6px;
-  white-space: nowrap;
-  touch-action: manipulation;
+.np-stage {
+  position: relative;
+  min-height: 0;
+  flex: 1;
 }
 
-.sig-queue-count {
-  font-variant-numeric: tabular-nums;
+.np-controls {
+  flex-shrink: 0;
+  padding: 10px 16px 4px;
 }
 
-.sig-seg button[aria-pressed="true"] {
-  background: var(--sig-surface);
-  color: var(--sig-accent);
+.np-transport {
+  padding: 6px 0;
 }
 
-.sig-play {
+/* Plain icon button: 44px at least, so it stays easy to hit. */
+.np-btn {
   display: flex;
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  border-radius: 10px;
-  background: var(--sig-accent);
-  color: #161719;
+  border-radius: 6px;
 }
 
-.sig-play:disabled {
+.np-btn:disabled {
   opacity: 0.4;
 }
 
-.sig-chip {
+.np-play {
   display: flex;
-  height: 48px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--acc);
+  color: var(--on-acc);
+}
+
+.np-play:disabled {
+  opacity: 0.4;
+}
+
+.np-actions {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+.np-actions button {
+  display: flex;
   min-width: 0;
-  flex: 1;
+  height: 50px;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 2px;
-  border-radius: 8px;
-  background: var(--sig-surface);
-  color: var(--sig-dim);
+  border-radius: 6px;
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
-.sig-chip:disabled {
-  opacity: 0.4;
+.np-actions button[aria-pressed="true"] {
+  color: var(--acc);
 }
 
-.sig-chip.is-on {
-  color: var(--sig-accent);
-  background: rgba(255, 120, 60, 0.14);
+.seg.np-views button,
+.seg.np-speeds button {
+  min-height: 44px;
+  min-width: 0;
+  flex: 1;
+  padding: 0 4px;
+  white-space: nowrap;
 }
 
-/* Preserve the complete player controls on short landscape screens. */
+.seg.np-speeds {
+  display: flex;
+}
+
+.np-range {
+  height: 24px;
+}
+
+.np-range::-webkit-slider-runnable-track {
+  background: linear-gradient(to right, var(--acc) var(--fill), var(--line) var(--fill));
+}
+
+/* One column: the phone has no room for the line times. */
+.np-words .words-line {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.np-words-note {
+  font-size: 15px;
+  font-weight: 600;
+}
+
 @media (orientation: landscape) and (max-height: 500px) {
-  .np-sheet > header {
-    gap: 4px;
-    padding-top: 4px;
+  .np-playing {
+    flex-direction: row;
   }
 
-  .np-sheet > header > div[role="group"]:last-child {
+  .np-controls {
+    display: flex;
+    width: 55%;
     max-width: 420px;
-  }
-
-  .np-sheet-main {
-    max-width: none;
-    padding-right: 20px;
-    padding-left: 20px;
+    flex-direction: column;
+    justify-content: safe center;
     overflow-y: auto;
     overscroll-behavior: contain;
-    scrollbar-width: thin;
   }
 
-  .sig .np-playing-layout {
-    display: grid;
-    grid-template-columns: minmax(150px, 34%) minmax(0, 1fr);
-    grid-template-areas:
-      "art track"
-      "art waveform"
-      "art transport"
-      "art volume"
-      "art secondary";
-    align-content: start;
-    align-items: center;
-    column-gap: 16px;
-    row-gap: 8px;
+  .np-transport {
+    padding: 0;
   }
 
-  .np-art { grid-area: art; width: 100%; aspect-ratio: 1; min-height: 0; }
-  .np-track { grid-area: track; min-width: 0; }
-  .np-waveform { grid-area: waveform; width: 100%; min-width: 0; }
-  .np-transport { grid-area: transport; width: 100%; }
-  .np-volume { grid-area: volume; width: 100%; }
-  .np-secondary { grid-area: secondary; width: 100%; }
-
-  .np-transport > button { width: 38px; height: 38px; }
-  .np-transport > .sig-play { width: 48px; height: 48px; }
+  .np-screen > .sig-nav button {
+    min-height: 44px;
+    flex-direction: row;
+    gap: 8px;
+  }
 }
 
-@media (orientation: portrait) and (max-height: 540px) {
-  .np-sheet-main {
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    scrollbar-width: thin;
-  }
-
-  .np-art { min-height: 180px; }
+.np-switch {
+  position: relative;
+  width: 50px;
+  height: 30px;
+  flex-shrink: 0;
+  appearance: none;
+  border-radius: 15px;
+  background: var(--soft-2);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .sig-record.is-spinning {
-    animation: none;
-  }
+.np-switch::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--canvas);
+  transition: transform var(--dur-fast);
+}
+
+.np-switch:checked {
+  background: var(--acc);
+}
+
+.np-switch:checked::after {
+  background: var(--on-acc);
+  transform: translateX(20px);
 }

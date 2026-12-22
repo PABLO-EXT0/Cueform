@@ -25,7 +25,7 @@ export function SignalNav<T extends string>({
   return (
     <nav
       aria-label={label}
-      className={`sig sig-nav ${className}`}
+      className={`sig-nav ${className}`}
       style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}
     >
       {items.map(({ id, label: text, Icon, badge }) => (
@@ -37,7 +37,7 @@ export function SignalNav<T extends string>({
           className="press"
         >
           <span className="relative flex items-center justify-center">
-            <Icon className="h-5 w-5" strokeWidth={1.7} />
+            <Icon className="h-[22px] w-[22px]" strokeWidth={1.8} />
             {badge !== undefined && badge > 0 && (
               <span className="sig-badge tabular-nums">{badge > 99 ? '99+' : badge}</span>
             )}

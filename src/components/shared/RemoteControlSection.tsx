@@ -1,9 +1,10 @@
-import { Loader2, Smartphone, Trash2 } from 'lucide-react';
+import { Loader2, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { isTauriRuntime } from '../../services/tauri';
 import { useRemoteStore } from '../../stores/useRemoteStore';
 import { useToastStore } from '../../stores/useToastStore';
 import { PairPhoneModal } from './PairPhoneModal';
+import './tapePages.css';
 
 function formatSeen(unixSecs: number | null): string {
   if (!unixSecs) {
@@ -36,17 +37,14 @@ export function RemoteControlSection() {
   const running = status?.running ?? false;
 
   return (
-    <section className="space-y-4 rounded-[var(--r-card)] border border-[rgba(244,241,234,0.08)] bg-[#131210] p-4 md:p-5">
-      <div className="flex items-center gap-2">
-        <Smartphone className="h-4 w-4 text-[#D4AF6A]" strokeWidth={1.5} />
-        <h2 className="text-base font-semibold text-[#F4F1EA]">Remote Control</h2>
-      </div>
+    <section className="space-y-2">
+      <h2 className="text-[22px] font-extrabold text-ink">Remote Control</h2>
 
-      <div className="divide-y divide-[rgba(244,241,234,0.08)]">
+      <div className="divide-y divide-line border-y border-line">
         <div className="flex items-center justify-between gap-4 py-3">
           <div className="min-w-0">
-            <p className="text-sm font-medium text-[#F4F1EA]">Control from a phone on this network</p>
-            <p className="text-xs text-[#A09A8E]">
+            <p className="text-sm font-semibold text-ink">Control from a phone on this network</p>
+            <p className="text-xs text-ink-2">
               Lets paired phones on your Wi-Fi play, skip, seek and edit the queue. Traffic is not
               encrypted; only enable on networks you trust.
             </p>
@@ -58,17 +56,9 @@ export function RemoteControlSection() {
             aria-label="Enable remote control"
             disabled={loading}
             onClick={() => void setEnabled(!enabled)}
-            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border p-0.5 transition-colors disabled:opacity-60 ${
-              enabled
-                ? 'border-[rgba(212,175,106,0.5)] bg-[#D4AF6A]'
-                : 'border-[rgba(244,241,234,0.12)] bg-[#1C1B18]'
-            }`}
+            className="tp-switch"
           >
-            <span
-              className={`h-4 w-4 rounded-full transition-transform ${
-                enabled ? 'translate-x-5 bg-[#0A0A09]' : 'translate-x-0 bg-[#A09A8E]'
-              }`}
-            />
+            <span />
           </button>
         </div>
 
@@ -76,27 +66,27 @@ export function RemoteControlSection() {
           <div className="space-y-3 py-3">
             <div className="flex items-center gap-2 text-xs">
               <span
-                className={`h-2 w-2 rounded-full ${running ? 'bg-[#6FBF8B]' : 'bg-[#D4A359]'}`}
+                className={`h-2 w-2 rounded-full ${running ? 'bg-ok' : 'bg-warn'}`}
               />
-              <span className="text-[#F4F1EA]">
+              <span className="text-ink">
                 {loading ? 'Starting...' : running ? 'Running' : 'Not running'}
               </span>
               {running && status?.port != null && (
-                <span className="font-mono text-[#A09A8E]">port {status.port}</span>
+                <span className="font-mono text-ink-2">port {status.port}</span>
               )}
             </div>
 
             {running && status && status.addresses.length > 0 && (
               <ul className="space-y-1">
                 {status.addresses.map((ip) => (
-                  <li key={ip} className="font-mono text-xs text-[#A09A8E]">
+                  <li key={ip} className="font-mono text-xs text-ink-2">
                     {ip}:{status.port}
                   </li>
                 ))}
               </ul>
             )}
             {running && status && status.addresses.length === 0 && (
-              <p className="text-xs text-[#D4A359]">
+              <p className="text-xs text-warn">
                 No LAN address found. Connect to a network to pair a phone.
               </p>
             )}
@@ -105,7 +95,7 @@ export function RemoteControlSection() {
               type="button"
               disabled={!running}
               onClick={() => setPairOpen(true)}
-              className="inline-flex min-h-[40px] items-center gap-2 rounded-full border border-[rgba(212,175,106,0.5)] bg-[#1C1B18] px-4 py-2 text-xs font-medium text-[#D4AF6A] transition-colors hover:bg-[#24221E] disabled:opacity-40"
+              className="v-btn v-btn-primary min-h-11 !text-sm md:min-h-9"
             >
               {loading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               Pair new phone
@@ -115,19 +105,19 @@ export function RemoteControlSection() {
 
         {enabled && (
           <div className="space-y-2 pt-3">
-            <p className="text-xs font-medium text-[#F4F1EA]">Paired devices</p>
+            <p className="text-sm font-semibold text-ink">Paired devices</p>
             {devices.length === 0 ? (
-              <p className="text-xs text-[#6D685E]">No phones paired yet.</p>
+              <p className="text-xs text-ink-3">No phones paired yet.</p>
             ) : (
-              <ul className="space-y-2">
+              <ul className="divide-y divide-line">
                 {devices.map((d) => (
                   <li
                     key={d.id}
-                    className="flex items-center justify-between gap-3 rounded-[var(--r-row)] border border-[rgba(244,241,234,0.08)] bg-[#0E0D0B] px-3 py-2"
+                    className="flex min-h-14 items-center justify-between gap-3 py-1.5"
                   >
                     <div className="min-w-0">
-                      <p className="truncate text-sm text-[#F4F1EA]">{d.name}</p>
-                      <p className="text-xs text-[#A09A8E]">{formatSeen(d.lastSeen)}</p>
+                      <p className="truncate text-sm text-ink">{d.name}</p>
+                      <p className="text-xs text-ink-2">{formatSeen(d.lastSeen)}</p>
                     </div>
                     <button
                       type="button"
@@ -135,7 +125,7 @@ export function RemoteControlSection() {
                       onClick={() =>
                         void revokeDevice(d.id).then(() => showToast(`Revoked ${d.name}`))
                       }
-                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[#A09A8E] transition-colors hover:bg-[#1C1B18] hover:text-[#D96B6B]"
+                      className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-ink-2 transition-colors hover:bg-soft hover:text-bad md:h-9 md:w-9"
                     >
                       <Trash2 className="h-4 w-4" strokeWidth={1.5} />
                     </button>
@@ -147,7 +137,7 @@ export function RemoteControlSection() {
         )}
       </div>
 
-      {error && <p className="text-xs text-[#D96B6B]">{error}</p>}
+      {error && <p className="text-xs text-bad">{error}</p>}
 
       <PairPhoneModal open={pairOpen} onClose={() => setPairOpen(false)} />
     </section>

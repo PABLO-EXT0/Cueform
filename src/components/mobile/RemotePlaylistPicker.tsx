@@ -30,11 +30,11 @@ export function RemotePlaylistPicker({
   }, [browse]);
   return (
     <ActionSheet label="Add to playlist" onClose={onClose}>
-      <h3 className="px-2 pb-2 text-base font-semibold text-[#F4F1EA]">Add to playlist</h3>
+      <h3 className="px-2 pb-2 text-base font-semibold text-ink">Add to playlist</h3>
       {playlists === null ? (
-        <p className="p-3 text-sm text-[#6D685E]">Loading playlists...</p>
+        <p className="p-3 text-sm text-ink-3">Loading playlists...</p>
       ) : playlists.length === 0 ? (
-        <p className="p-3 text-sm text-[#6D685E]">No playlists on the desktop.</p>
+        <p className="p-3 text-sm text-ink-3">No playlists on the desktop.</p>
       ) : (
         <ul>
           {playlists.map((p) => (
@@ -47,10 +47,10 @@ export function RemotePlaylistPicker({
                   onDone?.(p);
                   onClose();
                 }}
-                className="press flex min-h-[52px] w-full items-center justify-between rounded-[14px] px-4 text-left text-base text-[#F4F1EA] active:bg-[#24221E]"
+                className="press flex min-h-[52px] w-full items-center justify-between rounded-md px-4 text-left text-base text-ink active:bg-soft-2"
               >
                 <span className="truncate">{p.title}</span>
-                <span className="ml-3 shrink-0 text-xs tabular-nums text-[#6D685E]">{p.trackCount}</span>
+                <span className="ml-3 shrink-0 text-xs tabular-nums text-ink-3">{p.trackCount}</span>
               </button>
             </li>
           ))}

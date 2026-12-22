@@ -1,34 +1,63 @@
 @import "tailwindcss";
 
-/* Signal theme: charcoal surfaces, one fixed orange accent. Accent vars are !important so
-   the artwork palette's inline :root overrides never recolor the UI. */
+/* Tape theme: white page, black ink, one blue. Dark is the same design with the lights off.
+   The colours reach components through the Tailwind names below (bg-canvas, text-ink, border-line, ...). */
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-soft: var(--soft);
+  --color-soft-2: var(--soft-2);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-acc: var(--acc);
+  --color-on-acc: var(--on-acc);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
+}
+
+@theme {
+  --font-sans: Archivo, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --text-xs: 13px;
+  --text-xs--line-height: 1.4;
+  --text-sm: 15px;
+  --text-sm--line-height: 1.4;
+}
+
 :root {
+  color-scheme: light;
+  --canvas: #ffffff;
+  --soft: #f1f1ef;
+  --soft-2: #e5e5e1;
+  --line: #dcdcd8;
+  --ink: #0b0b0c;
+  --ink-2: #55565b;
+  --ink-3: #66676c;
+  --acc: #1f35ff;
+  --on-acc: #ffffff;
+  --ok: #14713a;
+  --warn: #8a5a00;
+  --bad: #c0202a;
+}
+
+:root[data-theme="dark"] {
   color-scheme: dark;
-  --bg-canvas: #161719;
-  --bg-rail: #121315;
-  --bg-surface: #292a2c;
-  --bg-elevated: #232426;
-  --bg-elevated-hover: #323336;
-  --glass-bg: #292a2c;
-  --glass-bg-strong: #232426;
-  --glass-border: rgba(255, 255, 255, 0.08);
-  --glass-border-strong: rgba(255, 255, 255, 0.14);
-  --glass-highlight: transparent;
-  --border-hairline: rgba(255, 255, 255, 0.08);
-  --border-strong: rgba(255, 255, 255, 0.14);
-  --text-primary: #F2F2F0;
-  --text-secondary: #A4A5A8;
-  --text-muted: #727377;
-  --accent-rgb: 255, 120, 60 !important;
-  --art-ambient-rgb: 22, 23, 25;
-  --art-glow-2-rgb: 22, 23, 25;
-  --art-glow-3-rgb: 22, 23, 25;
-  --accent-gold: #ff783c !important;
-  --accent-gold-soft: rgba(255, 120, 60, 0.16) !important;
-  --accent-gold-border: rgba(255, 120, 60, 0.42) !important;
-  --semantic-ok: #7FB685;
-  --semantic-warn: #D4A359;
-  --semantic-error: #D96B6B;
+  --canvas: #101114;
+  --soft: #1c1e23;
+  --soft-2: #2a2d34;
+  --line: #30333b;
+  --ink: #f4f4f1;
+  --ink-2: #b0b2ba;
+  --ink-3: #979aa3;
+  --acc: #8593ff;
+  --on-acc: #0b0b20;
+  --ok: #7fcf96;
+  --warn: #e5b45c;
+  --bad: #ff8a8a;
+}
+
+:root {
   --ease-cueform: cubic-bezier(0.22, 1, 0.36, 1);
   --dur-fast: 120ms;
   --dur-base: 220ms;
@@ -36,24 +65,13 @@
   --stagger: 35ms;
   --press-scale: 0.97;
   --shimmer-dur: 1.4s;
-  --row-h: 56px;
+  --row-h: 60px;
   --row-gap: 12px;
-
-  /* Shape and elevation tokens shared by the remote, the phone app and the desktop app. */
-  --r-ctl: 8px;
-  --r-row: 8px;
-  --r-card: 10px;
-  --r-sheet: 16px;
-  --shadow-pop: 0 14px 36px -12px rgba(0, 0, 0, 0.8);
-  --shadow-glow: 0 0 0 1px rgba(255, 120, 60, 0.18);
-  --gold-grad: linear-gradient(#ff783c, #ff783c);
-
-  /* Compatibility aliases */
-  --bg-primary: var(--bg-canvas);
-  --bg-surface-hover: var(--bg-elevated-hover);
-  --border-subtle: var(--border-hairline);
-  --accent: var(--accent-gold);
-  --accent-muted: var(--accent-gold-soft);
+  --r-ctl: 6px;
+  --r-row: 6px;
+  --r-card: 6px;
+  --r-sheet: 12px;
+  --shadow-pop: 0 14px 36px -12px rgba(0, 0, 0, 0.4);
 }
 
 html,
@@ -62,17 +80,9 @@ body,
   height: 100%;
   max-width: 100%;
   overflow-x: hidden;
-  background-color: var(--bg-canvas);
-  color: var(--text-primary);
-  font-family:
-    Inter,
-    ui-sans-serif,
-    system-ui,
-    -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    Roboto,
-    sans-serif;
+  background-color: var(--canvas);
+  color: var(--ink);
+  font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
 }
 
@@ -116,45 +126,10 @@ body,
   font-variant-numeric: tabular-nums;
 }
 
-.desktop-stage {
-  width: 312px;
-}
-
-@media (min-width: 1280px) {
-  .desktop-stage {
-    width: 336px;
-  }
-}
-
-.desktop-stage--overlay {
-  position: absolute;
-  inset: 0;
-  z-index: 30;
-  width: 100%;
-  background: var(--bg-rail);
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.58);
-}
-
-@media (max-height: 680px) {
-  .desktop-stage {
-    padding: 12px;
-  }
-
-  .desktop-stage-art {
-    max-width: 196px;
-  }
-}
-
-@media (max-height: 540px) {
-  .desktop-stage-art {
-    max-width: 152px;
-  }
-}
-
 select,
 option {
-  background-color: var(--bg-elevated);
-  color: var(--text-primary);
+  background-color: var(--canvas);
+  color: var(--ink);
 }
 
 /* Custom hairline range sliders for scrubber & volume */
@@ -182,7 +157,7 @@ input[type="range"].cueform-range::-webkit-slider-thumb {
   width: 12px;
   margin-top: -4.5px;
   border-radius: 9999px;
-  background-color: #F2F2F0;
+  background-color: var(--ink);
   border: 0;
   transition:
     transform 150ms var(--ease-cueform),
@@ -190,21 +165,21 @@ input[type="range"].cueform-range::-webkit-slider-thumb {
 }
 
 input[type="range"].cueform-range:hover:not(:disabled)::-webkit-slider-thumb {
-  background-color: var(--accent-gold);
+  background-color: var(--acc);
   transform: scale(1.12);
 }
 
 input[type="range"].cueform-range::-moz-range-track {
   height: 3px;
   border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.16);
+  background: color-mix(in srgb, var(--ink) 16%, transparent);
 }
 
 input[type="range"].cueform-range::-moz-range-thumb {
   height: 12px;
   width: 12px;
   border-radius: 9999px;
-  background-color: #F2F2F0;
+  background-color: var(--ink);
   border: 0;
   transition:
     transform 150ms var(--ease-cueform),
@@ -212,7 +187,7 @@ input[type="range"].cueform-range::-moz-range-thumb {
 }
 
 input[type="range"].cueform-range:hover:not(:disabled)::-moz-range-thumb {
-  background-color: var(--accent-gold);
+  background-color: var(--acc);
   transform: scale(1.12);
 }
 
@@ -240,12 +215,12 @@ input[type="range"].cueform-range:hover:not(:disabled)::-moz-range-thumb {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.16);
+  background: color-mix(in srgb, var(--ink) 16%, transparent);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(var(--accent-rgb), 0.55);
+  background: color-mix(in srgb, var(--acc) 55%, transparent);
 }
 
 /* Hidden scrollbars. Needed because the ::-webkit-scrollbar rule above makes WebView ignore scrollbar-width. */
@@ -343,36 +318,36 @@ html[data-art-crop="fill"] [data-art-box="1"][data-square] img[data-yt="1"] {
   animation: cueform-rise var(--dur-base) var(--ease-cueform) backwards;
 }
 
-/* Signal surfaces: flat charcoal, hairline borders, no blur, no glow. Class names kept for existing markup. */
+/* Flat surfaces. Class names kept for existing markup. */
 @layer components {
   /* Rail and right dock */
   .v-glass-shell {
     contain: layout style;
-    background: var(--bg-rail);
-    border: 1px solid var(--border-hairline);
+    background: var(--canvas);
+    border: 1px solid var(--line);
   }
 
   /* Player bar */
   .v-glass-capsule {
     contain: layout style;
-    background: var(--bg-rail);
-    border: 1px solid var(--border-hairline);
+    background: var(--canvas);
+    border: 1px solid var(--line);
     box-shadow: 0 -1px 0 rgba(0, 0, 0, 0.4);
   }
 
   /* Content tile */
   .v-glass-tile {
     border-radius: var(--r-card);
-    border: 1px solid var(--border-hairline);
-    background-color: var(--bg-surface);
+    border: 1px solid var(--line);
+    background-color: var(--soft);
     transition:
       border-color var(--dur-base) var(--ease-cueform),
       background-color var(--dur-base) var(--ease-cueform);
   }
 
   .v-glass-tile:hover {
-    border-color: var(--border-strong);
-    background-color: var(--bg-elevated-hover);
+    border-color: var(--ink-3);
+    background-color: var(--soft-2);
   }
 
   .cf-card {
@@ -392,14 +367,14 @@ html[data-art-crop="fill"] [data-art-box="1"][data-square] img[data-yt="1"] {
 
   .v-glass-island {
     border-radius: var(--r-card);
-    border: 1px solid var(--border-hairline);
-    background: var(--bg-surface);
+    border: 1px solid var(--line);
+    background: var(--soft);
   }
 
   .v-glass-card {
     border-radius: var(--r-card);
-    border: 1px solid var(--border-hairline);
-    background-color: var(--bg-surface);
+    border: 1px solid var(--line);
+    background-color: var(--soft);
     transition:
       background-color var(--dur-base) var(--ease-cueform),
       border-color var(--dur-base) var(--ease-cueform),
@@ -407,13 +382,13 @@ html[data-art-crop="fill"] [data-art-box="1"][data-square] img[data-yt="1"] {
   }
 
   .v-glass-card:hover {
-    border-color: var(--border-strong);
+    border-color: var(--ink-3);
   }
 
   .v-glass-pill {
     border-radius: var(--r-ctl);
-    border: 1px solid var(--border-hairline);
-    background-color: var(--bg-surface);
+    border: 1px solid var(--line);
+    background-color: var(--soft);
     transition:
       background-color var(--dur-fast) var(--ease-cueform),
       border-color var(--dur-fast) var(--ease-cueform),
@@ -421,8 +396,8 @@ html[data-art-crop="fill"] [data-art-box="1"][data-square] img[data-yt="1"] {
   }
 
   .v-glass-pill:hover:not(:disabled) {
-    background-color: var(--bg-elevated-hover);
-    border-color: var(--border-strong);
+    background-color: var(--soft-2);
+    border-color: var(--ink-3);
   }
 }
 
@@ -433,8 +408,8 @@ html[data-art-crop="fill"] [data-art-box="1"][data-square] img[data-yt="1"] {
   gap: 0.5rem;
   border-radius: var(--r-ctl);
   border: 0;
-  background-color: var(--accent-gold);
-  color: #161719;
+  background-color: var(--acc);
+  color: var(--on-acc);
   font-weight: 600;
   transition:
     transform var(--dur-fast) var(--ease-cueform),
@@ -456,8 +431,8 @@ html[data-art-crop="fill"] [data-art-box="1"][data-square] img[data-yt="1"] {
 }
 
 .sheet-surface {
-  background-color: var(--bg-elevated);
-  border-color: var(--border-hairline);
+  background-color: var(--canvas);
+  border-color: var(--line);
 }
 
 /* Buttons shared by desktop screens. */
@@ -468,12 +443,12 @@ html[data-art-crop="fill"] [data-art-box="1"][data-square] img[data-yt="1"] {
   justify-content: center;
   gap: 0.5rem;
   border-radius: var(--r-ctl);
-  border: 1px solid var(--border-hairline);
-  background-color: var(--bg-surface);
+  border: 1px solid var(--line);
+  background-color: var(--soft);
   padding: 0.375rem 1rem;
   font-size: 0.75rem;
   font-weight: 500;
-  color: var(--text-primary);
+  color: var(--ink);
   transition:
     transform var(--dur-fast) var(--ease-cueform),
     background-color var(--dur-fast) var(--ease-cueform),
@@ -481,8 +456,8 @@ html[data-art-crop="fill"] [data-art-box="1"][data-square] img[data-yt="1"] {
 }
 
 .v-btn:hover:not(:disabled) {
-  background-color: var(--bg-elevated-hover);
-  border-color: var(--border-strong);
+  background-color: var(--soft-2);
+  border-color: var(--ink-3);
 }
 
 .v-btn:active:not(:disabled) {
@@ -495,26 +470,26 @@ html[data-art-crop="fill"] [data-art-box="1"][data-square] img[data-yt="1"] {
 
 .v-btn-primary {
   border-color: transparent;
-  background-color: var(--accent-gold);
+  background-color: var(--acc);
   font-weight: 600;
-  color: #161719;
+  color: var(--on-acc);
 }
 
 .v-btn-primary:hover:not(:disabled) {
-  background-color: var(--accent-gold);
+  background-color: var(--acc);
   filter: brightness(1.08);
   border-color: transparent;
 }
 
 .v-btn-gold {
-  border-color: var(--accent-gold-border);
-  background-color: var(--accent-gold-soft);
-  color: var(--accent-gold);
+  border-color: color-mix(in srgb, var(--acc) 40%, transparent);
+  background-color: color-mix(in srgb, var(--acc) 12%, transparent);
+  color: var(--acc);
 }
 
 .v-btn-gold:hover:not(:disabled) {
-  background-color: rgba(var(--accent-rgb), 0.24);
-  border-color: var(--accent-gold-border);
+  background-color: color-mix(in srgb, var(--acc) 24%, transparent);
+  border-color: color-mix(in srgb, var(--acc) 40%, transparent);
 }
 
 /* Icon button used in bars and rows. */
@@ -523,7 +498,7 @@ html[data-art-crop="fill"] [data-art-box="1"][data-square] img[data-yt="1"] {
   align-items: center;
   justify-content: center;
   border-radius: var(--r-ctl);
-  color: var(--text-secondary);
+  color: var(--ink-2);
   transition:
     transform var(--dur-fast) var(--ease-cueform),
     background-color var(--dur-fast) var(--ease-cueform),
@@ -531,8 +506,8 @@ html[data-art-crop="fill"] [data-art-box="1"][data-square] img[data-yt="1"] {
 }
 
 .v-icon-btn:hover:not(:disabled) {
-  background-color: rgba(255, 255, 255, 0.08);
-  color: var(--text-primary);
+  background-color: color-mix(in srgb, var(--ink) 8%, transparent);
+  color: var(--ink);
 }
 
 .v-icon-btn:active:not(:disabled) {
@@ -544,15 +519,15 @@ html[data-art-crop="fill"] [data-art-box="1"][data-square] img[data-yt="1"] {
 }
 
 .v-icon-btn[aria-pressed="true"] {
-  color: var(--accent-gold);
+  color: var(--acc);
 }
 
 /* Text inputs and menus. */
 .v-input {
   border-radius: var(--r-ctl);
-  border: 1px solid var(--border-strong);
-  background-color: var(--bg-canvas);
-  color: var(--text-primary);
+  border: 1px solid var(--ink-3);
+  background-color: var(--canvas);
+  color: var(--ink);
   outline: none;
   transition:
     border-color var(--dur-fast) var(--ease-cueform),
@@ -560,18 +535,18 @@ html[data-art-crop="fill"] [data-art-box="1"][data-square] img[data-yt="1"] {
 }
 
 .v-input:focus {
-  border-color: var(--accent-gold);
-  background-color: var(--bg-canvas);
+  border-color: var(--acc);
+  background-color: var(--canvas);
 }
 
 .v-menu {
   border-radius: var(--r-row);
-  border: 1px solid var(--border-strong);
-  background-color: var(--bg-elevated);
+  border: 1px solid var(--ink-3);
+  background-color: var(--canvas);
   box-shadow: var(--shadow-pop);
 }
 
-/* Signal is flat everywhere: no backdrop blur on any platform. */
+/* Flat everywhere: no backdrop blur on any platform. */
 .v-glass-shell,
 .v-glass-capsule,
 .v-menu,
@@ -604,7 +579,7 @@ html[data-platform="linux"] .card-lift:hover {
 
 /* Keyboard focus: accent ring everywhere on desktop. */
 :focus-visible {
-  outline: 2px solid var(--accent-gold);
+  outline: 2px solid var(--acc);
   outline-offset: 2px;
 }
 
@@ -625,9 +600,9 @@ input[type="range"].cueform-range:focus-visible {
 .sk {
   background: linear-gradient(
     100deg,
-    rgba(255, 255, 255, 0.04) 30%,
-    rgba(255, 255, 255, 0.10) 50%,
-    rgba(255, 255, 255, 0.04) 70%
+    color-mix(in srgb, var(--ink) 4%, transparent) 30%,
+    color-mix(in srgb, var(--ink) 10%, transparent) 50%,
+    color-mix(in srgb, var(--ink) 4%, transparent) 70%
   );
   background-size: 200% 100%;
   animation: cueform-shimmer var(--shimmer-dur) linear infinite;
@@ -661,7 +636,7 @@ html[data-hidden="1"] .sk {
 }
 
 .tr-row:not(.tr-row-active):hover {
-  background-color: rgba(255, 255, 255, 0.05);
+  background-color: color-mix(in srgb, var(--ink) 5%, transparent);
 }
 
 .tr-row:active {
@@ -669,7 +644,7 @@ html[data-hidden="1"] .sk {
 }
 
 .tr-row button:focus-visible {
-  outline: 2px solid var(--accent-gold);
+  outline: 2px solid var(--acc);
   outline-offset: -2px;
   border-radius: 8px;
 }
@@ -694,16 +669,11 @@ html[data-hidden="1"] .sk {
 
 .card-lift:hover {
   transform: translateY(-2px);
-  border-color: var(--border-strong);
+  border-color: var(--ink-3);
 }
 
 .card-lift:active {
   transform: scale(var(--press-scale));
-}
-
-/* Signal has no art-derived glow; the layer is kept inert so existing markup needs no change. */
-.art-glow {
-  display: none;
 }
 
 /* Play/pause icon morph (cross-rotate) */
@@ -765,55 +735,6 @@ html[data-hidden="1"] .sk {
 @media (min-width: 768px) {
   .np-sheet.np-dock {
     animation-name: cueform-panel-in;
-  }
-}
-
-/* Afterimage home hero: full-bleed current artwork fading into the canvas. */
-.home-hero {
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
-  background: var(--bg-canvas);
-}
-
-.home-hero__art {
-  position: absolute;
-  inset: 0 0 0 auto;
-  z-index: -2;
-  width: min(78%, 900px);
-  opacity: 0.9;
-}
-
-.home-hero::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background:
-    linear-gradient(90deg, var(--bg-canvas) 18%, rgba(22, 23, 25, 0.55) 52%, rgba(22, 23, 25, 0.1) 100%),
-    linear-gradient(0deg, var(--bg-canvas) 0%, transparent 38%);
-}
-
-/* Leave room for the two-row desktop player bar at compact desktop widths. */
-@media (min-width: 768px) and (max-width: 1023px) {
-  .home-hero {
-    padding-top: 20px;
-    padding-bottom: 20px;
-  }
-
-  .home-hero__content {
-    min-height: 216px;
-  }
-}
-
-@media (max-width: 767px) {
-  .home-hero__art {
-    width: 100%;
-    opacity: 0.55;
-  }
-
-  .home-hero::before {
-    background: linear-gradient(0deg, var(--bg-canvas) 8%, rgba(22, 23, 25, 0.45) 60%, rgba(22, 23, 25, 0.25) 100%);
   }
 }
 
@@ -889,4 +810,176 @@ html[data-reduce-motion="on"] .cf-card:active,
 html[data-reduce-motion="on"] .card-lift:hover,
 html[data-reduce-motion="on"] .card-lift:active {
   transform: none;
+}
+
+/* Headings: condensed and heavy (unlayered on purpose, so they win over font-* utilities). */
+h1,
+h2,
+h3,
+.cond {
+  font-stretch: 75%;
+  font-weight: 800;
+  letter-spacing: -0.008em;
+}
+
+main h2 {
+  font-size: 25px;
+  line-height: 1.05;
+}
+
+/* Android draws light or dark status icons from the device setting. When the app theme is the
+   other one, the strip behind them is painted so they stay readable. */
+html[data-platform="android"][data-statusbar="dark"] .pt-safe {
+  box-shadow: inset 0 env(safe-area-inset-top, 0px) 0 #101114;
+}
+
+html[data-platform="android"][data-statusbar="light"] .pt-safe {
+  box-shadow: inset 0 env(safe-area-inset-top, 0px) 0 #ffffff;
+}
+
+/* The tape */
+.tape-canvas {
+  touch-action: none;
+  cursor: grab;
+  outline-offset: -3px;
+}
+
+.tape-canvas:active {
+  cursor: grabbing;
+}
+
+.tape-strip.is-target {
+  box-shadow: inset 0 0 0 3px var(--acc);
+}
+
+.tape-strip.is-target .tape-canvas {
+  cursor: copy;
+}
+
+/* Two- and three-way switches */
+.seg {
+  display: inline-flex;
+  gap: 2px;
+  border-radius: 6px;
+  padding: 3px;
+}
+
+.seg button {
+  min-height: 32px;
+  border-radius: 4px;
+  padding: 0 11px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+.seg button:hover {
+  color: var(--ink);
+}
+
+.seg button[aria-pressed="true"],
+.seg button[aria-selected="true"] {
+  background: var(--acc);
+  color: var(--on-acc);
+}
+
+@media (pointer: coarse) {
+  .seg button {
+    min-height: 40px;
+  }
+}
+
+/* Top navigation */
+.topnav button {
+  position: relative;
+  height: 44px;
+  padding: 0 12px;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+.topnav button:hover,
+.topnav [aria-current] {
+  color: var(--ink);
+}
+
+.topnav [aria-current]::after {
+  content: "";
+  position: absolute;
+  bottom: 3px;
+  left: 50%;
+  width: 8px;
+  height: 8px;
+  background: var(--acc);
+  transform: translateX(-50%) rotate(45deg);
+}
+
+@media (max-width: 1120px) {
+  .topnav button {
+    padding: 0 8px;
+  }
+}
+
+/* Lyrics: the page takes the song's colours and the words are set large. */
+.words {
+  background: var(--g);
+  color: var(--i);
+  transition:
+    background-color 0.5s,
+    color 0.5s;
+}
+
+.words-line {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 54px minmax(0, 1fr);
+  align-items: baseline;
+  padding: 7px 0;
+  text-align: left;
+  font-size: clamp(27px, 3.3vw, 45px);
+  font-stretch: 75%;
+  font-weight: 750;
+  line-height: 1.08;
+  opacity: 0.62;
+  transition: opacity 0.25s;
+}
+
+.words-line small {
+  font-size: 14px;
+  font-stretch: 100%;
+  font-weight: 500;
+}
+
+.words-line:hover,
+.words-line[aria-current="true"] {
+  opacity: 1;
+}
+
+.words :focus-visible {
+  outline-color: var(--i);
+}
+
+/* Album, artist and playlist headers in the cover's colours */
+.flood {
+  background: var(--g);
+  color: var(--i);
+}
+
+.flood .v-btn,
+.flood .v-accent-btn {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--i) 14%, transparent);
+  color: var(--i);
+}
+
+.flood .v-accent-btn {
+  background: var(--i);
+  color: var(--g);
+}
+
+.flood :focus-visible {
+  outline-color: var(--i);
 }

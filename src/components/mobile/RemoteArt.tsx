@@ -36,7 +36,7 @@ export function RemoteArt({ kind, pluginId, id, className = '', iconClassName = 
   const showImg = url !== null && failed !== url;
   return (
     <span
-      className={`flex items-center justify-center overflow-hidden border border-[rgba(244,241,234,0.08)] bg-[#1C1B18] ${className}`}
+      className={`flex items-center justify-center overflow-hidden bg-soft ${className}`}
     >
       {showImg ? (
         <Art
@@ -47,7 +47,7 @@ export function RemoteArt({ kind, pluginId, id, className = '', iconClassName = 
           className="h-full w-full object-cover"
         />
       ) : (
-        <Music2 className={`${iconClassName} text-[#6D685E]`} strokeWidth={1.5} />
+        <Music2 className={`${iconClassName} text-ink-3`} strokeWidth={1.5} />
       )}
     </span>
   );

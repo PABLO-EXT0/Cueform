@@ -43,7 +43,7 @@ export function Waveform({ trackId, positionMs, durationMs, disabled, onSeek, on
       aria-valuemax={durationMs || 0}
       aria-valuenow={Math.round(shown)}
       aria-disabled={disabled || undefined}
-      className={`flex ${heightClass} w-full cursor-pointer items-center gap-[2px] outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent-gold,#D4AF6A)]`}
+      className={`flex ${heightClass} w-full cursor-pointer items-center gap-[2px] outline-none focus-visible:ring-2 focus-visible:ring-acc`}
       style={{ touchAction: 'none', opacity: disabled ? 0.4 : 1 }}
       onPointerDown={(e) => {
         if (disabled || !durationMs) return;
@@ -73,10 +73,10 @@ export function Waveform({ trackId, positionMs, durationMs, disabled, onSeek, on
         <i
           key={i}
           aria-hidden="true"
-          className="block min-h-[3px] flex-1 rounded-[2px]"
+          className="block min-h-[3px] flex-1"
           style={{
             height: `${Math.round(h * 100)}%`,
-            background: i < played ? 'var(--accent-gold, #D4AF6A)' : 'rgba(255, 255, 255, 0.16)',
+            background: i < played ? 'var(--acc)' : 'var(--line)',
           }}
         />
       ))}

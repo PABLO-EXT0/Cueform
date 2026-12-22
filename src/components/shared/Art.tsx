@@ -31,7 +31,7 @@ export function Art({ src, alt, loading = 'lazy', square = true, className, onEr
       data-art-box={yt ? '1' : '0'}
       className="relative block h-full w-full overflow-hidden"
     >
-      {!loaded && <span aria-hidden="true" className="absolute inset-0 bg-white/[0.04]" />}
+      {!loaded && <span aria-hidden="true" className="absolute inset-0 bg-ink/[0.04]" />}
       <img
         src={src}
         alt={alt}

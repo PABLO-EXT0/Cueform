@@ -1,23 +1,14 @@
 import { useQuery } from '@tanstack/react-query';
-import {
-  ArrowLeft,
-  Bookmark,
-  BookmarkCheck,
-  Disc,
-  Download,
-  Play,
-} from 'lucide-react';
+import { Disc, Download, Heart } from 'lucide-react';
 import { useEffect } from 'react';
 import { getAlbum, isTauriRuntime } from '../../services/tauri';
 import { useDownloadStore } from '../../stores/useDownloadStore';
 import { useLibraryStore } from '../../stores/useLibraryStore';
-import { usePlayerStore } from '../../stores/usePlayerStore';
 import { useSettingsStore } from '../../stores/useSettingsStore';
 import type { Album } from '../../types';
-import { formatDurationMs } from './format';
-import { SelectTracksButton } from './BulkSelectionBar';
+import { formatSpan } from '../tape/tapeMath';
+import { CollectionActions, CollectionHeader } from './Collection';
 import { TrackRow } from './TrackRow';
-import { Art } from './Art';
 import { SkeletonRow } from './Skeleton';
 
 export interface AlbumDetailViewProps {
@@ -34,7 +25,6 @@ export function AlbumDetailView({
   initialAlbum,
   onBack,
 }: AlbumDetailViewProps) {
-  const play = usePlayerStore((s) => s.play);
   const toggleSaveAlbum = useLibraryStore((s) => s.toggleSaveAlbum);
   const isSaved = useLibraryStore((s) =>
     s.savedAlbums.some((a) => a.pluginId === pluginId && a.id === albumId),
@@ -63,137 +53,80 @@ export function AlbumDetailView({
   const album = albumQuery.data?.album ?? initialAlbum;
   const tracks = albumQuery.data?.tracks ?? [];
   const totalDurationMs = tracks.reduce((sum, t) => sum + t.durationMs, 0);
+  const count = tracks.length || album?.trackCount || 0;
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6 p-4 md:p-6">
-      <button
-        type="button"
-        onClick={onBack}
-        className="inline-flex min-h-[40px] items-center gap-2 rounded-full border border-[rgba(244,241,234,0.08)] bg-[#131210] px-3.5 py-2 text-sm font-medium text-[#F4F1EA] transition-colors hover:bg-[#1C1B18]"
+    <div>
+      <CollectionHeader
+        artworkUrl={album?.artworkUrl}
+        seed={albumId}
+        title={album?.title ?? 'Loading album'}
+        fallback={<Disc className="h-16 w-16" strokeWidth={1.5} />}
+        onBack={onBack}
+        loadTracks={() => tracks}
+        meta={
+          <p>
+            {album && <b>{album.artists.join(', ')}</b>}
+            {album?.releaseYear ? `, ${album.releaseYear}` : ''}
+            {album ? '. ' : ''}
+            {count} {count === 1 ? 'song' : 'songs'}
+            {totalDurationMs > 0 ? `, ${formatSpan(totalDurationMs)}` : ''}
+          </p>
+        }
       >
-        <ArrowLeft className="h-4 w-4" strokeWidth={1.5} />
-        <span>Back</span>
-      </button>
-
-      {/* Album header */}
-      <div className="flex flex-col gap-5 rounded-[var(--r-card)] border border-[rgba(244,241,234,0.08)] bg-[#131210] p-4 sm:flex-row sm:items-end sm:p-6">
-        <div className="mx-auto flex h-44 w-44 shrink-0 items-center justify-center overflow-hidden rounded-[10px] border border-[rgba(244,241,234,0.08)] bg-[#1C1B18] sm:mx-0 sm:h-48 sm:w-48">
-          {album?.artworkUrl ? (
-            <Art
-              src={album.artworkUrl}
-              alt={album.title}
-              className="h-full w-full object-cover"
-            />
-          ) : (
-            <Disc className="h-12 w-12 text-[#6D685E]" strokeWidth={1.5} />
-          )}
-        </div>
-
-        <div className="min-w-0 flex-1 space-y-3 text-center sm:text-left">
-          <div className="space-y-1">
-            <p className="text-xs font-medium text-[#ff783c]">Album</p>
-            <h1 className="text-2xl font-semibold tracking-tight text-[#F4F1EA] md:text-3xl">
-              {album?.title ?? 'Loading album'}
-            </h1>
-            {album && (
-              <p className="text-sm font-medium text-[#A09A8E]">
-                {album.artists.join(', ')}
-              </p>
-            )}
-            <p className="text-xs tabular-nums text-[#6D685E]">
-              {[
-                album?.releaseYear ? String(album.releaseYear) : null,
-                `${tracks.length || album?.trackCount || 0} tracks`,
-                totalDurationMs > 0 ? formatDurationMs(totalDurationMs) : null,
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
+        <CollectionActions tracks={tracks}>
+          {album && (
             <button
               type="button"
+              aria-label="Download album"
               disabled={tracks.length === 0}
-              onClick={() => void play(tracks[0], tracks)}
-              className="inline-flex min-h-[40px] items-center gap-2 rounded-full bg-[#ff783c] px-5 py-2 text-sm font-semibold text-[#161719] transition-colors hover:bg-[#ff8f5c] disabled:opacity-40"
+              onClick={() =>
+                void downloadPlaylist(
+                  {
+                    id: album.id,
+                    pluginId: album.pluginId,
+                    title: album.title,
+                    artworkUrl: album.artworkUrl,
+                    owner: album.artists.join(', '),
+                    trackCount: tracks.length,
+                  },
+                  tracks,
+                  downloadQuality,
+                )
+              }
+              className="v-btn tp-btn"
             >
-              <Play className="h-4 w-4 fill-current" strokeWidth={1.5} />
-              <span>Play all</span>
+              <Download className="h-4 w-4" />
+              <span>Download</span>
             </button>
+          )}
+          {album && (
+            <button
+              type="button"
+              aria-pressed={isSaved}
+              onClick={() => void toggleSaveAlbum(album)}
+              className="v-btn tp-btn"
+            >
+              <Heart className={`h-4 w-4 ${isSaved ? 'fill-current' : ''}`} />
+              <span>{isSaved ? 'Saved' : 'Save'}</span>
+            </button>
+          )}
+        </CollectionActions>
+      </CollectionHeader>
 
-            {album && (
-              <button
-                type="button"
-                aria-pressed={isSaved}
-                onClick={() => void toggleSaveAlbum(album)}
-                className={`inline-flex min-h-[40px] items-center gap-2 rounded-full border px-4 py-2 text-sm font-medium transition-colors ${
-                  isSaved
-                    ? 'border-[rgba(255,120,60,0.36)] bg-[rgba(255,120,60,0.14)] text-[#ff783c]'
-                    : 'border-[rgba(244,241,234,0.08)] bg-[#1C1B18] text-[#F4F1EA] hover:bg-[#24221E]'
-                }`}
-              >
-                {isSaved ? (
-                  <BookmarkCheck className="h-4 w-4" strokeWidth={1.5} />
-                ) : (
-                  <Bookmark className="h-4 w-4" strokeWidth={1.5} />
-                )}
-                <span>{isSaved ? 'Saved' : 'Save'}</span>
-              </button>
-            )}
-
-            {album && (
-              <button
-                type="button"
-                disabled={tracks.length === 0}
-                onClick={() =>
-                  void downloadPlaylist(
-                    {
-                      id: album.id,
-                      pluginId: album.pluginId,
-                      title: album.title,
-                      artworkUrl: album.artworkUrl,
-                      owner: album.artists.join(', '),
-                      trackCount: tracks.length,
-                    },
-                    tracks,
-                    downloadQuality,
-                  )
-                }
-                className="inline-flex min-h-[40px] items-center gap-2 rounded-full border border-[rgba(244,241,234,0.08)] bg-[#1C1B18] px-4 py-2 text-sm font-medium text-[#F4F1EA] transition-colors hover:bg-[#24221E] disabled:opacity-40"
-              >
-                <Download className="h-4 w-4" strokeWidth={1.5} />
-                <span>Download album</span>
-              </button>
-            )}
-
-            <SelectTracksButton tracks={tracks} />
-          </div>
-        </div>
-      </div>
-
-      {/* Tracklist */}
-      <section className="space-y-2">
+      <section className="tp-page">
         {albumQuery.isLoading ? (
           <SkeletonRow count={6} />
         ) : albumQuery.isError ? (
-          <p className="rounded-[var(--r-row)] border border-[rgba(217,107,107,0.35)] bg-[rgba(217,107,107,0.1)] px-4 py-3 text-sm text-[#D96B6B]">
+          <p role="alert" className="py-3 text-sm text-bad">
             {(albumQuery.error as Error).message}
           </p>
         ) : tracks.length === 0 ? (
-          <p className="rounded-[var(--r-card)] border border-[rgba(244,241,234,0.08)] bg-[#131210] px-4 py-8 text-center text-sm text-[#A09A8E]">
-            No tracks returned for this album
-          </p>
+          <p className="py-8 text-sm text-ink-2">No tracks returned for this album</p>
         ) : (
-          <div className="rounded-[var(--r-card)] border border-[rgba(244,241,234,0.08)] bg-[#131210] p-2">
+          <div className="tp-lines">
             {tracks.map((track, idx) => (
-              <TrackRow
-                key={`${track.pluginId}:${track.id}:${idx}`}
-                track={track}
-                queue={tracks}
-                index={idx}
-                showArtwork={false}
-              />
+              <TrackRow key={`${track.pluginId}:${track.id}:${idx}`} track={track} queue={tracks} />
             ))}
           </div>
         )}

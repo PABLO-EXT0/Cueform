@@ -78,10 +78,10 @@ export function RemoteQrScanner({ onScan, onCancel }: RemoteQrScannerProps) {
   }, [onScan]);
 
   return (
-    <div className="space-y-3 rounded-[8px] border border-[rgba(244,241,234,0.08)] bg-[#0E0D0B] p-4 text-center text-sm text-[#A09A8E]">
+    <div className="space-y-3 rounded-md bg-soft p-4 text-center text-sm text-ink-2">
       {state === "starting" && (
         <Loader2
-          className="mx-auto h-5 w-5 animate-spin text-[#D4AF6A]"
+          className="mx-auto h-5 w-5 animate-spin text-acc"
           strokeWidth={1.5}
         />
       )}
@@ -98,7 +98,7 @@ export function RemoteQrScanner({ onScan, onCancel }: RemoteQrScannerProps) {
       <button
         type="button"
         onClick={onCancel}
-        className="rounded-[8px] border border-[rgba(244,241,234,0.08)] bg-[#1C1B18] px-3 py-2 text-xs font-medium text-[#F4F1EA] active:bg-[#24221E]"
+        className="v-btn min-h-11 bg-canvas !text-sm"
       >
         {state === "unavailable" ? "Enter manually" : "Cancel"}
       </button>

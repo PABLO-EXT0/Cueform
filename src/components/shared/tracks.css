@@ -1,0 +1,16 @@
+/* Song rows: flat, separated by thin lines. */
+.tr-row.tk-row { border-radius: 0; border-top: 1px solid var(--line); user-select: none; -webkit-user-select: none; }
+.tr-row.tk-row:hover,
+.tr-row.tk-row.tr-row-active:hover { background-color: var(--soft); }
+.tr-row.tk-row.tk-selected { background-color: color-mix(in srgb, var(--acc) 14%, var(--canvas)); }
+
+.tk-icon {
+  display: inline-flex; min-width: 44px; height: 44px; flex-shrink: 0; align-items: center; justify-content: center;
+  border-radius: 6px; color: var(--ink-2);
+}
+.tk-icon:hover:not(:disabled) { background-color: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink); }
+.tk-icon:disabled { opacity: 0.35; }
+.tk-icon.text-acc, .tk-icon.text-acc:hover { color: var(--acc); }
+@media (min-width: 768px) {
+  .tk-icon { min-width: 36px; height: 36px; }
+}

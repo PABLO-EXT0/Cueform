@@ -1,6 +1,8 @@
 import { Shuffle } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { usePlayerStore } from '../../stores/usePlayerStore';
+import { useSettingsStore } from '../../stores/useSettingsStore';
+import { playheadMs } from '../tape/playhead';
 import { clearPlayedLocal, restoreRemovedLocal, saveQueueAsLocalPlaylist } from '../../stores/localQueueActions';
 import { QueueList } from './QueueList';
 import { TrackArt } from './TrackArt';
@@ -17,6 +19,14 @@ export function QueuePanel({ compact = false, headerActions }: { compact?: boole
 
   const shuffle = usePlayerStore((s) => s.playback.shuffle);
   const toggleShuffle = usePlayerStore((s) => s.toggleShuffle);
+  const speed = useSettingsStore((s) => s.playbackSpeed);
+
+  // The clock times move on their own, so the list is redrawn now and then.
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setTick((n) => n + 1), 15_000);
+    return () => clearInterval(t);
+  }, []);
 
   const activeIndex =
     queueIndex ??
@@ -28,7 +38,9 @@ export function QueuePanel({ compact = false, headerActions }: { compact?: boole
     <QueueList
       queue={queue}
       currentIndex={activeIndex >= 0 ? activeIndex : null}
-      positionMs={0}
+      positionMs={playheadMs()}
+      speed={speed}
+      shuffle={shuffle}
       compact={compact}
       headerActions={
         headerActions ??

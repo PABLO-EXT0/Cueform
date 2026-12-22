@@ -8,11 +8,6 @@ import { ActionSheet } from '../shared/ActionSheet';
 
 export const SLEEP_PRESETS = [15, 30, 45, 60, 90] as const;
 
-const chip =
-  'press flex h-12 min-w-0 flex-1 flex-col items-center justify-center rounded-2xl border transition-colors disabled:opacity-40';
-const chipOff = 'border-[rgba(244,241,234,0.08)] bg-[#131210] text-[#A09A8E]';
-const chipOn = 'border-[rgba(212,175,106,0.36)] bg-[rgba(212,175,106,0.14)] text-[#D4AF6A]';
-
 interface RemoteTrackActionsProps {
   lyricsOpen?: boolean;
   onToggleLyrics?: () => void;
@@ -20,7 +15,7 @@ interface RemoteTrackActionsProps {
   onToggleVolume?: () => void;
 }
 
-/** Chips row under the transport: like, add to playlist, sleep timer, lyrics, volume. */
+/** Actions row under the transport: like, add to playlist, sleep timer, lyrics, volume. */
 export function RemoteTrackActions({
   lyricsOpen = false,
   onToggleLyrics,
@@ -40,7 +35,7 @@ export function RemoteTrackActions({
 
   return (
     <div className="shrink-0">
-      <div className="flex items-stretch gap-2">
+      <div className="np-actions !grid-cols-5">
         <button
           type="button"
           aria-label={liked ? 'Unlike' : 'Like'}
@@ -50,9 +45,10 @@ export function RemoteTrackActions({
             pulse('tap');
             void setLike(!liked);
           }}
-          className={`${chip} ${liked ? chipOn : chipOff}`}
+          className="press disabled:opacity-40"
         >
           <Heart className="h-5 w-5" strokeWidth={1.6} fill={liked ? 'currentColor' : 'none'} />
+          <span>Like</span>
         </button>
         <button
           type="button"
@@ -62,9 +58,10 @@ export function RemoteTrackActions({
             pulse('sheet');
             setPanel('playlist');
           }}
-          className={`${chip} ${chipOff}`}
+          className="press disabled:opacity-40"
         >
-          <ListPlus className="h-5 w-5" strokeWidth={1.6} />
+          <ListPlus className="h-5 w-5" strokeWidth={1.8} />
+          <span>Playlist</span>
         </button>
         <button
           type="button"
@@ -74,28 +71,30 @@ export function RemoteTrackActions({
             pulse('sheet');
             setPanel('sleep');
           }}
-          className={`${chip} ${sleepLabel ? chipOn : chipOff}`}
+          className="press"
         >
           <Moon className="h-5 w-5" strokeWidth={1.6} />
-          {sleepLabel && <span className="-mt-0.5 max-w-full truncate text-[9px] tabular-nums leading-none">{sleepLabel}</span>}
+          <span className="max-w-full truncate tabular-nums">{sleepLabel || 'Sleep'}</span>
         </button>
         <button
           type="button"
           aria-label="Lyrics"
           aria-pressed={lyricsOpen}
           onClick={onToggleLyrics}
-          className={`${chip} ${lyricsOpen ? chipOn : chipOff}`}
+          className="press"
         >
-          <Mic2 className="h-5 w-5" strokeWidth={1.6} />
+          <Mic2 className="h-5 w-5" strokeWidth={1.8} />
+          <span>Lyrics</span>
         </button>
         <button
           type="button"
           aria-label="Volume"
           aria-pressed={volumeOpen}
           onClick={onToggleVolume}
-          className={`${chip} ${volumeOpen ? chipOn : chipOff}`}
+          className="press"
         >
-          <Volume2 className="h-5 w-5" strokeWidth={1.6} />
+          <Volume2 className="h-5 w-5" strokeWidth={1.8} />
+          <span>Volume</span>
         </button>
       </div>
 
@@ -103,7 +102,7 @@ export function RemoteTrackActions({
 
       {panel === 'sleep' && (
         <ActionSheet label="Sleep timer" onClose={close}>
-          <h3 className="px-2 pb-2 text-base font-semibold text-[#F4F1EA]">Sleep timer</h3>
+          <h3 className="px-2 pb-2 text-base font-semibold text-ink">Sleep timer</h3>
           <div className="flex flex-wrap gap-2 px-1 pb-2">
             {SLEEP_PRESETS.map((m) => (
               <button
@@ -113,7 +112,7 @@ export function RemoteTrackActions({
                   void setSleepTimer(m);
                   close();
                 }}
-                className="press min-h-11 rounded-full border border-[rgba(244,241,234,0.14)] px-4 text-sm text-[#F4F1EA] active:bg-[#24221E]"
+                className="press min-h-11 rounded-md bg-soft px-4 text-sm font-semibold text-ink active:bg-soft-2"
               >
                 {m} min
               </button>
@@ -124,7 +123,7 @@ export function RemoteTrackActions({
                 void setSleepTimer('endOfTrack');
                 close();
               }}
-              className="press min-h-11 rounded-full border border-[rgba(244,241,234,0.14)] px-4 text-sm text-[#F4F1EA] active:bg-[#24221E]"
+              className="press min-h-11 rounded-md bg-soft px-4 text-sm font-semibold text-ink active:bg-soft-2"
             >
               End of track
             </button>
@@ -135,7 +134,7 @@ export function RemoteTrackActions({
                   void cancelSleepTimer();
                   close();
                 }}
-                className="press flex min-h-11 items-center gap-1 rounded-full px-4 text-sm text-[#D96B6B] active:bg-[#24221E]"
+                className="press flex min-h-11 items-center gap-1 rounded-md px-4 text-sm text-bad active:bg-soft-2"
               >
                 <X className="h-4 w-4" strokeWidth={1.5} />
                 Cancel timer

@@ -24,7 +24,7 @@ export function LocalPlaylistPicker({ track, onClose }: { track: Track; onClose:
 
   return (
     <ActionSheet label="Add to playlist" onClose={onClose}>
-      <h3 className="px-2 pb-2 text-base font-semibold text-[#F4F1EA]">Add to playlist</h3>
+      <h3 className="px-2 pb-2 text-base font-semibold text-ink">Add to playlist</h3>
       <form
         className="flex items-center gap-2 px-1 pb-2"
         onSubmit={async (e) => {
@@ -46,7 +46,7 @@ export function LocalPlaylistPicker({ track, onClose }: { track: Track; onClose:
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           placeholder="New playlist name"
-          className="v-input min-h-11 min-w-0 flex-1 px-4 text-sm placeholder:text-[#6D685E]"
+          className="v-input min-h-11 min-w-0 flex-1 px-4 text-sm placeholder:text-ink-3"
         />
         <button type="submit" disabled={!title.trim() || busy} className="v-btn v-btn-primary min-h-11 px-4 text-sm">
           <Plus className="h-4 w-4" strokeWidth={1.8} />
@@ -54,7 +54,7 @@ export function LocalPlaylistPicker({ track, onClose }: { track: Track; onClose:
         </button>
       </form>
       {userPlaylists.length === 0 ? (
-        <p className="p-3 text-sm text-[#6D685E]">No playlists yet. Create one above.</p>
+        <p className="p-3 text-sm text-ink-3">No playlists yet. Create one above.</p>
       ) : (
         <ul>
           {userPlaylists.map((p) => (
@@ -66,13 +66,13 @@ export function LocalPlaylistPicker({ track, onClose }: { track: Track; onClose:
                   await addTrackToPlaylist(p.id, track);
                   done(p.title, p.id);
                 }}
-                className="press flex min-h-[52px] w-full items-center justify-between rounded-[var(--r-row)] px-4 text-left text-base text-[#F4F1EA] hover:bg-[#24221E] active:bg-[#24221E] md:min-h-[44px] md:text-sm"
+                className="press flex min-h-[52px] w-full items-center justify-between rounded-[var(--r-row)] px-4 text-left text-base text-ink hover:bg-soft-2 active:bg-soft-2 md:min-h-[44px] md:text-sm"
               >
                 <span className="truncate">{p.title}</span>
                 {addedId === p.id ? (
-                  <Check className="h-4 w-4 shrink-0 text-[#D4AF6A]" strokeWidth={1.8} />
+                  <Check className="h-4 w-4 shrink-0 text-acc" strokeWidth={1.8} />
                 ) : (
-                  <span className="ml-3 shrink-0 text-xs tabular-nums text-[#6D685E]">{p.trackCount}</span>
+                  <span className="ml-3 shrink-0 text-xs tabular-nums text-ink-3">{p.trackCount}</span>
                 )}
               </button>
             </li>

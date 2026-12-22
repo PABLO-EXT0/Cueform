@@ -1,0 +1,351 @@
+.tp-page {
+  padding: 8px 16px 28px;
+}
+
+.tp-h1 {
+  font-size: 42px;
+  line-height: 1.02;
+  overflow-wrap: anywhere;
+}
+
+.tp-sub {
+  margin-top: 9px;
+  font-size: 17px;
+  color: var(--ink-2);
+}
+
+/* .v-btn is set in 12px; these screens use the larger control. */
+.v-btn.tp-btn {
+  min-height: 44px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.v-btn.tp-btn:not(.v-btn-primary) {
+  border-color: transparent;
+}
+
+.tp-icon {
+  display: inline-flex;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--r-ctl);
+  color: var(--ink-2);
+}
+
+.tp-icon:hover:not(:disabled) {
+  background: var(--soft);
+  color: var(--ink);
+}
+
+/* Covers in a sideways row, bleeding to the page edge */
+.tp-covers {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 148px;
+  gap: 14px;
+  overflow-x: auto;
+  margin: 0 -16px;
+  padding: 3px 16px;
+  scroll-padding-left: 16px;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+}
+
+.tp-covers::-webkit-scrollbar {
+  display: none;
+}
+
+.tp-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 20px 14px;
+}
+
+.tp-cover {
+  position: relative;
+  min-width: 0;
+  scroll-snap-align: start;
+}
+
+.tp-cover-art {
+  display: flex;
+  aspect-ratio: 1;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--soft);
+}
+
+/* Sits in the art's bottom corner: the art is square, so its height is the card's width. */
+.tp-cover-play {
+  position: absolute;
+  right: 8px;
+  top: 0;
+  display: grid;
+  width: 44px;
+  height: 44px;
+  margin-top: calc(100% - 52px);
+  place-items: center;
+  border-radius: 50%;
+  background: #fff;
+  color: #0b0b0c;
+  transition: opacity 0.15s;
+}
+
+/* Quick picks: columns of rows */
+.tp-cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(330px, 100%), 1fr));
+  column-gap: 28px;
+}
+
+.tp-row {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+  padding: 7px 0;
+  border-top: 1px solid var(--line);
+}
+
+/* Track rows separated by lines, without a box around them */
+.tp-lines > .tr-row,
+.tp-lines > .tr-row:hover {
+  border-width: 1px 0 0;
+  border-color: var(--line);
+  border-radius: 0;
+}
+
+/* Album, artist and playlist header */
+.tp-head {
+  padding: 12px 16px 22px;
+}
+
+.tp-head-main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 18px;
+  margin-top: 12px;
+}
+
+.tp-head-art {
+  display: flex;
+  width: 170px;
+  height: 170px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 4px;
+  box-shadow: 0 18px 40px -16px rgba(0, 0, 0, 0.6);
+}
+
+.tp-head .v-btn.tp-btn:not(.v-btn-primary),
+.tp-head .tp-actions button {
+  min-height: 44px;
+  border: 0;
+  border-radius: var(--r-ctl);
+  background: color-mix(in srgb, var(--i) 14%, transparent);
+  padding: 0 16px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--i);
+}
+
+.tp-head .tp-actions .v-accent-btn {
+  background: var(--i);
+  color: var(--g);
+}
+
+.tp-head .tp-actions svg {
+  color: inherit;
+}
+
+.tp-head button:disabled {
+  opacity: 0.5;
+}
+
+@media (min-width: 768px) {
+  .tp-page {
+    padding: 14px 28px 28px;
+  }
+
+  .tp-h1 {
+    font-size: clamp(42px, 4.4vw, 56px);
+  }
+
+  .tp-covers {
+    grid-auto-columns: clamp(150px, 15.3vw, 214px);
+    margin: 0 -28px;
+    padding: 3px 28px;
+    scroll-padding-left: 28px;
+  }
+
+  .tp-head {
+    padding: 16px 28px 30px;
+  }
+
+  .tp-head-main {
+    flex-direction: row;
+    align-items: flex-end;
+    gap: 30px;
+  }
+
+  .tp-head-art {
+    width: clamp(130px, 19vw, 240px);
+    height: clamp(130px, 19vw, 240px);
+  }
+}
+
+@media (hover: hover) and (min-width: 768px) {
+  .tp-cover-play {
+    opacity: 0;
+  }
+
+  .tp-cover:hover .tp-cover-play,
+  .tp-cover-play:focus-visible {
+    opacity: 1;
+  }
+}
+
+/* Plugins: the line a song passes along */
+.tp-path {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 18px 0 8px;
+}
+
+.tp-path::before {
+  content: "";
+  position: absolute;
+  top: 10px;
+  bottom: 10px;
+  left: 10px;
+  width: 4px;
+  background: var(--ink);
+}
+
+.tp-stop {
+  position: relative;
+  padding: 0 0 22px 44px;
+}
+
+.tp-stop::before {
+  content: "";
+  position: absolute;
+  top: 4px;
+  left: 2px;
+  width: 20px;
+  height: 20px;
+  background: var(--acc);
+  outline: 5px solid var(--canvas);
+  transform: rotate(45deg);
+}
+
+.tp-stop[data-off="true"]::before {
+  background: var(--canvas);
+  box-shadow: inset 0 0 0 4px var(--ink);
+}
+
+/* Four across only where four names and switches fit */
+@media (min-width: 900px) {
+  .tp-path {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 22px;
+    margin-top: 28px;
+  }
+
+  .tp-path::before {
+    top: 13px;
+    right: 0;
+    bottom: auto;
+    left: 0;
+    width: auto;
+    height: 4px;
+  }
+
+  .tp-stop {
+    padding: 44px 0 0;
+  }
+
+  .tp-stop::before {
+    top: 5px;
+  }
+
+  .tp-stop > p {
+    min-height: 42px;
+  }
+}
+
+.tp-switch {
+  display: inline-flex;
+  width: 50px;
+  height: 44px;
+  flex: none;
+  align-items: center;
+}
+
+.tp-switch > span {
+  position: relative;
+  width: 50px;
+  height: 30px;
+  border-radius: 15px;
+  background: var(--soft-2);
+}
+
+.tp-switch > span::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--canvas);
+  transition: transform var(--dur-fast);
+}
+
+.tp-switch[aria-checked="true"] > span {
+  background: var(--acc);
+}
+
+.tp-switch[aria-checked="true"] > span::after {
+  background: var(--on-acc);
+  transform: translateX(20px);
+}
+
+.tp-switch:disabled {
+  opacity: 0.5;
+}
+
+.tp-input {
+  min-height: 44px;
+  width: 100%;
+  padding: 0 12px;
+  font-size: 15px;
+}
+
+.tp-dialog {
+  max-height: 90vh;
+  width: 100%;
+  max-width: 448px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sheet) var(--r-sheet) 0 0;
+  background: var(--canvas);
+  padding: 20px;
+}
+
+@media (min-width: 640px) {
+  .tp-dialog {
+    border-radius: var(--r-sheet);
+  }
+}

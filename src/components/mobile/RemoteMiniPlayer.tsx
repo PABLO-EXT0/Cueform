@@ -20,7 +20,7 @@ export function RemoteMiniPlayer({ onOpen }: { onOpen: () => void }) {
     <MiniPlayer
       title={track.title}
       subtitle={track.artists.join(', ')}
-      art={<RemoteArt kind="current" id={track.id} className="h-11 w-11 shrink-0 rounded-[10px]" />}
+      art={<RemoteArt kind="current" id={track.id} className="h-11 w-11 shrink-0 rounded" />}
       playing={isPlaying}
       loading={snapshot.playback.status === 'loading'}
       progressPct={durationMs ? (positionMs / durationMs) * 100 : 0}

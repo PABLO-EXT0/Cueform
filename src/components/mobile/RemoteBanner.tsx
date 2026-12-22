@@ -26,10 +26,10 @@ export function RemoteBanner() {
     return (
       <div
         role="alert"
-        className="flex flex-wrap items-center justify-between gap-2 border-b border-[rgba(217,107,107,0.4)] bg-[#131210] px-4 py-1 text-xs text-[#F4F1EA]"
+        className="flex flex-wrap items-center justify-between gap-2 bg-soft py-1 pl-4 pr-2 text-xs text-ink"
       >
         <span className="flex min-w-0 items-center gap-2">
-          <WifiOff className="h-3.5 w-3.5 shrink-0 text-[#D96B6B]" strokeWidth={1.5} />
+          <WifiOff className="h-3.5 w-3.5 shrink-0 text-bad" strokeWidth={1.5} />
           <span>Re-pair needed: {pc} no longer accepts this phone.</span>
         </span>
         <button
@@ -38,7 +38,7 @@ export function RemoteBanner() {
             setMode('phone');
             setActiveTab('settings');
           }}
-          className="rounded-[6px] bg-[#F4F1EA] px-2 py-1 text-[11px] font-semibold text-[#0A0A09] active:bg-[#EAE5DA]"
+          className="v-btn v-btn-primary min-h-11 !text-sm"
         >
           Re-pair
         </button>
@@ -52,15 +52,15 @@ export function RemoteBanner() {
   return (
     <div
       role="status"
-      className="flex flex-nowrap items-center justify-between gap-2 border-b border-[rgba(212,175,106,0.3)] bg-[#131210] px-4 py-1 text-xs text-[#F4F1EA]"
+      className="flex flex-nowrap items-center justify-between gap-2 bg-soft py-1 pl-4 pr-2 text-xs text-ink"
     >
       <span className="flex min-w-0 items-center gap-2">
         {connected ? (
-          <Monitor className="h-3.5 w-3.5 shrink-0 text-[#D4AF6A]" strokeWidth={1.5} />
+          <Monitor className="h-3.5 w-3.5 shrink-0 text-acc" strokeWidth={1.5} />
         ) : trying ? (
-          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[#D4A359]" strokeWidth={1.5} />
+          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-warn" strokeWidth={1.5} />
         ) : (
-          <WifiOff className="h-3.5 w-3.5 shrink-0 text-[#D96B6B]" strokeWidth={1.5} />
+          <WifiOff className="h-3.5 w-3.5 shrink-0 text-bad" strokeWidth={1.5} />
         )}
         <span className={connected ? 'sr-only truncate min-[400px]:not-sr-only' : 'truncate'}>
           {connected
@@ -77,7 +77,7 @@ export function RemoteBanner() {
           <button
             type="button"
             onClick={() => void retry()}
-            className="rounded-[6px] border border-[rgba(244,241,234,0.08)] px-2 py-0.5 text-[11px] text-[#A09A8E] active:bg-[#1C1B18]"
+            className="min-h-11 rounded-md px-2 text-sm font-semibold text-ink active:bg-soft-2"
           >
             Retry
           </button>
@@ -87,7 +87,7 @@ export function RemoteBanner() {
             type="button"
             aria-label="Cancel remote connection"
             onClick={() => disconnect()}
-            className="rounded-full border border-[rgba(217,107,107,0.4)] bg-[rgba(217,107,107,0.14)] px-2 py-0.5 text-[11px] font-semibold text-[#F4F1EA] active:bg-[rgba(217,107,107,0.25)]"
+            className="min-h-11 rounded-md px-2 text-sm font-semibold text-bad active:bg-soft-2"
           >
             Cancel
           </button>
@@ -95,28 +95,24 @@ export function RemoteBanner() {
         <span
           role="group"
           aria-label="Playback target"
-          className="flex min-w-0 overflow-hidden rounded-[6px] border border-[rgba(244,241,234,0.08)]"
+          className="seg min-w-0 bg-canvas"
         >
           <button
             type="button"
             aria-pressed={mode === 'phone'}
             onClick={() => setMode('phone')}
-            className={`flex min-w-0 items-center gap-1 px-2 py-0.5 text-[11px] ${
-              mode === 'phone' ? 'bg-[#1C1B18] text-[#D4AF6A]' : 'text-[#A09A8E]'
-            }`}
+            className="flex !min-h-11 min-w-0 items-center gap-1"
           >
-            <Smartphone className="h-3 w-3" strokeWidth={1.5} />
+            <Smartphone className="hidden h-4 w-4 min-[400px]:block" strokeWidth={1.8} />
             <span className="truncate">This phone</span>
           </button>
           <button
             type="button"
             aria-pressed={mode === 'remote'}
             onClick={() => setMode('remote')}
-            className={`flex min-w-0 items-center gap-1 px-2 py-0.5 text-[11px] ${
-              mode === 'remote' ? 'bg-[#1C1B18] text-[#D4AF6A]' : 'text-[#A09A8E]'
-            }`}
+            className="flex !min-h-11 min-w-0 items-center gap-1"
           >
-            <Monitor className="h-3 w-3" strokeWidth={1.5} />
+            <Monitor className="hidden h-4 w-4 min-[400px]:block" strokeWidth={1.8} />
             <span className="max-w-[8.5rem] truncate">Control {pc}</span>
           </button>
         </span>

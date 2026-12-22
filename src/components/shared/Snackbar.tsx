@@ -17,14 +17,14 @@ export function Snackbar({ message, actionLabel, onAction, onDismiss, durationMs
   return (
     <div
       role="status"
-      className="rise pointer-events-auto mx-3 flex min-h-12 items-center justify-between gap-3 rounded-[var(--r-row)] border border-[rgba(244,241,234,0.14)] bg-[#24221E] px-4 text-sm text-[#F4F1EA] shadow-[var(--shadow-pop)]"
+      className="rise pointer-events-auto mx-3 flex min-h-12 items-center justify-between gap-3 rounded-[var(--r-row)] border border-ink/[0.14] bg-soft-2 px-4 text-sm text-ink"
     >
       <span className="min-w-0 truncate">{message}</span>
       {actionLabel && onAction && (
         <button
           type="button"
           onClick={onAction}
-          className="shrink-0 py-3 text-sm font-semibold uppercase tracking-wide text-[#D4AF6A] active:opacity-60"
+          className="shrink-0 py-3 text-sm font-semibold text-acc active:opacity-60"
         >
           {actionLabel}
         </button>

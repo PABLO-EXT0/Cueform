@@ -1,0 +1,241 @@
+.settings {
+  max-width: 1080px;
+  padding: 12px 16px 40px;
+}
+
+.settings h1 {
+  font-size: 42px;
+  line-height: 1;
+}
+
+.set-layout {
+  margin-top: 20px;
+}
+
+@media (min-width: 768px) {
+  .settings {
+    padding: 16px 28px 48px;
+  }
+
+  .settings h1 {
+    font-size: 56px;
+  }
+
+  .set-layout {
+    display: grid;
+    grid-template-columns: 170px minmax(0, 1fr);
+    gap: 40px;
+    align-items: start;
+  }
+}
+
+.set-nav {
+  position: sticky;
+  top: 12px;
+  display: flex;
+  flex-direction: column;
+}
+
+.set-nav button {
+  min-height: 38px;
+  text-align: left;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.set-nav button:hover {
+  color: var(--ink);
+}
+
+.set-section {
+  min-width: 0;
+  margin-bottom: 40px;
+  scroll-margin-top: 12px;
+}
+
+.set-section h2 {
+  font-size: 25px;
+  line-height: 1.05;
+}
+
+.set-section > h2 {
+  padding-bottom: 8px;
+  outline-offset: 4px;
+}
+
+.set-toggle {
+  display: flex;
+  width: 100%;
+  min-height: 56px;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  text-align: left;
+  border-top: 1px solid var(--line);
+}
+
+.set-section h3 {
+  font-size: 20px;
+  line-height: 1.1;
+  padding: 24px 0 6px;
+}
+
+.set-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  min-height: 56px;
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+}
+
+/* The words keep a readable width, so a wide control drops under them instead of squeezing them. */
+.set-text {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.set-label {
+  display: block;
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.set-hint {
+  display: block;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--ink-2);
+}
+
+.set-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.set-switch {
+  display: inline-flex;
+  flex: none;
+  height: 44px;
+  width: 50px;
+  align-items: center;
+}
+
+.set-switch > span {
+  position: relative;
+  width: 50px;
+  height: 30px;
+  border-radius: 15px;
+  background: var(--soft-2);
+  border: 1px solid var(--line);
+}
+
+.set-switch > span::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  transition: transform var(--dur-fast) var(--ease-cueform);
+}
+
+.set-switch[aria-checked="true"] > span {
+  background: var(--acc);
+  border-color: var(--acc);
+}
+
+.set-switch[aria-checked="true"] > span::after {
+  transform: translateX(20px);
+}
+
+/* A dark knob on a dark track all but disappears. */
+:root[data-theme="dark"] .set-switch[aria-checked="false"] > span::after {
+  background: var(--ink-2);
+}
+
+.settings .seg {
+  flex-wrap: wrap;
+  background: var(--soft);
+}
+
+.settings .seg button {
+  min-height: 36px;
+}
+
+.settings .seg button[aria-checked="true"] {
+  background: var(--acc);
+  color: var(--on-acc);
+}
+
+.settings .v-btn {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.settings .set-input {
+  min-height: 38px;
+  min-width: 0;
+  padding: 6px 12px;
+  font-size: 15px;
+}
+
+.set-square {
+  display: inline-flex;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--r-ctl);
+  color: var(--ink-2);
+}
+
+.set-square:hover:not(:disabled) {
+  background: var(--soft);
+  color: var(--ink);
+}
+
+.set-square:disabled {
+  opacity: 0.4;
+}
+
+@media (max-width: 767px) {
+  .settings .seg button,
+  .settings .v-btn,
+  .settings .set-input {
+    min-height: 44px;
+  }
+
+  .set-square {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+/* Panels owned by other screens bring their own boxes; inside Settings they read as plain rows. */
+.set-embed > section {
+  margin-top: 24px;
+  border: 0;
+  background: transparent;
+  padding: 0;
+}
+
+.set-embed > section h2 {
+  font-size: 20px;
+}
+
+.set-embed > div {
+  padding-left: 0;
+  padding-right: 0;
+}

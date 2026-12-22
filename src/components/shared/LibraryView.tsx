@@ -1,17 +1,12 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  ArrowLeft,
-  Bookmark,
   BookmarkPlus,
   Check,
-  Clock,
   Disc,
   Download,
   FileSpreadsheet,
   FolderPlus,
   GitMerge,
-  HardDrive,
-  Heart,
   Link2,
   ListChecks,
   ListMusic,
@@ -33,6 +28,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  getAlbum,
   getPlaylistTracks,
   getUserPlaylists,
   getUserPlaylistTracks,
@@ -44,6 +40,7 @@ import { useNavigationStore } from '../../stores/useNavigationStore';
 import { usePlayerStore } from '../../stores/usePlayerStore';
 import { useSettingsStore } from '../../stores/useSettingsStore';
 import { useToastStore } from '../../stores/useToastStore';
+import { tapeSource } from '../tape/tapeDrag';
 import { mediaKey, toErrorMessage } from '../../stores/utils';
 import type {
   DownloadItem,
@@ -58,11 +55,12 @@ import { isLosslessOrHighQuality } from './format';
 import { SelectTracksButton } from './BulkSelectionBar';
 import { ListeningStatsView } from './ListeningStatsView';
 import { PullToRefresh } from './PullToRefresh';
-import { FilterChips } from './FilterChips';
 import { TrackRow } from './TrackRow';
 import { Art } from './Art';
 import { SelectMenu } from './SelectMenu';
 import { SkeletonRow } from './Skeleton';
+import { PlaylistHeader } from './library/PlaylistHeader';
+import './library/library.css';
 
 type LibraryTab =
   | 'liked'
@@ -83,7 +81,7 @@ const LIBRARY_TABS: { id: LibraryTab; label: string }[] = [
   { id: 'downloads', label: 'Downloads' },
   { id: 'history', label: 'History' },
   { id: 'saved', label: 'Saved' },
-  { id: 'stats', label: 'Stats & Wrapped' },
+  { id: 'stats', label: 'Stats' },
 ];
 
 const TRACK_FILTER_CHIPS: { id: TrackQualityFilter; label: string }[] = [
@@ -199,25 +197,12 @@ function TrackFilterChips({
   onChange: (next: TrackQualityFilter) => void;
 }) {
   return (
-    <div className="flex flex-wrap gap-1.5" role="group" aria-label="Track filters">
-      {TRACK_FILTER_CHIPS.map((chip) => {
-        const active = value === chip.id;
-        return (
-          <button
-            key={chip.id}
-            type="button"
-            aria-pressed={active}
-            onClick={() => onChange(chip.id)}
-            className={`min-h-[32px] rounded-[8px] border px-3 py-1 text-xs font-medium transition-colors ${
-              active
-                ? 'border-[rgba(255,120,60,0.36)] bg-[#323336] text-[#ff783c]'
-                : 'border-[rgba(255,255,255,0.08)] bg-[#292a2c] text-[#A4A5A8] hover:bg-[#323336] hover:text-[#F2F2F0]'
-            }`}
-          >
-            {chip.label}
-          </button>
-        );
-      })}
+    <div className="flex flex-wrap gap-1" role="group" aria-label="Track filters">
+      {TRACK_FILTER_CHIPS.map((chip) => (
+        <button key={chip.id} type="button" aria-pressed={value === chip.id} onClick={() => onChange(chip.id)} className="lib-chip">
+          {chip.label}
+        </button>
+      ))}
     </div>
   );
 }
@@ -238,42 +223,31 @@ function FilterSortBar<S extends string>({
   sortOptions: { value: S; label: string }[];
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <div className="relative min-w-[180px] flex-1">
-        <Search
-          className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#727377]"
-          strokeWidth={1.5}
-        />
+    <>
+      <div className="lib-find">
+        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-2" strokeWidth={1.8} />
         <input
           type="search"
+          aria-label={placeholder}
           value={query}
           onChange={(e) => onQueryChange(e.target.value)}
           placeholder={placeholder}
-          className="min-h-[40px] w-full rounded-[8px] border border-[rgba(255,255,255,0.08)] bg-[#121315] py-1.5 pl-9 pr-9 text-xs text-[#F2F2F0] placeholder:text-[#727377] outline-none focus:border-[rgba(255,120,60,0.5)]"
+          className={`lib-field w-full !pl-9 [&::-webkit-search-cancel-button]:hidden ${query ? '!pr-10' : ''}`}
         />
         {query && (
           <button
             type="button"
             aria-label="Clear filter"
             onClick={() => onQueryChange('')}
-            className="absolute right-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-[6px] text-[#A4A5A8] hover:bg-[#323336] hover:text-[#F2F2F0]"
+            className="absolute right-0 top-0 flex h-full w-10 items-center justify-center rounded-[6px] text-ink-2 hover:text-ink"
           >
-            <X className="h-3.5 w-3.5" strokeWidth={1.5} />
+            <X className="h-4 w-4" strokeWidth={1.8} />
           </button>
         )}
       </div>
 
-      <SelectMenu
-        ariaLabel="Sort items"
-        value={sort}
-        options={sortOptions}
-        onChange={onSortChange}
-        prefix="Sort: "
-        align="right"
-        className="shrink-0"
-        buttonClassName="min-h-[40px]"
-      />
-    </div>
+      <SelectMenu ariaLabel="Sort items" value={sort} options={sortOptions} onChange={onSortChange} align="right" className="shrink-0" />
+    </>
   );
 }
 
@@ -1089,127 +1063,162 @@ export function LibraryView() {
     }
   };
 
+  const inDetail =
+    activeTab === 'playlists' &&
+    Boolean(selectedUserPlaylist || selectedOfflinePlaylist || selectedRemotePlaylist);
+
+  const tabCounts: Partial<Record<LibraryTab, number>> = {
+    liked: likedTracks.length,
+    playlists: userPlaylists.length,
+    downloads: visibleDownloads.length,
+    history: history.length,
+    saved: savedAlbums.length + savedArtists.length,
+  };
+
+  const selectTab = (id: LibraryTab) => {
+    setActiveTab(id);
+    setSelectedUserPlaylist(null);
+    setSelectedOfflinePlaylist(null);
+    setSelectedRemotePlaylist(null);
+    resetDetailFilters();
+    setConfirmClearAll(false);
+  };
+
+  const toggleOffline = () => {
+    const next = !offlineMode;
+    triggerHaptic('light');
+    void setOfflineMode(next);
+    showToast(next ? 'Offline-only mode enabled' : 'Offline-only mode disabled');
+  };
+
+  const playAndShuffle = (tracks: Track[], playLabel = 'Play all') => (
+    <>
+      <button
+        type="button"
+        disabled={tracks.length === 0}
+        onClick={() => void play(tracks[0], tracks)}
+        className="v-btn v-btn-primary v-accent-btn lib-btn"
+      >
+        <Play className="fill-current" strokeWidth={1.5} />
+        <span>{playLabel}</span>
+      </button>
+      <button type="button" disabled={tracks.length === 0} onClick={() => handleShufflePlay(tracks)} className="v-btn lib-btn">
+        <Shuffle strokeWidth={1.8} />
+        <span>Shuffle</span>
+      </button>
+    </>
+  );
+
+  const queueButtons = (tracks: Track[]) => (
+    <>
+      <button
+        type="button"
+        disabled={tracks.length === 0}
+        onClick={async () => {
+          try {
+            await enqueueMany(tracks);
+            showToast(`Added to queue: ${tracks.length} track${tracks.length === 1 ? '' : 's'}`);
+          } catch (error) {
+            showToast(toErrorMessage(error));
+          }
+        }}
+        className="v-btn lib-btn"
+      >
+        <span>Add to queue</span>
+      </button>
+      <button
+        type="button"
+        disabled={tracks.length === 0}
+        onClick={async () => {
+          try {
+            await playNextMany(tracks);
+            showToast(`Playing next: ${tracks.length} track${tracks.length === 1 ? '' : 's'}`);
+          } catch (error) {
+            showToast(toErrorMessage(error));
+          }
+        }}
+        className="v-btn lib-btn"
+      >
+        <span>Play next</span>
+      </button>
+    </>
+  );
+
+  const detailTools = (extra?: React.ReactNode) => (
+    <div className="lib-tools">
+      <TrackFilterChips value={detailQualityFilter} onChange={setDetailQualityFilter} />
+      {extra}
+      <div className="lib-filters">
+        <FilterSortBar
+          query={detailTrackFilter}
+          onQueryChange={setDetailTrackFilter}
+          placeholder="Search inside playlist"
+          sort={librarySort}
+          onSortChange={(next) => void setLibrarySort(next)}
+          sortOptions={LIBRARY_SORT_OPTIONS}
+        />
+      </div>
+    </div>
+  );
+
   return (
     <PullToRefresh onRefresh={handlePullRefresh}>
-      <div className="mx-auto max-w-5xl space-y-6 p-4 md:p-6">
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[rgba(255,255,255,0.08)] pb-4">
-            <h1 className="text-2xl font-semibold tracking-tight text-[#F2F2F0]">
-              Library
-            </h1>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={offlineMode}
-              onClick={() => {
-                const next = !offlineMode;
-                triggerHaptic('light');
-                void setOfflineMode(next);
-                showToast(
-                  next
-                    ? 'Offline-only mode enabled'
-                    : 'Offline-only mode disabled',
-                );
-              }}
-              className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-[8px] border px-3 py-1 text-xs font-medium transition-colors ${
-                offlineMode
-                  ? 'border-[rgba(212,163,89,0.45)] bg-[rgba(212,163,89,0.14)] text-[#D4A359]'
-                  : 'border-[rgba(255,255,255,0.08)] bg-[#292a2c] text-[#A4A5A8] hover:bg-[#323336] hover:text-[#F2F2F0]'
-              }`}
-            >
-              {offlineMode ? (
-                <WifiOff className="h-3.5 w-3.5 text-[#D4A359]" strokeWidth={1.5} />
-              ) : (
-                <Wifi className="h-3.5 w-3.5 text-[#ff783c]" strokeWidth={1.5} />
-              )}
-              <span>{offlineMode ? 'Offline only: On' : 'Offline mode'}</span>
+      <div className={inDetail ? 'lib-detail' : 'lib'}>
+        {!inDetail && (
+          <div className="lib-side">
+            <h1 className="sr-only">Library</h1>
+            <div role="tablist" aria-label="Library sections" className="lib-tabs">
+              {LIBRARY_TABS.map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === tab.id}
+                  onClick={() => selectTab(tab.id)}
+                >
+                  <span>{tab.label}</span>
+                  {tabCounts[tab.id] !== undefined && <small>{tabCounts[tab.id]}</small>}
+                </button>
+              ))}
+            </div>
+            <button type="button" role="switch" aria-checked={offlineMode} onClick={toggleOffline} className="lib-offline">
+              {offlineMode ? <WifiOff className="h-[18px] w-[18px]" strokeWidth={1.8} /> : <Wifi className="h-[18px] w-[18px]" strokeWidth={1.8} />}
+              <span className="max-md:sr-only">{offlineMode ? 'Offline only: On' : 'Offline mode'}</span>
             </button>
           </div>
-          <FilterChips
-            label="Library sections"
-            options={LIBRARY_TABS}
-            value={activeTab}
-            onChange={(id) => {
-              setActiveTab(id);
-              setSelectedUserPlaylist(null);
-              setSelectedOfflinePlaylist(null);
-              setSelectedRemotePlaylist(null);
-              resetDetailFilters();
-              setConfirmClearAll(false);
-            }}
-          />
-        </div>
+        )}
 
+        <div className="min-w-0">
         {/* LIKED */}
         {activeTab === 'liked' && (
-          <section className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2 text-sm tabular-nums text-[#A4A5A8]">
-                <Heart className="h-4 w-4 fill-[#ff783c] text-[#ff783c]" strokeWidth={1.5} />
-                <span>
-                  {filteredLikedTracks.length === likedTracks.length
-                    ? `${likedTracks.length} liked tracks`
-                    : `${filteredLikedTracks.length} of ${likedTracks.length} liked`}
-                </span>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <SelectTracksButton tracks={filteredLikedTracks} />
-                <button
-                  type="button"
-                  disabled={filteredLikedTracks.length === 0}
-                  onClick={() => handleShufflePlay(filteredLikedTracks)}
-                  className="inline-flex min-h-[40px] items-center gap-2 rounded-[8px] border border-[rgba(255,255,255,0.08)] bg-[#292a2c] px-3.5 py-2 text-xs font-medium text-[#F2F2F0] transition-colors hover:bg-[#323336] disabled:opacity-40"
-                >
-                  <Shuffle className="h-3.5 w-3.5 text-[#ff783c]" strokeWidth={1.5} />
-                  <span>Shuffle</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={filteredLikedTracks.length === 0}
-                  onClick={() =>
-                    void play(filteredLikedTracks[0], filteredLikedTracks)
-                  }
-                  className="inline-flex min-h-[40px] items-center gap-2 rounded-[8px] bg-[#ff783c] px-4 py-2 text-xs font-semibold text-[#161719] transition-colors hover:bg-[#ff8f5c] disabled:opacity-40"
-                >
-                  <Play className="h-3.5 w-3.5 fill-current" strokeWidth={1.5} />
-                  <span>Play all</span>
-                </button>
-              </div>
+          <section>
+            <div className="lib-tools">
+              {playAndShuffle(filteredLikedTracks)}
+              <SelectTracksButton tracks={filteredLikedTracks} />
+              {likedTracks.length > 0 && (
+                <div className="lib-filters">
+                  <TrackFilterChips value={likedQualityFilter} onChange={setLikedQualityFilter} />
+                  <FilterSortBar
+                    query={likedFilter}
+                    onQueryChange={setLikedFilter}
+                    placeholder="Filter"
+                    sort={librarySort}
+                    onSortChange={(next) => void setLibrarySort(next)}
+                    sortOptions={LIBRARY_SORT_OPTIONS}
+                  />
+                </div>
+              )}
             </div>
 
-            {likedTracks.length > 0 && (
-              <div className="space-y-2.5">
-                <TrackFilterChips
-                  value={likedQualityFilter}
-                  onChange={setLikedQualityFilter}
-                />
-                <FilterSortBar
-                  query={likedFilter}
-                  onQueryChange={setLikedFilter}
-                  placeholder="Filter liked songs"
-                  sort={librarySort}
-                  onSortChange={(next) => void setLibrarySort(next)}
-                  sortOptions={LIBRARY_SORT_OPTIONS}
-                />
-              </div>
-            )}
-
             {likedTracks.length === 0 ? (
-              <div className="rounded-[var(--r-card)] border border-dashed border-[rgba(255,255,255,0.1)] bg-[#292a2c] px-4 py-12 text-center">
-                <Heart className="mx-auto mb-2 h-6 w-6 text-[#727377]" strokeWidth={1.5} />
-                <p className="text-sm font-medium text-[#F2F2F0]">
-                  No liked tracks yet
-                </p>
-                <p className="mt-1 text-xs text-[#727377]">
-                  Tap the heart icon on any track to save it here
-                </p>
+              <div className="lib-empty">
+                <p className="text-base font-semibold text-ink">No liked tracks yet</p>
+                <p className="mt-1">Tap the heart icon on any track to save it here</p>
               </div>
             ) : filteredLikedTracks.length === 0 ? (
-              <p className="rounded-[var(--r-card)] border border-dashed border-[rgba(255,255,255,0.1)] bg-[#292a2c] px-4 py-8 text-center text-sm text-[#A4A5A8]">
-                No liked songs match &ldquo;{likedFilter}&rdquo;
-              </p>
+              <p className="lib-empty">No liked songs match &ldquo;{likedFilter}&rdquo;</p>
             ) : (
-              <div className="rounded-[var(--r-card)] border border-[rgba(255,255,255,0.08)] bg-[#292a2c] p-2">
+              <div>
                 {filteredLikedTracks.map((track, idx) => (
                   <TrackRow
                     key={`${track.pluginId}:${track.id}:${idx}`}
@@ -1224,179 +1233,85 @@ export function LibraryView() {
 
       {/* PLAYLISTS */}
       {activeTab === 'playlists' && (
-        <section className="space-y-6">
+        <section className="space-y-8">
           {selectedUserPlaylist ? (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <PlaylistHeader
+                title={selectedUserPlaylist.title}
+                artworkUrl={selectedUserPlaylist.artworkUrl ?? activeUserPlaylistTracks[0]?.artworkUrl}
+                seed={selectedUserPlaylist.id}
+                description={selectedUserPlaylist.description}
+                meta={`${activeUserPlaylistTracks.length} tracks`}
+                backLabel="All playlists"
+                onBack={() => {
+                  setSelectedUserPlaylist(null);
+                  resetDetailFilters();
+                }}
+              >
+                {playAndShuffle(filteredUserPlaylistTracks)}
+                {queueButtons(filteredUserPlaylistTracks)}
                 <button
                   type="button"
+                  disabled={activeUserPlaylistTracks.length === 0}
                   onClick={() => {
-                    setSelectedUserPlaylist(null);
-                    resetDetailFilters();
+                    void downloadPlaylist(
+                      {
+                        id: selectedUserPlaylist.id,
+                        pluginId: 'local',
+                        title: selectedUserPlaylist.title,
+                        description: selectedUserPlaylist.description,
+                        artworkUrl: selectedUserPlaylist.artworkUrl,
+                        trackCount: activeUserPlaylistTracks.length,
+                      },
+                      activeUserPlaylistTracks,
+                    );
+                    setActiveTab('downloads');
                   }}
-                  className="inline-flex min-h-[40px] items-center gap-2 rounded-[8px] border border-[rgba(255,255,255,0.08)] bg-[#292a2c] px-3.5 py-2 text-xs font-medium text-[#F2F2F0] hover:bg-[#323336]"
+                  className="v-btn lib-btn"
                 >
-                  <ArrowLeft className="h-4 w-4" strokeWidth={1.5} />
-                  <span>All playlists</span>
+                  <Download strokeWidth={1.8} />
+                  <span>Download playlist</span>
                 </button>
-                <div className="flex flex-wrap items-center gap-2">
-                  <SelectTracksButton tracks={filteredUserPlaylistTracks} />
-                  <button
-                    type="button"
-                    disabled={activeUserPlaylistTracks.length === 0 || exportingCsv}
-                    onClick={() => void handleExportCsv(selectedUserPlaylist)}
-                    className="inline-flex min-h-[40px] items-center gap-2 rounded-[8px] border border-[rgba(255,255,255,0.08)] bg-[#292a2c] px-3.5 py-2 text-xs font-medium text-[#F2F2F0] transition-colors hover:bg-[#323336] disabled:opacity-40"
-                  >
-                    <FileSpreadsheet className="h-4 w-4 text-[#ff783c]" strokeWidth={1.5} />
-                    <span>Export CSV</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={activeUserPlaylistTracks.length < 2}
-                    onClick={() =>
-                      void handleDeduplicatePlaylist(selectedUserPlaylist.id)
-                    }
-                    className="inline-flex min-h-[40px] items-center gap-2 rounded-[8px] border border-[rgba(255,255,255,0.08)] bg-[#292a2c] px-3.5 py-2 text-xs font-medium text-[#F2F2F0] transition-colors hover:bg-[#323336] disabled:opacity-40"
-                  >
-                    <ListChecks className="h-4 w-4 text-[#ff783c]" strokeWidth={1.5} />
-                    <span>Clean duplicates</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={activeUserPlaylistTracks.length === 0}
-                    onClick={() => {
-                      void downloadPlaylist(
-                        {
-                          id: selectedUserPlaylist.id,
-                          pluginId: 'local',
-                          title: selectedUserPlaylist.title,
-                          description: selectedUserPlaylist.description,
-                          artworkUrl: selectedUserPlaylist.artworkUrl,
-                          trackCount: activeUserPlaylistTracks.length,
-                        },
-                        activeUserPlaylistTracks,
-                      );
-                      setActiveTab('downloads');
-                    }}
-                    className="inline-flex min-h-[40px] items-center gap-2 rounded-[8px] border border-[rgba(255,120,60,0.36)] bg-[#323336] px-4 py-2 text-xs font-medium text-[#ff783c] transition-colors hover:bg-[#323336] disabled:opacity-40"
-                  >
-                    <Download className="h-4 w-4" strokeWidth={1.5} />
-                    <span>Download playlist</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={filteredUserPlaylistTracks.length === 0}
-                    onClick={async () => {
-                      try {
-                        await enqueueMany(filteredUserPlaylistTracks);
-                        showToast(`Added to queue: ${filteredUserPlaylistTracks.length} track${filteredUserPlaylistTracks.length === 1 ? '' : 's'}`);
-                      } catch (error) {
-                        showToast(toErrorMessage(error));
-                      }
-                    }}
-                    className="inline-flex min-h-[40px] items-center gap-2 rounded-[8px] border border-[rgba(255,255,255,0.08)] bg-[#292a2c] px-3.5 py-2 text-xs font-medium text-[#F2F2F0] transition-colors hover:bg-[#323336] disabled:opacity-40"
-                  >
-                    <span>Add to queue</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={filteredUserPlaylistTracks.length === 0}
-                    onClick={async () => {
-                      try {
-                        await playNextMany(filteredUserPlaylistTracks);
-                        showToast(`Playing next: ${filteredUserPlaylistTracks.length} track${filteredUserPlaylistTracks.length === 1 ? '' : 's'}`);
-                      } catch (error) {
-                        showToast(toErrorMessage(error));
-                      }
-                    }}
-                    className="inline-flex min-h-[40px] items-center gap-2 rounded-[8px] border border-[rgba(255,255,255,0.08)] bg-[#292a2c] px-3.5 py-2 text-xs font-medium text-[#F2F2F0] transition-colors hover:bg-[#323336] disabled:opacity-40"
-                  >
-                    <span>Play next</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={filteredUserPlaylistTracks.length === 0}
-                    onClick={() =>
-                      handleShufflePlay(filteredUserPlaylistTracks)
-                    }
-                    className="inline-flex min-h-[40px] items-center gap-2 rounded-[8px] border border-[rgba(255,255,255,0.08)] bg-[#292a2c] px-3.5 py-2 text-xs font-medium text-[#F2F2F0] transition-colors hover:bg-[#323336] disabled:opacity-40"
-                  >
-                    <Shuffle className="h-3.5 w-3.5 text-[#ff783c]" strokeWidth={1.5} />
-                    <span>Shuffle</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={filteredUserPlaylistTracks.length === 0}
-                    onClick={() =>
-                      void play(
-                        filteredUserPlaylistTracks[0],
-                        filteredUserPlaylistTracks,
-                      )
-                    }
-                    className="inline-flex min-h-[40px] items-center gap-2 rounded-[8px] bg-[#ff783c] px-4 py-2 text-xs font-semibold text-[#161719] transition-colors hover:bg-[#ff8f5c] disabled:opacity-40"
-                  >
-                    <Play className="h-3.5 w-3.5 fill-current" strokeWidth={1.5} />
-                    <span>Play all</span>
-                  </button>
-                </div>
-              </div>
+                <button
+                  type="button"
+                  disabled={activeUserPlaylistTracks.length === 0 || exportingCsv}
+                  onClick={() => void handleExportCsv(selectedUserPlaylist)}
+                  className="v-btn lib-btn"
+                >
+                  <FileSpreadsheet strokeWidth={1.8} />
+                  <span>Export CSV</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={activeUserPlaylistTracks.length < 2}
+                  onClick={() => void handleDeduplicatePlaylist(selectedUserPlaylist.id)}
+                  className="v-btn lib-btn"
+                >
+                  <ListChecks strokeWidth={1.8} />
+                  <span>Clean duplicates</span>
+                </button>
+                <SelectTracksButton tracks={filteredUserPlaylistTracks} />
+              </PlaylistHeader>
 
-              <div className="rounded-[var(--r-card)] border border-[rgba(255,255,255,0.08)] bg-[#292a2c] p-4">
-                <h2 className="text-lg font-semibold text-[#F2F2F0]">
-                  {selectedUserPlaylist.title}
-                </h2>
-                {selectedUserPlaylist.description && (
-                  <p className="mt-1 text-xs text-[#A4A5A8]">
-                    {selectedUserPlaylist.description}
-                  </p>
-                )}
-                <p className="mt-1 text-xs tabular-nums text-[#727377]">
-                  {activeUserPlaylistTracks.length} tracks
-                </p>
-              </div>
-
-              {activeUserPlaylistTracks.length > 0 && (
-                <div className="space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <TrackFilterChips
-                      value={detailQualityFilter}
-                      onChange={setDetailQualityFilter}
-                    />
-                    {activeUserPlaylistTracks.length > 1 && librarySort !== 'custom' && (
-                      <button
-                        type="button"
-                        onClick={() => void setLibrarySort('custom')}
-                        className="min-h-[32px] rounded-[8px] border border-[rgba(255,255,255,0.08)] bg-[#292a2c] px-3 py-1 text-xs font-medium text-[#ff783c] transition-colors hover:bg-[#323336]"
-                      >
+              <div className="lib-body">
+                {activeUserPlaylistTracks.length > 0 &&
+                  detailTools(
+                    activeUserPlaylistTracks.length > 1 && librarySort !== 'custom' && (
+                      <button type="button" onClick={() => void setLibrarySort('custom')} className="lib-chip">
                         Custom reorder
                       </button>
-                    )}
-                  </div>
-                  <FilterSortBar
-                    query={detailTrackFilter}
-                    onQueryChange={setDetailTrackFilter}
-                    placeholder="Search inside playlist"
-                    sort={librarySort}
-                    onSortChange={(next) => void setLibrarySort(next)}
-                    sortOptions={LIBRARY_SORT_OPTIONS}
-                  />
-                </div>
-              )}
+                    ),
+                  )}
 
-              {userPlaylistTracksQuery.isLoading ? (
-                <SkeletonRow count={5} />
-              ) : activeUserPlaylistTracks.length === 0 ? (
-                <p className="rounded-[var(--r-card)] border border-[rgba(255,255,255,0.08)] bg-[#292a2c] px-4 py-8 text-center text-sm text-[#A4A5A8]">
-                  This playlist is empty. Use the track menu to add tracks.
-                </p>
-              ) : filteredUserPlaylistEntries.length === 0 ? (
-                <p className="rounded-[var(--r-card)] border border-dashed border-[rgba(255,255,255,0.1)] bg-[#292a2c] px-4 py-8 text-center text-sm text-[#A4A5A8]">
-                  No tracks match the active filter
-                </p>
-              ) : (
-                <div className="rounded-[var(--r-card)] border border-[rgba(255,255,255,0.08)] bg-[#292a2c] p-2">
-                  {filteredUserPlaylistEntries.map(
-                    ({ track, originalIndex }, displayIdx) => {
+                {userPlaylistTracksQuery.isLoading ? (
+                  <SkeletonRow count={5} />
+                ) : activeUserPlaylistTracks.length === 0 ? (
+                  <p className="lib-empty">This playlist is empty. Use the track menu to add tracks.</p>
+                ) : filteredUserPlaylistEntries.length === 0 ? (
+                  <p className="lib-empty">No tracks match the active filter</p>
+                ) : (
+                  <div>
+                    {filteredUserPlaylistEntries.map(({ track, originalIndex }, displayIdx) => {
                       const canReorder =
                         librarySort === 'custom' &&
                         !detailTrackFilter.trim() &&
@@ -1410,391 +1325,459 @@ export function LibraryView() {
                           index={displayIdx}
                           onMoveUp={
                             canReorder
-                              ? () =>
-                                  void handleReorderUserTrack(
-                                    selectedUserPlaylist.id,
-                                    originalIndex,
-                                    originalIndex - 1,
-                                  )
+                              ? () => void handleReorderUserTrack(selectedUserPlaylist.id, originalIndex, originalIndex - 1)
                               : undefined
                           }
                           onMoveDown={
                             canReorder
-                              ? () =>
-                                  void handleReorderUserTrack(
-                                    selectedUserPlaylist.id,
-                                    originalIndex,
-                                    originalIndex + 1,
-                                  )
+                              ? () => void handleReorderUserTrack(selectedUserPlaylist.id, originalIndex, originalIndex + 1)
                               : undefined
                           }
                           disableMoveUp={originalIndex === 0}
-                          disableMoveDown={
-                            originalIndex === activeUserPlaylistTracks.length - 1
-                          }
-                          onRemove={() =>
-                            void handleRemovePlaylistTrack(
-                              selectedUserPlaylist.id,
-                              originalIndex,
-                              track,
-                            )
-                          }
+                          disableMoveDown={originalIndex === activeUserPlaylistTracks.length - 1}
+                          onRemove={() => void handleRemovePlaylistTrack(selectedUserPlaylist.id, originalIndex, track)}
                         />
                       );
-                    },
-                  )}
-                </div>
-              )}
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
           ) : selectedOfflinePlaylist ? (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedOfflinePlaylist(null);
-                    resetDetailFilters();
-                  }}
-                  className="inline-flex min-h-[40px] items-center gap-2 rounded-[8px] border border-[rgba(255,255,255,0.08)] bg-[#292a2c] px-3.5 py-2 text-xs font-medium text-[#F2F2F0] hover:bg-[#323336]"
-                >
-                  <ArrowLeft className="h-4 w-4" strokeWidth={1.5} />
-                  <span>All playlists</span>
-                </button>
-                <div className="flex flex-wrap items-center gap-2">
-                  <SelectTracksButton tracks={filteredOfflinePlaylistTracks} />
-                  <button
-                    type="button"
-                    disabled={filteredOfflinePlaylistTracks.length === 0}
-                    onClick={async () => {
-                      try {
-                        await enqueueMany(filteredOfflinePlaylistTracks);
-                        showToast(`Added to queue: ${filteredOfflinePlaylistTracks.length} track${filteredOfflinePlaylistTracks.length === 1 ? '' : 's'}`);
-                      } catch (error) {
-                        showToast(toErrorMessage(error));
-                      }
-                    }}
-                    className="inline-flex min-h-[40px] items-center gap-2 rounded-[8px] border border-[rgba(255,255,255,0.08)] bg-[#292a2c] px-3.5 py-2 text-xs font-medium text-[#F2F2F0] transition-colors hover:bg-[#323336] disabled:opacity-40"
-                  >
-                    <span>Add to queue</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={filteredOfflinePlaylistTracks.length === 0}
-                    onClick={async () => {
-                      try {
-                        await playNextMany(filteredOfflinePlaylistTracks);
-                        showToast(`Playing next: ${filteredOfflinePlaylistTracks.length} track${filteredOfflinePlaylistTracks.length === 1 ? '' : 's'}`);
-                      } catch (error) {
-                        showToast(toErrorMessage(error));
-                      }
-                    }}
-                    className="inline-flex min-h-[40px] items-center gap-2 rounded-[8px] border border-[rgba(255,255,255,0.08)] bg-[#292a2c] px-3.5 py-2 text-xs font-medium text-[#F2F2F0] transition-colors hover:bg-[#323336] disabled:opacity-40"
-                  >
-                    <span>Play next</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={filteredOfflinePlaylistTracks.length === 0}
-                    onClick={() =>
-                      handleShufflePlay(filteredOfflinePlaylistTracks)
-                    }
-                    className="inline-flex min-h-[40px] items-center gap-2 rounded-[8px] border border-[rgba(255,255,255,0.08)] bg-[#292a2c] px-3.5 py-2 text-xs font-medium text-[#F2F2F0] transition-colors hover:bg-[#323336] disabled:opacity-40"
-                  >
-                    <Shuffle className="h-3.5 w-3.5 text-[#ff783c]" strokeWidth={1.5} />
-                    <span>Shuffle</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={filteredOfflinePlaylistTracks.length === 0}
-                    onClick={() =>
-                      void play(
-                        filteredOfflinePlaylistTracks[0],
-                        filteredOfflinePlaylistTracks,
-                      )
-                    }
-                    className="inline-flex min-h-[40px] items-center gap-2 rounded-[8px] bg-[#ff783c] px-4 py-2 text-xs font-semibold text-[#161719] transition-colors hover:bg-[#ff8f5c] disabled:opacity-40"
-                  >
-                    <Play className="h-3.5 w-3.5 fill-current" strokeWidth={1.5} />
-                    <span>Play offline</span>
-                  </button>
-                </div>
+            <div>
+              <PlaylistHeader
+                title={selectedOfflinePlaylist.playlist.title}
+                artworkUrl={selectedOfflinePlaylist.playlist.artworkUrl ?? selectedOfflinePlaylist.tracks[0]?.artworkUrl}
+                seed={selectedOfflinePlaylist.playlist.id}
+                meta={`Offline playlist, ${selectedOfflinePlaylist.tracks.length} tracks`}
+                backLabel="All playlists"
+                onBack={() => {
+                  setSelectedOfflinePlaylist(null);
+                  resetDetailFilters();
+                }}
+              >
+                {playAndShuffle(filteredOfflinePlaylistTracks, 'Play offline')}
+                {queueButtons(filteredOfflinePlaylistTracks)}
+                <SelectTracksButton tracks={filteredOfflinePlaylistTracks} />
+              </PlaylistHeader>
+
+              <div className="lib-body">
+                {selectedOfflinePlaylist.tracks.length > 0 && detailTools()}
+
+                {filteredOfflinePlaylistTracks.length === 0 ? (
+                  <p className="lib-empty">No tracks match &ldquo;{detailTrackFilter}&rdquo;</p>
+                ) : (
+                  <div>
+                    {filteredOfflinePlaylistTracks.map((track, idx) => (
+                      <TrackRow
+                        key={`${track.pluginId}:${track.id}:${idx}`}
+                        track={track}
+                        queue={filteredOfflinePlaylistTracks}
+                        index={idx}
+                      />
+                    ))}
+                  </div>
+                )}
               </div>
-
-              <div className="rounded-[var(--r-card)] border border-[rgba(255,120,60,0.28)] bg-[#292a2c] p-4">
-                <div className="flex items-center gap-2">
-                  <span className="inline-flex items-center gap-1 rounded-[4px] border border-[rgba(255,120,60,0.36)] bg-[#323336] px-2 py-0.5 text-[11px] font-medium text-[#ff783c]">
-                    <WifiOff className="h-3 w-3" strokeWidth={1.5} />
-                    Offline playlist
-                  </span>
-                </div>
-                <h2 className="mt-2 text-lg font-semibold text-[#F2F2F0]">
-                  {selectedOfflinePlaylist.playlist.title}
-                </h2>
-                <p className="text-xs tabular-nums text-[#A4A5A8]">
-                  {selectedOfflinePlaylist.tracks.length} tracks
-                </p>
-              </div>
-
-              {selectedOfflinePlaylist.tracks.length > 0 && (
-                <div className="space-y-2.5">
-                  <TrackFilterChips
-                    value={detailQualityFilter}
-                    onChange={setDetailQualityFilter}
-                  />
-                  <FilterSortBar
-                    query={detailTrackFilter}
-                    onQueryChange={setDetailTrackFilter}
-                    placeholder="Search inside playlist"
-                    sort={librarySort}
-                    onSortChange={(next) => void setLibrarySort(next)}
-                    sortOptions={LIBRARY_SORT_OPTIONS}
-                  />
-                </div>
-              )}
-
-              {filteredOfflinePlaylistTracks.length === 0 ? (
-                <p className="rounded-[var(--r-card)] border border-dashed border-[rgba(255,255,255,0.1)] bg-[#292a2c] px-4 py-8 text-center text-sm text-[#A4A5A8]">
-                  No tracks match &ldquo;{detailTrackFilter}&rdquo;
-                </p>
-              ) : (
-                <div className="rounded-[var(--r-card)] border border-[rgba(255,255,255,0.08)] bg-[#292a2c] p-2">
-                  {filteredOfflinePlaylistTracks.map((track, idx) => (
-                    <TrackRow
-                      key={`${track.pluginId}:${track.id}:${idx}`}
-                      track={track}
-                      queue={filteredOfflinePlaylistTracks}
-                      index={idx}
-                    />
-                  ))}
-                </div>
-              )}
             </div>
           ) : selectedRemotePlaylist ? (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <PlaylistHeader
+                title={selectedRemotePlaylist.title}
+                artworkUrl={selectedRemotePlaylist.artworkUrl}
+                seed={selectedRemotePlaylist.id}
+                meta={`${activeRemoteTracks.length} tracks, ${
+                  activeRemoteTracks.filter((t) => completedKeys.has(`${t.pluginId}:${t.id}`)).length
+                } downloaded`}
+                backLabel="All playlists"
+                onBack={() => {
+                  setSelectedRemotePlaylist(null);
+                  resetDetailFilters();
+                }}
+              >
+                {playAndShuffle(filteredRemotePlaylistTracks)}
+                {queueButtons(filteredRemotePlaylistTracks)}
                 <button
                   type="button"
-                  onClick={() => {
-                    setSelectedRemotePlaylist(null);
-                    resetDetailFilters();
-                  }}
-                  className="inline-flex min-h-[40px] items-center gap-2 rounded-[8px] border border-[rgba(255,255,255,0.08)] bg-[#292a2c] px-3.5 py-2 text-xs font-medium text-[#F2F2F0] hover:bg-[#323336]"
+                  disabled={savingRemote || activeRemoteTracks.length === 0}
+                  onClick={() => void handleSaveRemoteLocal(selectedRemotePlaylist, activeRemoteTracks)}
+                  className="v-btn lib-btn"
                 >
-                  <ArrowLeft className="h-4 w-4" strokeWidth={1.5} />
-                  <span>All playlists</span>
+                  <BookmarkPlus strokeWidth={1.8} />
+                  <span>Save local</span>
                 </button>
-                <div className="flex flex-wrap items-center gap-2">
-                  <SelectTracksButton tracks={filteredRemotePlaylistTracks} />
-                  <button
-                    type="button"
-                    disabled={savingRemote || activeRemoteTracks.length === 0}
-                    onClick={() =>
-                      void handleSaveRemoteLocal(
-                        selectedRemotePlaylist,
-                        activeRemoteTracks,
-                      )
-                    }
-                    className="inline-flex min-h-[40px] items-center gap-2 rounded-[8px] border border-[rgba(255,255,255,0.08)] bg-[#292a2c] px-3.5 py-2 text-xs font-medium text-[#F2F2F0] transition-colors hover:bg-[#323336] disabled:opacity-40"
-                  >
-                    <BookmarkPlus className="h-4 w-4 text-[#ff783c]" strokeWidth={1.5} />
-                    <span>Save local</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={activeRemoteTracks.length === 0}
-                    onClick={() =>
-                      setMergeSources([
-                        {
-                          playlist: selectedRemotePlaylist,
-                          tracks: activeRemoteTracks,
-                        },
-                      ])
-                    }
-                    className="inline-flex min-h-[40px] items-center gap-2 rounded-[8px] border border-[rgba(255,255,255,0.08)] bg-[#292a2c] px-3.5 py-2 text-xs font-medium text-[#F2F2F0] transition-colors hover:bg-[#323336] disabled:opacity-40"
-                  >
-                    <GitMerge className="h-4 w-4 text-[#ff783c]" strokeWidth={1.5} />
-                    <span>Merge into local</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={activeRemoteTracks.length === 0}
-                    onClick={() => {
-                      void downloadPlaylist(
-                        selectedRemotePlaylist,
-                        activeRemoteTracks,
-                      );
-                      setActiveTab('downloads');
-                    }}
-                    className="inline-flex min-h-[40px] items-center gap-2 rounded-[8px] border border-[rgba(255,120,60,0.36)] bg-[#323336] px-4 py-2 text-xs font-medium text-[#ff783c] transition-colors hover:bg-[#323336] disabled:opacity-40"
-                  >
-                    <Download className="h-4 w-4" strokeWidth={1.5} />
-                    <span>Download playlist</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={filteredRemotePlaylistTracks.length === 0}
-                    onClick={async () => {
-                      try {
-                        await enqueueMany(filteredRemotePlaylistTracks);
-                        showToast(`Added to queue: ${filteredRemotePlaylistTracks.length} track${filteredRemotePlaylistTracks.length === 1 ? '' : 's'}`);
-                      } catch (error) {
-                        showToast(toErrorMessage(error));
-                      }
-                    }}
-                    className="inline-flex min-h-[40px] items-center gap-2 rounded-[8px] border border-[rgba(255,255,255,0.08)] bg-[#292a2c] px-3.5 py-2 text-xs font-medium text-[#F2F2F0] transition-colors hover:bg-[#323336] disabled:opacity-40"
-                  >
-                    <span>Add to queue</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={filteredRemotePlaylistTracks.length === 0}
-                    onClick={async () => {
-                      try {
-                        await playNextMany(filteredRemotePlaylistTracks);
-                        showToast(`Playing next: ${filteredRemotePlaylistTracks.length} track${filteredRemotePlaylistTracks.length === 1 ? '' : 's'}`);
-                      } catch (error) {
-                        showToast(toErrorMessage(error));
-                      }
-                    }}
-                    className="inline-flex min-h-[40px] items-center gap-2 rounded-[8px] border border-[rgba(255,255,255,0.08)] bg-[#292a2c] px-3.5 py-2 text-xs font-medium text-[#F2F2F0] transition-colors hover:bg-[#323336] disabled:opacity-40"
-                  >
-                    <span>Play next</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={filteredRemotePlaylistTracks.length === 0}
-                    onClick={() =>
-                      handleShufflePlay(filteredRemotePlaylistTracks)
-                    }
-                    className="inline-flex min-h-[40px] items-center gap-2 rounded-[8px] border border-[rgba(255,255,255,0.08)] bg-[#292a2c] px-3.5 py-2 text-xs font-medium text-[#F2F2F0] transition-colors hover:bg-[#323336] disabled:opacity-40"
-                  >
-                    <Shuffle className="h-3.5 w-3.5 text-[#ff783c]" strokeWidth={1.5} />
-                    <span>Shuffle</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={filteredRemotePlaylistTracks.length === 0}
-                    onClick={() =>
-                      void play(
-                        filteredRemotePlaylistTracks[0],
-                        filteredRemotePlaylistTracks,
-                      )
-                    }
-                    className="inline-flex min-h-[40px] items-center gap-2 rounded-[8px] bg-[#ff783c] px-4 py-2 text-xs font-semibold text-[#161719] transition-colors hover:bg-[#ff8f5c] disabled:opacity-40"
-                  >
-                    <Play className="h-3.5 w-3.5 fill-current" strokeWidth={1.5} />
-                    <span>Play all</span>
-                  </button>
-                </div>
-              </div>
+                <button
+                  type="button"
+                  disabled={activeRemoteTracks.length === 0}
+                  onClick={() => setMergeSources([{ playlist: selectedRemotePlaylist, tracks: activeRemoteTracks }])}
+                  className="v-btn lib-btn"
+                >
+                  <GitMerge strokeWidth={1.8} />
+                  <span>Merge into local</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={activeRemoteTracks.length === 0}
+                  onClick={() => {
+                    void downloadPlaylist(selectedRemotePlaylist, activeRemoteTracks);
+                    setActiveTab('downloads');
+                  }}
+                  className="v-btn lib-btn"
+                >
+                  <Download strokeWidth={1.8} />
+                  <span>Download playlist</span>
+                </button>
+                <SelectTracksButton tracks={filteredRemotePlaylistTracks} />
+              </PlaylistHeader>
 
-              <div className="rounded-[var(--r-card)] border border-[rgba(255,255,255,0.08)] bg-[#292a2c] p-4">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-[10px] border border-[rgba(255,255,255,0.08)] bg-[#323336]">
-                    {selectedRemotePlaylist.artworkUrl ? (
-                      <Art
-                        src={selectedRemotePlaylist.artworkUrl}
-                        alt={selectedRemotePlaylist.title}
-                        className="h-full w-full object-cover"
+              <div className="lib-body">
+                {activeRemoteTracks.length > 0 && detailTools()}
+
+                {remotePlaylistTracksQuery.isLoading ? (
+                  <SkeletonRow count={6} />
+                ) : remotePlaylistTracksQuery.isError ? (
+                  <p className="lib-empty !text-bad">{toErrorMessage(remotePlaylistTracksQuery.error)}</p>
+                ) : activeRemoteTracks.length === 0 ? (
+                  <p className="lib-empty">No tracks found in this YouTube playlist</p>
+                ) : filteredRemotePlaylistTracks.length === 0 ? (
+                  <p className="lib-empty">No tracks match &ldquo;{detailTrackFilter}&rdquo;</p>
+                ) : (
+                  <div>
+                    {filteredRemotePlaylistTracks.map((track, idx) => (
+                      <TrackRow
+                        key={`${track.pluginId}:${track.id}:${idx}`}
+                        track={track}
+                        queue={filteredRemotePlaylistTracks}
+                        index={idx}
                       />
-                    ) : (
-                      <ListMusic className="h-6 w-6 text-[#ff783c]" strokeWidth={1.5} />
-                    )}
+                    ))}
                   </div>
-                  <div className="min-w-0">
-                    <h2 className="truncate text-lg font-semibold text-[#F2F2F0]">
-                      {selectedRemotePlaylist.title}
-                    </h2>
-                    <p className="text-xs tabular-nums text-[#A4A5A8]">
-                      {activeRemoteTracks.length} tracks ·{' '}
-                      {
-                        activeRemoteTracks.filter((t) =>
-                          completedKeys.has(`${t.pluginId}:${t.id}`),
-                        ).length
-                      }{' '}
-                      downloaded
-                    </p>
-                  </div>
-                </div>
+                )}
               </div>
-
-              {activeRemoteTracks.length > 0 && (
-                <div className="space-y-2.5">
-                  <TrackFilterChips
-                    value={detailQualityFilter}
-                    onChange={setDetailQualityFilter}
-                  />
-                  <FilterSortBar
-                    query={detailTrackFilter}
-                    onQueryChange={setDetailTrackFilter}
-                    placeholder="Search inside playlist"
-                    sort={librarySort}
-                    onSortChange={(next) => void setLibrarySort(next)}
-                    sortOptions={LIBRARY_SORT_OPTIONS}
-                  />
-                </div>
-              )}
-
-              {remotePlaylistTracksQuery.isLoading ? (
-                <SkeletonRow count={6} />
-              ) : remotePlaylistTracksQuery.isError ? (
-                <div className="rounded-[var(--r-row)] border border-[rgba(217,107,107,0.35)] bg-[rgba(217,107,107,0.1)] p-4 text-xs text-[#D96B6B]">
-                  {toErrorMessage(remotePlaylistTracksQuery.error)}
-                </div>
-              ) : activeRemoteTracks.length === 0 ? (
-                <p className="rounded-[var(--r-card)] border border-[rgba(255,255,255,0.08)] bg-[#292a2c] px-4 py-8 text-center text-sm text-[#A4A5A8]">
-                  No tracks found in this YouTube playlist
-                </p>
-              ) : filteredRemotePlaylistTracks.length === 0 ? (
-                <p className="rounded-[var(--r-card)] border border-dashed border-[rgba(255,255,255,0.1)] bg-[#292a2c] px-4 py-8 text-center text-sm text-[#A4A5A8]">
-                  No tracks match &ldquo;{detailTrackFilter}&rdquo;
-                </p>
-              ) : (
-                <div className="rounded-[var(--r-card)] border border-[rgba(255,255,255,0.08)] bg-[#292a2c] p-2">
-                  {filteredRemotePlaylistTracks.map((track, idx) => (
-                    <TrackRow
-                      key={`${track.pluginId}:${track.id}:${idx}`}
-                      track={track}
-                      queue={filteredRemotePlaylistTracks}
-                      index={idx}
-                    />
-                  ))}
-                </div>
-              )}
             </div>
           ) : (
             <>
-              <FilterSortBar
-                query={playlistFilter}
-                onQueryChange={setPlaylistFilter}
-                placeholder="Filter playlists"
-                sort={playlistSort}
-                onSortChange={setPlaylistSort}
-                sortOptions={PLAYLIST_SORT_OPTIONS}
-              />
+              <div className="lib-tools">
+                <div className="lib-filters !justify-start">
+                  <FilterSortBar
+                    query={playlistFilter}
+                    onQueryChange={setPlaylistFilter}
+                    placeholder="Filter playlists"
+                    sort={playlistSort}
+                    onSortChange={setPlaylistSort}
+                    sortOptions={PLAYLIST_SORT_OPTIONS}
+                  />
+                </div>
+              </div>
 
               {playlistNotice && (
-                <div className="flex items-center justify-between gap-3 rounded-[var(--r-row)] border border-[rgba(255,120,60,0.36)] bg-[rgba(255,120,60,0.1)] px-4 py-2.5 text-xs text-[#F2F2F0]">
+                <div className="lib-notice">
                   <span>{playlistNotice}</span>
                   <button
                     type="button"
                     aria-label="Dismiss playlist notice"
                     onClick={() => setPlaylistNotice(null)}
-                    className="rounded-[6px] p-1 text-[#A4A5A8] hover:bg-[#323336] hover:text-[#F2F2F0]"
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-ink-2 hover:bg-soft-2 hover:text-ink md:h-9 md:w-9"
                   >
                     <X className="h-3.5 w-3.5" strokeWidth={1.5} />
                   </button>
                 </div>
               )}
 
+              {/* Local user playlists */}
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-ink">
+                    Your playlists
+                  </h2>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setCsvImportOpen((prev) => !prev)}
+                      className="v-btn lib-btn"
+                    >
+                      <FileSpreadsheet className="h-3.5 w-3.5" strokeWidth={1.5} />
+                      <span>{csvImportOpen ? 'Close CSV import' : 'Import CSV'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!inTauri || importingFolder}
+                      onClick={() => void handleImportLocalFolder()}
+                      className="v-btn lib-btn"
+                    >
+                      {importingFolder ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.5} />
+                      ) : (
+                        <FolderPlus className="h-3.5 w-3.5" strokeWidth={1.5} />
+                      )}
+                      <span>
+                        {importingFolder ? 'Importing' : 'Import folder'}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                {csvImportOpen && (
+                  <form
+                    onSubmit={(e) => void handleImportCsvSubmit(e)}
+                    className="space-y-3 border-t border-line py-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-xl text-ink">
+                          Import playlist from CSV
+                        </h3>
+                        <p className="text-sm text-ink-2">
+                          Columns: title, artist, album, durationMs (or exported Cueform CSV)
+                        </p>
+                      </div>
+                      <div>
+                        <input
+                          ref={csvFileInputRef}
+                          type="file"
+                          accept=".csv,text/csv"
+                          onChange={(e) => void handleCsvFileSelect(e)}
+                          className="hidden"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => csvFileInputRef.current?.click()}
+                          className="v-btn lib-btn"
+                        >
+                          <Upload className="h-3.5 w-3.5" strokeWidth={1.5} />
+                          <span>Choose CSV file</span>
+                        </button>
+                      </div>
+                    </div>
+                    <input
+                      type="text"
+                      value={csvTitleInput}
+                      onChange={(e) => setCsvTitleInput(e.target.value)}
+                      placeholder="Target playlist title"
+                      className="lib-field w-full"
+                    />
+                    <textarea
+                      value={csvTextInput}
+                      onChange={(e) => setCsvTextInput(e.target.value)}
+                      rows={4}
+                      placeholder="title,artist,album,durationMs&#10;Midnight Signal,Signal Runner,Neon Horizon,215000"
+                      className="lib-field w-full font-mono !text-sm"
+                    />
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setCsvImportOpen(false)}
+                        className="v-btn lib-btn"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={
+                          !inTauri ||
+                          !csvTitleInput.trim() ||
+                          !csvTextInput.trim() ||
+                          importingCsv
+                        }
+                        className="v-btn v-btn-primary lib-btn"
+                      >
+                        {importingCsv && (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.5} />
+                        )}
+                        <span>{importingCsv ? 'Importing' : 'Import CSV'}</span>
+                      </button>
+                    </div>
+                  </form>
+                )}
+                {userPlaylists.length === 0 ? (
+                  <p className="lib-empty">
+                    No custom playlists created yet
+                  </p>
+                ) : filteredUserPlaylists.length === 0 ? (
+                  <p className="lib-empty">
+                    No local playlists match &ldquo;{playlistFilter}&rdquo;
+                  </p>
+                ) : (
+                  <div className="lib-cols">
+                    {filteredUserPlaylists.map((playlist) => {
+                      const isRenaming = renamingPlaylistId === playlist.id;
+                      return (
+                        <div
+                          key={playlist.id}
+                          className="lib-item"
+                        >
+                          {isRenaming ? (
+                            <div className="flex min-w-0 flex-1 items-center gap-2">
+                              <input
+                                type="text"
+                                value={renameValue}
+                                onChange={(e) => setRenameValue(e.target.value)}
+                                className="lib-field flex-1"
+                              />
+                              <button
+                                type="button"
+                                aria-label="Save playlist name"
+                                onClick={() => void handleRenameSubmit(playlist.id)}
+                                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md bg-acc text-on-acc md:h-9 md:w-9"
+                              >
+                                <Check className="h-4 w-4" strokeWidth={1.5} />
+                              </button>
+                              <button
+                                type="button"
+                                aria-label="Cancel rename"
+                                onClick={() => setRenamingPlaylistId(null)}
+                                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-ink-2 hover:bg-soft-2 hover:text-ink md:h-9 md:w-9"
+                              >
+                                <X className="h-4 w-4" strokeWidth={1.5} />
+                              </button>
+                            </div>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  resetDetailFilters();
+                                  setSelectedUserPlaylist(playlist);
+                                }}
+                                className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                              >
+                                <div className="lib-thumb">
+                                  {playlist.artworkUrl ? (
+                                    <Art
+                                      src={playlist.artworkUrl}
+                                      alt={playlist.title}
+                                      className="h-full w-full object-cover"
+                                    />
+                                  ) : (
+                                    <ListMusic className="h-5 w-5" strokeWidth={1.5} />
+                                  )}
+                                </div>
+                                <div className="min-w-0">
+                                  <p className="lib-name">
+                                    {playlist.title}
+                                  </p>
+                                  <p className="lib-sub">
+                                    {playlist.trackCount} tracks
+                                  </p>
+                                </div>
+                              </button>
+
+                              <div className="flex shrink-0 items-center gap-1">
+                                <button
+                                  type="button"
+                                  aria-label={`Rename ${playlist.title}`}
+                                  onClick={() => {
+                                    setRenamingPlaylistId(playlist.id);
+                                    setRenameValue(playlist.title);
+                                  }}
+                                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-ink-2 hover:bg-soft-2 hover:text-ink md:h-9 md:w-9"
+                                >
+                                  <Pencil className="h-4 w-4" strokeWidth={1.5} />
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label={`Delete ${playlist.title}`}
+                                  onClick={() => void deletePlaylist(playlist.id)}
+                                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-ink-2 hover:bg-soft-2 hover:text-ink md:h-9 md:w-9"
+                                >
+                                  <Trash2 className="h-4 w-4" strokeWidth={1.5} />
+                                </button>
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Create playlist form */}
+              <form
+                onSubmit={(e) => void handleCreatePlaylist(e)}
+              >
+                <h3 className="sr-only">Create local playlist</h3>
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <input
+                    type="text"
+                    value={newPlaylistTitle}
+                    onChange={(e) => setNewPlaylistTitle(e.target.value)}
+                    placeholder="Playlist title"
+                    className="lib-field sm:flex-1"
+                  />
+                  <input
+                    type="text"
+                    value={newPlaylistDesc}
+                    onChange={(e) => setNewPlaylistDesc(e.target.value)}
+                    placeholder="Description (optional)"
+                    className="lib-field sm:flex-1"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!newPlaylistTitle.trim()}
+                    className="v-btn v-btn-primary lib-btn shrink-0"
+                  >
+                    <Plus className="h-4 w-4" strokeWidth={1.5} />
+                    <span>New playlist</span>
+                  </button>
+                </div>
+              </form>
+
+              {/* Offline Playlists */}
+              {filteredOfflinePlaylists.length > 0 && (
+                <div className="space-y-3">
+                  <h2 className="text-ink">
+                    Offline playlists
+                  </h2>
+                  <div className="lib-cols">
+                    {filteredOfflinePlaylists.map((entry) => (
+                      <button
+                        key={`${entry.playlist.pluginId}:${entry.playlist.id}`}
+                        type="button"
+                        onClick={() => {
+                          resetDetailFilters();
+                          setSelectedOfflinePlaylist(entry);
+                        }}
+                        className="lib-item"
+                      >
+                        <div className="flex min-w-0 items-center gap-3">
+                          <div className="lib-thumb">
+                            {entry.playlist.artworkUrl ? (
+                              <Art
+                                src={entry.playlist.artworkUrl}
+                                alt={entry.playlist.title}
+                                className="h-full w-full object-cover"
+                              />
+                            ) : (
+                              <ListMusic className="h-5 w-5" strokeWidth={1.5} />
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="lib-name">
+                              {entry.playlist.title}
+                            </p>
+                            <p className="lib-sub">
+                              {entry.tracks.length} tracks
+                            </p>
+                          </div>
+                        </div>
+                        <span className="inline-flex shrink-0 items-center gap-1 pr-2 text-xs font-semibold text-ink-2">
+                          <WifiOff className="h-3 w-3" strokeWidth={1.5} />
+                          Offline
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
               {/* YouTube Music Playlists */}
-              <div className="space-y-3 rounded-[var(--r-card)] border border-[rgba(255,255,255,0.08)] bg-[#292a2c] p-4">
+              <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h2 className="text-base font-semibold text-[#F2F2F0]">
+                    <h2 className="text-ink">
                       YouTube Music playlists
                     </h2>
-                    <p className="text-xs text-[#A4A5A8]">
+                    <p className="text-sm text-ink-2">
                       Choose playlists from your YouTube account to download offline
                     </p>
                   </div>
@@ -1805,7 +1788,7 @@ export function LibraryView() {
                         type="button"
                         disabled={remotePlaylistsQuery.isFetching}
                         onClick={() => void remotePlaylistsQuery.refetch()}
-                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-[8px] border border-[rgba(255,255,255,0.08)] bg-[#121315] px-3 py-1.5 text-xs font-medium text-[#F2F2F0] transition-colors hover:bg-[#323336] disabled:opacity-50"
+                        className="v-btn lib-btn"
                       >
                         <RefreshCw
                           className={`h-3.5 w-3.5 ${
@@ -1834,7 +1817,7 @@ export function LibraryView() {
                                 setSelectedRemoteIds(all);
                               }
                             }}
-                            className="min-h-[38px] rounded-[8px] border border-[rgba(255,255,255,0.08)] bg-[#121315] px-3 py-1.5 text-xs font-medium text-[#F2F2F0] transition-colors hover:bg-[#323336]"
+                            className="v-btn lib-btn"
                           >
                             {selectedRemoteList.length ===
                             remotePlaylists.length
@@ -1848,12 +1831,12 @@ export function LibraryView() {
                               selectedRemoteList.length === 0 || savingRemote
                             }
                             onClick={() => void handleSaveSelectedPlaylists()}
-                            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-[8px] border border-[rgba(255,255,255,0.08)] bg-[#121315] px-3 py-1.5 text-xs font-medium tabular-nums text-[#F2F2F0] transition-colors hover:bg-[#323336] disabled:opacity-40"
+                            className="v-btn lib-btn"
                           >
                             {savingRemote ? (
                               <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.5} />
                             ) : (
-                              <BookmarkPlus className="h-3.5 w-3.5 text-[#ff783c]" strokeWidth={1.5} />
+                              <BookmarkPlus className="h-3.5 w-3.5" strokeWidth={1.5} />
                             )}
                             <span>
                               Save local ({selectedRemoteList.length})
@@ -1870,9 +1853,9 @@ export function LibraryView() {
                                 })),
                               )
                             }
-                            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-[8px] border border-[rgba(255,255,255,0.08)] bg-[#121315] px-3 py-1.5 text-xs font-medium tabular-nums text-[#F2F2F0] transition-colors hover:bg-[#323336] disabled:opacity-40"
+                            className="v-btn lib-btn"
                           >
-                            <GitMerge className="h-3.5 w-3.5 text-[#ff783c]" strokeWidth={1.5} />
+                            <GitMerge className="h-3.5 w-3.5" strokeWidth={1.5} />
                             <span>Merge ({selectedRemoteList.length})</span>
                           </button>
 
@@ -1884,7 +1867,7 @@ export function LibraryView() {
                             onClick={() =>
                               void handleDownloadSelectedPlaylists()
                             }
-                            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-[8px] bg-[#ff783c] px-3.5 py-1.5 text-xs font-semibold tabular-nums text-[#161719] transition-colors hover:bg-[#ff8f5c] disabled:opacity-40"
+                            className="v-btn v-btn-primary lib-btn"
                           >
                             {batchDownloading ? (
                               <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.5} />
@@ -1902,15 +1885,15 @@ export function LibraryView() {
                 </div>
 
                 {!hasYtmusicCookie ? (
-                  <div className="flex flex-col items-start justify-between gap-3 rounded-[var(--r-row)] border border-dashed border-[rgba(255,255,255,0.1)] bg-[#121315] p-4 sm:flex-row sm:items-center">
-                    <p className="text-xs text-[#A4A5A8]">
+                  <div className="flex flex-col items-start justify-between gap-3 border-t border-line py-4 sm:flex-row sm:items-center">
+                    <p className="text-sm text-ink-2">
                       Sign in with your YouTube / Google account to load personal playlists
                     </p>
                     <button
                       type="button"
                       disabled={settingsBusy}
                       onClick={() => void handleYoutubeSignIn()}
-                      className="inline-flex min-h-[40px] shrink-0 items-center gap-2 rounded-[8px] bg-[#ff783c] px-4 py-2 text-xs font-semibold text-[#161719] transition-colors hover:bg-[#ff8f5c] disabled:opacity-45"
+                      className="v-btn v-btn-primary lib-btn shrink-0"
                     >
                       <LogIn className="h-4 w-4" strokeWidth={1.5} />
                       <span>Sign in to YouTube Music</span>
@@ -1919,43 +1902,37 @@ export function LibraryView() {
                 ) : remotePlaylistsQuery.isLoading ? (
                   <SkeletonRow count={4} />
                 ) : remotePlaylistsQuery.isError ? (
-                  <div className="rounded-[var(--r-row)] border border-[rgba(217,107,107,0.35)] bg-[rgba(217,107,107,0.1)] p-3 text-xs text-[#D96B6B]">
+                  <div className="text-sm text-bad">
                     {toErrorMessage(remotePlaylistsQuery.error)}
                   </div>
                 ) : remotePlaylists.length === 0 ? (
-                  <p className="rounded-[var(--r-row)] border border-dashed border-[rgba(255,255,255,0.1)] bg-[#121315] px-4 py-6 text-center text-xs text-[#A4A5A8]">
+                  <p className="lib-empty">
                     No playlists returned for this account
                   </p>
                 ) : filteredRemotePlaylists.length === 0 ? (
-                  <p className="rounded-[var(--r-row)] border border-dashed border-[rgba(255,255,255,0.1)] bg-[#121315] px-4 py-6 text-center text-xs text-[#A4A5A8]">
+                  <p className="lib-empty">
                     No YouTube playlists match &ldquo;{playlistFilter}&rdquo;
                   </p>
                 ) : (
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="lib-cols">
                     {filteredRemotePlaylists.map((playlist) => {
                       const key = `${playlist.pluginId}:${playlist.id}`;
                       const checked = Boolean(selectedRemoteIds[key]);
                       return (
                         <div
                           key={key}
-                          className={`flex items-center justify-between gap-2 rounded-[var(--r-row)] border p-2.5 transition-colors ${
-                            checked
-                              ? 'border-[rgba(255,120,60,0.45)] bg-[#323336]'
-                              : 'border-[rgba(255,255,255,0.08)] bg-[#121315]'
-                          }`}
+                          className={`lib-item ${checked ? 'bg-acc/[0.12]' : ''}`}
                         >
                           <button
                             type="button"
                             aria-label={`Select ${playlist.title}`}
                             aria-pressed={checked}
                             onClick={() => toggleRemoteSelection(playlist)}
-                            className="flex min-h-[40px] min-w-[36px] shrink-0 items-center justify-center rounded-[6px]"
+                            className="flex h-11 w-9 shrink-0 items-center justify-center rounded-[6px]"
                           >
                             <span
-                              className={`flex h-5 w-5 items-center justify-center rounded-[4px] border transition-colors ${
-                                checked
-                                  ? 'border-[#ff783c] bg-[#ff783c] text-[#161719]'
-                                  : 'border-[rgba(255,255,255,0.2)] bg-[#292a2c] text-transparent'
+                              className={`flex h-5 w-5 items-center justify-center rounded-[4px] border ${
+                                checked ? 'border-acc bg-acc text-on-acc' : 'border-ink-3 text-transparent'
                               }`}
                             >
                               <Check className="h-3.5 w-3.5" strokeWidth={2.2} />
@@ -1970,7 +1947,7 @@ export function LibraryView() {
                             }}
                             className="flex min-w-0 flex-1 items-center gap-3 text-left"
                           >
-                            <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-[10px] border border-[rgba(255,255,255,0.08)] bg-[#323336]">
+                            <div className="lib-thumb">
                               {playlist.artworkUrl ? (
                                 <Art
                                   src={playlist.artworkUrl}
@@ -1978,14 +1955,14 @@ export function LibraryView() {
                                   className="h-full w-full object-cover"
                                 />
                               ) : (
-                                <ListMusic className="h-5 w-5 text-[#ff783c]" strokeWidth={1.5} />
+                                <ListMusic className="h-5 w-5" strokeWidth={1.5} />
                               )}
                             </div>
                             <div className="min-w-0">
-                              <p className="truncate text-sm font-medium text-[#F2F2F0]">
+                              <p className="lib-name">
                                 {playlist.title}
                               </p>
-                              <p className="truncate text-xs tabular-nums text-[#A4A5A8]">
+                              <p className="lib-sub">
                                 {playlist.trackCount > 0
                                   ? `${playlist.trackCount} tracks`
                                   : playlist.owner || 'YouTube Music'}
@@ -1999,7 +1976,7 @@ export function LibraryView() {
                               aria-label={`Save ${playlist.title} locally`}
                               disabled={savingRemote}
                               onClick={() => void handleSaveRemoteLocal(playlist)}
-                              className="flex min-h-[40px] min-w-[36px] items-center justify-center rounded-full text-[#A4A5A8] transition-colors hover:bg-[#323336] hover:text-[#ff783c] disabled:opacity-40"
+                              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-ink-2 hover:bg-soft-2 hover:text-ink md:h-9 md:w-9"
                             >
                               <BookmarkPlus className="h-4 w-4" strokeWidth={1.5} />
                             </button>
@@ -2007,7 +1984,7 @@ export function LibraryView() {
                               type="button"
                               aria-label={`Merge ${playlist.title} into local playlist`}
                               onClick={() => setMergeSources([{ playlist }])}
-                              className="flex min-h-[40px] min-w-[36px] items-center justify-center rounded-full text-[#A4A5A8] transition-colors hover:bg-[#323336] hover:text-[#F2F2F0]"
+                              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-ink-2 hover:bg-soft-2 hover:text-ink md:h-9 md:w-9"
                             >
                               <GitMerge className="h-4 w-4" strokeWidth={1.5} />
                             </button>
@@ -2018,7 +1995,7 @@ export function LibraryView() {
                                 void downloadPlaylist(playlist);
                                 setActiveTab('downloads');
                               }}
-                              className="flex min-h-[40px] min-w-[36px] items-center justify-center rounded-full text-[#A4A5A8] transition-colors hover:bg-[#323336] hover:text-[#ff783c]"
+                              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-ink-2 hover:bg-soft-2 hover:text-ink md:h-9 md:w-9"
                             >
                               <Download className="h-4 w-4" strokeWidth={1.5} />
                             </button>
@@ -2033,13 +2010,13 @@ export function LibraryView() {
               {/* Import from YouTube Music link */}
               <form
                 onSubmit={(e) => void handleImportFromUrl(e)}
-                className="space-y-3 rounded-[var(--r-card)] border border-[rgba(255,255,255,0.08)] bg-[#292a2c] p-4"
+                className="space-y-3"
               >
                 <div>
-                  <h2 className="text-sm font-semibold text-[#F2F2F0]">
+                  <h2 className="text-ink">
                     Import from YouTube Music link
                   </h2>
-                  <p className="text-xs text-[#A4A5A8]">
+                  <p className="text-sm text-ink-2">
                     Paste any public YouTube or YouTube Music playlist URL to save it locally
                   </p>
                 </div>
@@ -2049,12 +2026,12 @@ export function LibraryView() {
                     value={ytPlaylistUrlInput}
                     onChange={(e) => setYtPlaylistUrlInput(e.target.value)}
                     placeholder="https://music.youtube.com/playlist?list=..."
-                    className="min-h-[42px] flex-1 rounded-[8px] border border-[rgba(255,255,255,0.08)] bg-[#121315] px-3.5 py-2 text-sm text-[#F2F2F0] placeholder:text-[#727377] outline-none focus:border-[rgba(255,120,60,0.5)]"
+                    className="lib-field flex-1"
                   />
                   <button
                     type="submit"
                     disabled={!inTauri || !ytPlaylistUrlInput.trim() || importingUrl}
-                    className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-1.5 rounded-[8px] border border-[rgba(255,120,60,0.36)] bg-[#323336] px-4 py-2 text-xs font-medium text-[#ff783c] transition-colors hover:bg-[#323336] disabled:opacity-40"
+                    className="v-btn lib-btn shrink-0"
                   >
                     {importingUrl ? (
                       <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.5} />
@@ -2066,295 +2043,6 @@ export function LibraryView() {
                 </div>
               </form>
 
-              {/* Create playlist form */}
-              <form
-                onSubmit={(e) => void handleCreatePlaylist(e)}
-                className="space-y-3 rounded-[var(--r-card)] border border-[rgba(255,255,255,0.08)] bg-[#292a2c] p-4"
-              >
-                <h2 className="text-sm font-semibold text-[#F2F2F0]">
-                  Create local playlist
-                </h2>
-                <div className="flex flex-col gap-2.5 sm:flex-row">
-                  <input
-                    type="text"
-                    value={newPlaylistTitle}
-                    onChange={(e) => setNewPlaylistTitle(e.target.value)}
-                    placeholder="Playlist title"
-                    className="min-h-[42px] flex-1 rounded-[8px] border border-[rgba(255,255,255,0.08)] bg-[#121315] px-3.5 py-2 text-sm text-[#F2F2F0] placeholder:text-[#727377] outline-none focus:border-[rgba(255,120,60,0.5)]"
-                  />
-                  <input
-                    type="text"
-                    value={newPlaylistDesc}
-                    onChange={(e) => setNewPlaylistDesc(e.target.value)}
-                    placeholder="Description (optional)"
-                    className="min-h-[42px] flex-1 rounded-[8px] border border-[rgba(255,255,255,0.08)] bg-[#121315] px-3.5 py-2 text-sm text-[#F2F2F0] placeholder:text-[#727377] outline-none focus:border-[rgba(255,120,60,0.5)]"
-                  />
-                  <button
-                    type="submit"
-                    disabled={!newPlaylistTitle.trim()}
-                    className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-1.5 rounded-[8px] bg-[#ff783c] px-4 py-2 text-sm font-semibold text-[#161719] transition-colors hover:bg-[#ff8f5c] disabled:opacity-40"
-                  >
-                    <Plus className="h-4 w-4" strokeWidth={1.5} />
-                    <span>New playlist</span>
-                  </button>
-                </div>
-              </form>
-
-              {/* Local user playlists */}
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="text-base font-semibold text-[#F2F2F0]">
-                    Your playlists
-                  </h2>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setCsvImportOpen((prev) => !prev)}
-                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-[8px] border border-[rgba(255,255,255,0.08)] bg-[#292a2c] px-3.5 py-1.5 text-xs font-medium text-[#F2F2F0] transition-colors hover:bg-[#323336]"
-                    >
-                      <FileSpreadsheet className="h-3.5 w-3.5 text-[#ff783c]" strokeWidth={1.5} />
-                      <span>{csvImportOpen ? 'Close CSV import' : 'Import CSV'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!inTauri || importingFolder}
-                      onClick={() => void handleImportLocalFolder()}
-                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-[8px] border border-[rgba(255,120,60,0.36)] bg-[#323336] px-3.5 py-1.5 text-xs font-medium text-[#ff783c] transition-colors hover:bg-[#323336] disabled:opacity-45"
-                    >
-                      {importingFolder ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.5} />
-                      ) : (
-                        <FolderPlus className="h-3.5 w-3.5" strokeWidth={1.5} />
-                      )}
-                      <span>
-                        {importingFolder ? 'Importing' : 'Import folder'}
-                      </span>
-                    </button>
-                  </div>
-                </div>
-
-                {csvImportOpen && (
-                  <form
-                    onSubmit={(e) => void handleImportCsvSubmit(e)}
-                    className="space-y-3 rounded-[var(--r-card)] border border-[rgba(255,255,255,0.08)] bg-[#292a2c] p-4"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <h3 className="text-sm font-semibold text-[#F2F2F0]">
-                          Import playlist from CSV
-                        </h3>
-                        <p className="text-xs text-[#A4A5A8]">
-                          Columns: title, artist, album, durationMs (or exported Cueform CSV)
-                        </p>
-                      </div>
-                      <div>
-                        <input
-                          ref={csvFileInputRef}
-                          type="file"
-                          accept=".csv,text/csv"
-                          onChange={(e) => void handleCsvFileSelect(e)}
-                          className="hidden"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => csvFileInputRef.current?.click()}
-                          className="inline-flex min-h-[34px] items-center gap-1.5 rounded-[8px] border border-[rgba(255,255,255,0.08)] bg-[#121315] px-3 py-1 text-xs font-medium text-[#F2F2F0] hover:bg-[#323336]"
-                        >
-                          <Upload className="h-3.5 w-3.5 text-[#ff783c]" strokeWidth={1.5} />
-                          <span>Choose CSV file</span>
-                        </button>
-                      </div>
-                    </div>
-                    <input
-                      type="text"
-                      value={csvTitleInput}
-                      onChange={(e) => setCsvTitleInput(e.target.value)}
-                      placeholder="Target playlist title"
-                      className="min-h-[40px] w-full rounded-[8px] border border-[rgba(255,255,255,0.08)] bg-[#121315] px-3.5 py-2 text-xs text-[#F2F2F0] placeholder:text-[#727377] outline-none focus:border-[rgba(255,120,60,0.5)]"
-                    />
-                    <textarea
-                      value={csvTextInput}
-                      onChange={(e) => setCsvTextInput(e.target.value)}
-                      rows={4}
-                      placeholder="title,artist,album,durationMs&#10;Midnight Signal,Signal Runner,Neon Horizon,215000"
-                      className="w-full rounded-[var(--r-row)] border border-[rgba(255,255,255,0.08)] bg-[#121315] p-3 font-mono text-xs text-[#F2F2F0] placeholder:text-[#727377] outline-none focus:border-[rgba(255,120,60,0.5)]"
-                    />
-                    <div className="flex justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setCsvImportOpen(false)}
-                        className="min-h-[38px] rounded-[8px] border border-[rgba(255,255,255,0.08)] bg-[#121315] px-3.5 py-1.5 text-xs font-medium text-[#A4A5A8] hover:text-[#F2F2F0]"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="submit"
-                        disabled={
-                          !inTauri ||
-                          !csvTitleInput.trim() ||
-                          !csvTextInput.trim() ||
-                          importingCsv
-                        }
-                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-[8px] bg-[#ff783c] px-4 py-1.5 text-xs font-semibold text-[#161719] transition-colors hover:bg-[#ff8f5c] disabled:opacity-40"
-                      >
-                        {importingCsv && (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.5} />
-                        )}
-                        <span>{importingCsv ? 'Importing' : 'Import CSV'}</span>
-                      </button>
-                    </div>
-                  </form>
-                )}
-                {userPlaylists.length === 0 ? (
-                  <p className="rounded-[var(--r-card)] border border-dashed border-[rgba(255,255,255,0.1)] bg-[#292a2c] px-4 py-8 text-center text-sm text-[#A4A5A8]">
-                    No custom playlists created yet
-                  </p>
-                ) : filteredUserPlaylists.length === 0 ? (
-                  <p className="rounded-[var(--r-card)] border border-dashed border-[rgba(255,255,255,0.1)] bg-[#292a2c] px-4 py-8 text-center text-sm text-[#A4A5A8]">
-                    No local playlists match &ldquo;{playlistFilter}&rdquo;
-                  </p>
-                ) : (
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    {filteredUserPlaylists.map((playlist) => {
-                      const isRenaming = renamingPlaylistId === playlist.id;
-                      return (
-                        <div
-                          key={playlist.id}
-                          className="flex items-center justify-between gap-3 rounded-[var(--r-row)] border border-[rgba(255,255,255,0.08)] bg-[#292a2c] p-3"
-                        >
-                          {isRenaming ? (
-                            <div className="flex min-w-0 flex-1 items-center gap-2">
-                              <input
-                                type="text"
-                                value={renameValue}
-                                onChange={(e) => setRenameValue(e.target.value)}
-                                className="min-h-[40px] min-w-0 flex-1 rounded-[8px] border border-[rgba(255,255,255,0.14)] bg-[#121315] px-2.5 text-sm text-[#F2F2F0] outline-none focus:border-[rgba(255,120,60,0.5)]"
-                              />
-                              <button
-                                type="button"
-                                aria-label="Save playlist name"
-                                onClick={() => void handleRenameSubmit(playlist.id)}
-                                className="flex h-10 w-10 items-center justify-center rounded-full bg-[#ff783c] text-[#161719]"
-                              >
-                                <Check className="h-4 w-4" strokeWidth={1.5} />
-                              </button>
-                              <button
-                                type="button"
-                                aria-label="Cancel rename"
-                                onClick={() => setRenamingPlaylistId(null)}
-                                className="flex h-10 w-10 items-center justify-center rounded-full bg-[#323336] text-[#A4A5A8]"
-                              >
-                                <X className="h-4 w-4" strokeWidth={1.5} />
-                              </button>
-                            </div>
-                          ) : (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  resetDetailFilters();
-                                  setSelectedUserPlaylist(playlist);
-                                }}
-                                className="flex min-w-0 flex-1 items-center gap-3 text-left"
-                              >
-                                <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-[10px] border border-[rgba(255,255,255,0.08)] bg-[#323336]">
-                                  {playlist.artworkUrl ? (
-                                    <Art
-                                      src={playlist.artworkUrl}
-                                      alt={playlist.title}
-                                      className="h-full w-full object-cover"
-                                    />
-                                  ) : (
-                                    <ListMusic className="h-5 w-5 text-[#ff783c]" strokeWidth={1.5} />
-                                  )}
-                                </div>
-                                <div className="min-w-0">
-                                  <p className="truncate text-sm font-medium text-[#F2F2F0]">
-                                    {playlist.title}
-                                  </p>
-                                  <p className="truncate text-xs tabular-nums text-[#A4A5A8]">
-                                    {playlist.trackCount} tracks
-                                  </p>
-                                </div>
-                              </button>
-
-                              <div className="flex shrink-0 items-center gap-1">
-                                <button
-                                  type="button"
-                                  aria-label={`Rename ${playlist.title}`}
-                                  onClick={() => {
-                                    setRenamingPlaylistId(playlist.id);
-                                    setRenameValue(playlist.title);
-                                  }}
-                                  className="flex min-h-[40px] min-w-[36px] items-center justify-center rounded-full text-[#A4A5A8] hover:bg-[#323336] hover:text-[#F2F2F0]"
-                                >
-                                  <Pencil className="h-4 w-4" strokeWidth={1.5} />
-                                </button>
-                                <button
-                                  type="button"
-                                  aria-label={`Delete ${playlist.title}`}
-                                  onClick={() => void deletePlaylist(playlist.id)}
-                                  className="flex min-h-[40px] min-w-[36px] items-center justify-center rounded-full text-[#A4A5A8] hover:bg-[#323336] hover:text-[#D96B6B]"
-                                >
-                                  <Trash2 className="h-4 w-4" strokeWidth={1.5} />
-                                </button>
-                              </div>
-                            </>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              {/* Offline Playlists */}
-              {filteredOfflinePlaylists.length > 0 && (
-                <div className="space-y-3">
-                  <h2 className="text-base font-semibold text-[#F2F2F0]">
-                    Offline playlists
-                  </h2>
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    {filteredOfflinePlaylists.map((entry) => (
-                      <button
-                        key={`${entry.playlist.pluginId}:${entry.playlist.id}`}
-                        type="button"
-                        onClick={() => {
-                          resetDetailFilters();
-                          setSelectedOfflinePlaylist(entry);
-                        }}
-                        className="flex items-center justify-between gap-3 rounded-[var(--r-row)] border border-[rgba(255,120,60,0.24)] bg-[#292a2c] p-3 text-left transition-colors hover:border-[rgba(255,120,60,0.45)] hover:bg-[#323336]"
-                      >
-                        <div className="flex min-w-0 items-center gap-3">
-                          <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-[10px] border border-[rgba(255,255,255,0.08)] bg-[#323336]">
-                            {entry.playlist.artworkUrl ? (
-                              <Art
-                                src={entry.playlist.artworkUrl}
-                                alt={entry.playlist.title}
-                                className="h-full w-full object-cover"
-                              />
-                            ) : (
-                              <ListMusic className="h-5 w-5 text-[#ff783c]" strokeWidth={1.5} />
-                            )}
-                          </div>
-                          <div className="min-w-0">
-                            <p className="truncate text-sm font-medium text-[#F2F2F0]">
-                              {entry.playlist.title}
-                            </p>
-                            <p className="truncate text-xs tabular-nums text-[#A4A5A8]">
-                              {entry.tracks.length} tracks
-                            </p>
-                          </div>
-                        </div>
-                        <span className="inline-flex shrink-0 items-center gap-1 rounded-[4px] border border-[rgba(255,120,60,0.36)] bg-[#323336] px-2 py-0.5 text-[11px] font-medium text-[#ff783c]">
-                          <WifiOff className="h-3 w-3" strokeWidth={1.5} />
-                          Offline
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
             </>
           )}
         </section>
@@ -2363,21 +2051,12 @@ export function LibraryView() {
       {/* DOWNLOADS */}
       {activeTab === 'downloads' && (
         <section className="space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-4 rounded-[var(--r-card)] border border-[rgba(255,255,255,0.08)] bg-[#292a2c] p-4">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[rgba(255,255,255,0.08)] bg-[#323336] text-[#ff783c]">
-                <HardDrive className="h-5 w-5" strokeWidth={1.5} />
-              </div>
-              <div>
-                <p className="text-sm font-semibold tabular-nums text-[#F2F2F0]">
-                  {formatBytes(storageStats.totalBytes)} used
-                </p>
-                <p className="text-xs tabular-nums text-[#A4A5A8]">
-                  {storageStats.downloadedTracks} downloaded ·{' '}
-                  {storageStats.cachedTracks} cached
-                </p>
-              </div>
-            </div>
+          <div className="lib-tools justify-between">
+            <p className="text-sm tabular-nums text-ink-2">
+              <span className="font-semibold text-ink">{formatBytes(storageStats.totalBytes)} used</span>
+              {', '}
+              {storageStats.downloadedTracks} downloaded, {storageStats.cachedTracks} cached
+            </p>
 
             {visibleDownloads.length > 0 && (
               <div className="flex flex-wrap items-center gap-2">
@@ -2389,7 +2068,7 @@ export function LibraryView() {
                       void pauseAllDownloads();
                       showToast('Paused all active downloads');
                     }}
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-[8px] border border-[rgba(212,163,89,0.4)] bg-[rgba(212,163,89,0.12)] px-3.5 py-1.5 text-xs font-medium tabular-nums text-[#D4A359] transition-colors hover:bg-[rgba(212,163,89,0.2)]"
+                    className="v-btn lib-btn !text-warn"
                   >
                     <Pause className="h-3.5 w-3.5" strokeWidth={1.5} />
                     <span>Pause all ({activeDownloadCount})</span>
@@ -2403,7 +2082,7 @@ export function LibraryView() {
                       void resumeAllDownloads();
                       showToast('Started all pending downloads');
                     }}
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-[8px] border border-[rgba(255,120,60,0.36)] bg-[#323336] px-3.5 py-1.5 text-xs font-medium tabular-nums text-[#ff783c] transition-colors hover:bg-[#323336]"
+                    className="v-btn lib-btn"
                   >
                     <Play className="h-3.5 w-3.5 fill-current" strokeWidth={1.5} />
                     <span>
@@ -2419,14 +2098,14 @@ export function LibraryView() {
                         void clearAllDownloads();
                         setConfirmClearAll(false);
                       }}
-                      className="min-h-[38px] rounded-[8px] bg-[#D96B6B] px-3.5 py-1.5 text-xs font-semibold text-[#161719] transition-colors hover:opacity-90"
+                      className="v-btn lib-btn !bg-bad !text-on-acc"
                     >
                       Confirm clear all
                     </button>
                     <button
                       type="button"
                       onClick={() => setConfirmClearAll(false)}
-                      className="min-h-[38px] rounded-[8px] border border-[rgba(255,255,255,0.08)] bg-[#323336] px-3 py-1.5 text-xs text-[#F2F2F0]"
+                      className="v-btn lib-btn"
                     >
                       Cancel
                     </button>
@@ -2435,7 +2114,7 @@ export function LibraryView() {
                   <button
                     type="button"
                     onClick={() => setConfirmClearAll(true)}
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-[8px] border border-[rgba(217,107,107,0.35)] bg-[rgba(217,107,107,0.1)] px-3.5 py-1.5 text-xs font-medium text-[#D96B6B] transition-colors hover:bg-[rgba(217,107,107,0.18)]"
+                    className="v-btn lib-btn !text-bad"
                   >
                     <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
                     <span>Clear all</span>
@@ -2446,50 +2125,46 @@ export function LibraryView() {
           </div>
 
           {visibleDownloads.length > 0 && (
-            <div className="space-y-3">
-              <div className="flex flex-wrap gap-2">
+            <div className="lib-tools">
+              <div className="flex flex-wrap gap-1">
                 {DOWNLOAD_FILTER_CHIPS.map((chip) => (
                   <button
                     key={chip.id}
                     type="button"
+                    aria-pressed={downloadStatusFilter === chip.id}
                     onClick={() => setDownloadStatusFilter(chip.id)}
-                    className={`min-h-[32px] rounded-[8px] border px-3 py-1 text-xs font-medium transition-colors ${
-                      downloadStatusFilter === chip.id
-                        ? 'border-[rgba(255,120,60,0.36)] bg-[#323336] text-[#ff783c]'
-                        : 'border-[rgba(255,255,255,0.08)] bg-[#292a2c] text-[#A4A5A8] hover:bg-[#323336] hover:text-[#F2F2F0]'
-                    }`}
+                    className="lib-chip"
                   >
                     {chip.label}
                   </button>
                 ))}
               </div>
-              <FilterSortBar
-                query={downloadFilter}
-                onQueryChange={setDownloadFilter}
-                placeholder="Filter downloads"
-                sort={downloadSort}
-                onSortChange={setDownloadSort}
-                sortOptions={DOWNLOAD_SORT_OPTIONS}
-              />
+              <div className="lib-filters !basis-72">
+                <FilterSortBar
+                  query={downloadFilter}
+                  onQueryChange={setDownloadFilter}
+                  placeholder="Filter downloads"
+                  sort={downloadSort}
+                  onSortChange={setDownloadSort}
+                  sortOptions={DOWNLOAD_SORT_OPTIONS}
+                />
+              </div>
             </div>
           )}
 
           {visibleDownloads.length === 0 ? (
-            <div className="rounded-[var(--r-card)] border border-dashed border-[rgba(255,255,255,0.1)] bg-[#292a2c] px-4 py-12 text-center">
-              <Download className="mx-auto mb-2 h-6 w-6 text-[#727377]" strokeWidth={1.5} />
-              <p className="text-sm font-medium text-[#F2F2F0]">
-                No offline downloads
-              </p>
-              <p className="mt-1 text-xs text-[#A4A5A8]">
+            <div className="lib-empty">
+              <p className="text-base font-semibold text-ink">No offline downloads</p>
+              <p className="mt-1">
                 Download tracks or playlists to listen offline
               </p>
             </div>
           ) : filteredDownloads.length === 0 ? (
-            <p className="rounded-[var(--r-card)] border border-dashed border-[rgba(255,255,255,0.1)] bg-[#292a2c] px-4 py-8 text-center text-sm text-[#A4A5A8]">
+            <p className="lib-empty">
               No downloads match the current filter
             </p>
           ) : (
-            <div className="space-y-2">
+            <div>
               {filteredDownloads.map((item) => {
                 const isActive =
                   item.status === 'queued' || item.status === 'downloading';
@@ -2510,36 +2185,37 @@ export function LibraryView() {
                 return (
                   <div
                     key={`${item.track.pluginId}:${item.track.id}`}
-                    className="space-y-2 rounded-[var(--r-row)] border border-[rgba(255,255,255,0.08)] bg-[#292a2c] p-3"
+                    className="space-y-1 border-t border-line py-2"
                   >
                     <div className="flex items-center justify-between gap-3">
                       <button
                         type="button"
                         onClick={() => void play(item.track)}
-                        className="min-w-0 flex-1 text-left"
+                        className="flex min-h-[46px] min-w-0 flex-1 items-center gap-3 text-left"
                       >
-                        <p className="truncate text-sm font-medium text-[#F2F2F0]">
-                          {item.track.title}
-                        </p>
-                        <p className="truncate text-xs tabular-nums text-[#A4A5A8]">
-                          {item.track.artists.join(', ')} ·{' '}
-                          {item.bytesTotal > 0
-                            ? formatBytes(item.bytesTotal)
-                            : item.status}
-                          {item.bitrate ? ` · ${item.bitrate} kbps` : ''}
-                        </p>
+                        <span className="lib-thumb">
+                          {item.track.artworkUrl ? (
+                            <Art src={item.track.artworkUrl} alt="" className="h-full w-full object-cover" />
+                          ) : (
+                            <Download className="h-5 w-5" strokeWidth={1.5} />
+                          )}
+                        </span>
+                        <span className="min-w-0">
+                          <span className="lib-name">{item.track.title}</span>
+                          <span className="lib-sub">
+                            {item.track.artists.join(', ')},{' '}
+                            {item.bytesTotal > 0
+                              ? formatBytes(item.bytesTotal)
+                              : item.status}
+                            {item.bitrate ? `, ${item.bitrate} kbps` : ''}
+                          </span>
+                        </span>
                       </button>
 
                       <div className="flex shrink-0 items-center gap-1.5">
                         <span
-                          className={`rounded-[4px] border px-2 py-0.5 text-[11px] font-medium capitalize ${
-                            isCompleted
-                              ? 'border-[rgba(127,182,133,0.35)] bg-[rgba(127,182,133,0.1)] text-[#7FB685]'
-                              : isPaused
-                                ? 'border-[rgba(212,163,89,0.35)] bg-[rgba(212,163,89,0.1)] text-[#D4A359]'
-                                : isFailed
-                                  ? 'border-[rgba(217,107,107,0.35)] bg-[rgba(217,107,107,0.1)] text-[#D96B6B]'
-                                  : 'border-[rgba(255,120,60,0.36)] bg-[#323336] text-[#ff783c]'
+                          className={`text-xs font-semibold capitalize ${
+                            isCompleted ? 'text-ok' : isPaused ? 'text-warn' : isFailed ? 'text-bad' : 'text-acc'
                           }`}
                         >
                           {item.status}
@@ -2555,7 +2231,7 @@ export function LibraryView() {
                                 item.track.id,
                               )
                             }
-                            className="flex min-h-[38px] min-w-[38px] items-center justify-center rounded-full text-[#A4A5A8] hover:bg-[#323336] hover:text-[#F2F2F0]"
+                            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-ink-2 hover:bg-soft-2 hover:text-ink md:h-9 md:w-9"
                           >
                             <X className="h-4 w-4" strokeWidth={1.5} />
                           </button>
@@ -2566,7 +2242,7 @@ export function LibraryView() {
                             type="button"
                             aria-label={`Resume ${item.track.title}`}
                             onClick={() => void downloadTrack(item.track)}
-                            className="flex min-h-[38px] min-w-[38px] items-center justify-center rounded-full text-[#D4A359] hover:bg-[#323336] hover:text-[#ff783c]"
+                            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-ink-2 hover:bg-soft-2 hover:text-ink md:h-9 md:w-9"
                           >
                             <Play className="h-4 w-4 fill-current" strokeWidth={1.5} />
                           </button>
@@ -2577,7 +2253,7 @@ export function LibraryView() {
                             type="button"
                             aria-label={`Retry ${item.track.title}`}
                             onClick={() => void downloadTrack(item.track)}
-                            className="flex min-h-[38px] min-w-[38px] items-center justify-center rounded-full text-[#A4A5A8] hover:bg-[#323336] hover:text-[#ff783c]"
+                            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-ink-2 hover:bg-soft-2 hover:text-ink md:h-9 md:w-9"
                           >
                             <RefreshCw className="h-4 w-4" strokeWidth={1.5} />
                           </button>
@@ -2597,7 +2273,7 @@ export function LibraryView() {
                                 onAction: cancelUndo,
                               });
                             }}
-                            className="flex min-h-[38px] min-w-[38px] items-center justify-center rounded-full text-[#A4A5A8] hover:bg-[#323336] hover:text-[#D96B6B]"
+                            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-ink-2 hover:bg-soft-2 hover:text-ink md:h-9 md:w-9"
                           >
                             <Trash2 className="h-4 w-4" strokeWidth={1.5} />
                           </button>
@@ -2607,20 +2283,20 @@ export function LibraryView() {
 
                     {(isActive || (isPaused && item.bytesTotal > 0)) && (
                       <div className="space-y-1">
-                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#323336]">
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-soft-2">
                           <div
                             className={`h-full rounded-full transition-[width] ${
-                              isPaused ? 'bg-[#D4A359]' : 'bg-[#ff783c]'
+                              isPaused ? 'bg-warn' : 'bg-acc'
                             }`}
                             style={{ width: `${percent}%` }}
                           />
                         </div>
-                        <div className="flex items-center justify-between text-[11px] tabular-nums text-[#A4A5A8]">
+                        <div className="flex items-center justify-between text-xs tabular-nums text-ink-2">
                           <span className="inline-flex items-center gap-1">
                             {isActive ? (
-                              <Loader2 className="h-3 w-3 animate-spin text-[#ff783c]" strokeWidth={1.5} />
+                              <Loader2 className="h-3 w-3 animate-spin text-acc" strokeWidth={1.5} />
                             ) : (
-                              <Pause className="h-3 w-3 text-[#D4A359]" strokeWidth={1.5} />
+                              <Pause className="h-3 w-3 text-warn" strokeWidth={1.5} />
                             )}
                             <span>{percent}%</span>
                           </span>
@@ -2633,7 +2309,7 @@ export function LibraryView() {
                     )}
 
                     {item.error && (
-                      <p className="text-xs text-[#D96B6B]">{item.error}</p>
+                      <p className="text-sm text-bad">{item.error}</p>
                     )}
                   </div>
                 );
@@ -2643,10 +2319,10 @@ export function LibraryView() {
 
           {offlinePlaylists.length > 0 && (
             <div className="space-y-3">
-              <h2 className="text-base font-semibold text-[#F2F2F0]">
+              <h2 className="text-ink">
                 Offline playlists
               </h2>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="lib-cols">
                 {offlinePlaylists.map((entry) => (
                   <button
                     key={`${entry.playlist.pluginId}:${entry.playlist.id}`}
@@ -2655,17 +2331,17 @@ export function LibraryView() {
                       setActiveTab('playlists');
                       setSelectedOfflinePlaylist(entry);
                     }}
-                    className="flex items-center justify-between gap-3 rounded-[var(--r-row)] border border-[rgba(255,255,255,0.08)] bg-[#292a2c] p-3 text-left transition-colors hover:border-[rgba(255,120,60,0.36)] hover:bg-[#323336]"
+                    className="lib-item"
                   >
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-medium text-[#F2F2F0]">
+                      <p className="lib-name">
                         {entry.playlist.title}
                       </p>
-                      <p className="text-xs tabular-nums text-[#A4A5A8]">
+                      <p className="lib-sub">
                         {entry.tracks.length} tracks
                       </p>
                     </div>
-                    <WifiOff className="h-4 w-4 shrink-0 text-[#ff783c]" strokeWidth={1.5} />
+                    <WifiOff className="h-4 w-4 shrink-0 text-ink-2" strokeWidth={1.5} />
                   </button>
                 ))}
               </div>
@@ -2676,71 +2352,31 @@ export function LibraryView() {
 
       {/* HISTORY */}
       {activeTab === 'history' && (
-        <section className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-sm tabular-nums text-[#A4A5A8]">
-              <Clock className="h-4 w-4 text-[#727377]" strokeWidth={1.5} />
-              <span>
-                {filteredHistoryTracks.length === history.length
-                  ? `${history.length} recently played`
-                  : `${filteredHistoryTracks.length} of ${history.length} played`}
-              </span>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <SelectTracksButton tracks={filteredHistoryTracks} />
-              <button
-                type="button"
-                disabled={filteredHistoryTracks.length === 0}
-                onClick={() => handleShufflePlay(filteredHistoryTracks)}
-                className="inline-flex min-h-[40px] items-center gap-2 rounded-[8px] border border-[rgba(255,255,255,0.08)] bg-[#292a2c] px-3.5 py-2 text-xs font-medium text-[#F2F2F0] transition-colors hover:bg-[#323336] disabled:opacity-40"
-              >
-                <Shuffle className="h-3.5 w-3.5 text-[#ff783c]" strokeWidth={1.5} />
-                <span>Shuffle</span>
-              </button>
-              <button
-                type="button"
-                disabled={filteredHistoryTracks.length === 0}
-                onClick={() =>
-                  void play(filteredHistoryTracks[0], filteredHistoryTracks)
-                }
-                className="inline-flex min-h-[40px] items-center gap-2 rounded-[8px] bg-[#ff783c] px-4 py-2 text-xs font-semibold text-[#161719] transition-colors hover:bg-[#ff8f5c] disabled:opacity-40"
-              >
-                <Play className="h-3.5 w-3.5 fill-current" strokeWidth={1.5} />
-                <span>Play all</span>
-              </button>
-            </div>
+        <section>
+          <div className="lib-tools">
+            {playAndShuffle(filteredHistoryTracks)}
+            <SelectTracksButton tracks={filteredHistoryTracks} />
+            {history.length > 0 && (
+              <div className="lib-filters">
+                <TrackFilterChips value={historyQualityFilter} onChange={setHistoryQualityFilter} />
+                <FilterSortBar
+                  query={historyFilter}
+                  onQueryChange={setHistoryFilter}
+                  placeholder="Filter"
+                  sort={librarySort}
+                  onSortChange={(next) => void setLibrarySort(next)}
+                  sortOptions={LIBRARY_SORT_OPTIONS}
+                />
+              </div>
+            )}
           </div>
 
-          {history.length > 0 && (
-            <div className="space-y-2.5">
-              <TrackFilterChips
-                value={historyQualityFilter}
-                onChange={setHistoryQualityFilter}
-              />
-              <FilterSortBar
-                query={historyFilter}
-                onQueryChange={setHistoryFilter}
-                placeholder="Filter history"
-                sort={librarySort}
-                onSortChange={(next) => void setLibrarySort(next)}
-                sortOptions={LIBRARY_SORT_OPTIONS}
-              />
-            </div>
-          )}
-
           {history.length === 0 ? (
-            <div className="rounded-[var(--r-card)] border border-dashed border-[rgba(255,255,255,0.1)] bg-[#292a2c] px-4 py-12 text-center">
-              <Clock className="mx-auto mb-2 h-6 w-6 text-[#727377]" strokeWidth={1.5} />
-              <p className="text-sm font-medium text-[#F2F2F0]">
-                Playback history is empty
-              </p>
-            </div>
+            <p className="lib-empty">Playback history is empty</p>
           ) : filteredHistoryTracks.length === 0 ? (
-            <p className="rounded-[var(--r-card)] border border-dashed border-[rgba(255,255,255,0.1)] bg-[#292a2c] px-4 py-8 text-center text-sm text-[#A4A5A8]">
-              No history entries match &ldquo;{historyFilter}&rdquo;
-            </p>
+            <p className="lib-empty">No history entries match &ldquo;{historyFilter}&rdquo;</p>
           ) : (
-            <div className="rounded-[var(--r-card)] border border-[rgba(255,255,255,0.08)] bg-[#292a2c] p-2">
+            <div>
               {filteredHistoryTracks.map((track, idx) => (
                 <TrackRow
                   key={`${track.pluginId}:${track.id}:${idx}`}
@@ -2755,103 +2391,79 @@ export function LibraryView() {
 
       {/* SAVED */}
       {activeTab === 'saved' && (
-        <section className="space-y-6">
+        <section className="space-y-8">
           {(savedAlbums.length > 0 || savedArtists.length > 0) && (
-            <FilterSortBar
-              query={savedFilter}
-              onQueryChange={setSavedFilter}
-              placeholder="Filter saved albums & artists"
-              sort={savedSort}
-              onSortChange={setSavedSort}
-              sortOptions={SAVED_SORT_OPTIONS}
-            />
+            <div className="lib-tools">
+              <div className="lib-filters !justify-start">
+                <FilterSortBar
+                  query={savedFilter}
+                  onQueryChange={setSavedFilter}
+                  placeholder="Filter saved albums & artists"
+                  sort={savedSort}
+                  onSortChange={setSavedSort}
+                  sortOptions={SAVED_SORT_OPTIONS}
+                />
+              </div>
+            </div>
           )}
 
-          <div className="space-y-3">
-            <h2 className="text-base font-semibold text-[#F2F2F0]">
-              Saved albums
-            </h2>
+          <div>
+            <h2 className="mb-3 text-ink">Saved albums</h2>
             {savedAlbums.length === 0 ? (
-              <p className="rounded-[var(--r-card)] border border-dashed border-[rgba(255,255,255,0.1)] bg-[#292a2c] px-4 py-8 text-center text-sm text-[#A4A5A8]">
-                No saved albums yet
-              </p>
+              <p className="lib-empty">No saved albums yet</p>
             ) : filteredSavedAlbums.length === 0 ? (
-              <p className="rounded-[var(--r-card)] border border-dashed border-[rgba(255,255,255,0.1)] bg-[#292a2c] px-4 py-6 text-center text-xs text-[#A4A5A8]">
-                No saved albums match &ldquo;{savedFilter}&rdquo;
-              </p>
+              <p className="lib-empty">No saved albums match &ldquo;{savedFilter}&rdquo;</p>
             ) : (
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+              <div className="lib-covers">
                 {filteredSavedAlbums.map((album) => (
                   <button
                     key={`${album.pluginId}:${album.id}`}
+                    ref={tapeSource({
+                      label: album.title,
+                      load: async () => (await getAlbum(album.pluginId, album.id)).tracks,
+                    })}
                     type="button"
                     onClick={() => openAlbum(album.pluginId, album.id, album)}
-                    className="rounded-[6px] border border-[rgba(255,255,255,0.08)] bg-[#292a2c] p-3 text-left transition-colors hover:border-[rgba(255,120,60,0.36)] hover:bg-[#323336]"
+                    className="group min-w-0 self-start text-left"
                   >
-                    <div className="mb-2.5 flex aspect-square items-center justify-center overflow-hidden rounded-[4px] bg-[#323336]">
+                    <span className="flex aspect-square items-center justify-center overflow-hidden rounded-[4px] bg-soft">
                       {album.artworkUrl ? (
-                        <Art
-                          src={album.artworkUrl}
-                          alt={album.title}
-                          loading="lazy"
-                          className="h-full w-full object-cover"
-                        />
+                        <Art src={album.artworkUrl} alt={album.title} loading="lazy" className="h-full w-full object-cover group-hover:brightness-75" />
                       ) : (
-                        <Disc className="h-7 w-7 text-[#727377]" strokeWidth={1.5} />
+                        <Disc className="h-8 w-8 text-ink-3" strokeWidth={1.5} />
                       )}
-                    </div>
-                    <p className="truncate text-sm font-medium text-[#F2F2F0]">
-                      {album.title}
-                    </p>
-                    <p className="truncate text-xs text-[#A4A5A8]">
-                      {album.artists.join(', ')}
-                    </p>
+                    </span>
+                    <span className="lib-name mt-2">{album.title}</span>
+                    <span className="lib-sub">{album.artists.join(', ')}</span>
                   </button>
                 ))}
               </div>
             )}
           </div>
 
-          <div className="space-y-3">
-            <h2 className="text-base font-semibold text-[#F2F2F0]">
-              Saved artists
-            </h2>
+          <div>
+            <h2 className="mb-3 text-ink">Saved artists</h2>
             {savedArtists.length === 0 ? (
-              <p className="rounded-[var(--r-card)] border border-dashed border-[rgba(255,255,255,0.1)] bg-[#292a2c] px-4 py-8 text-center text-sm text-[#A4A5A8]">
-                No saved artists yet
-              </p>
+              <p className="lib-empty">No saved artists yet</p>
             ) : filteredSavedArtists.length === 0 ? (
-              <p className="rounded-[var(--r-card)] border border-dashed border-[rgba(255,255,255,0.1)] bg-[#292a2c] px-4 py-6 text-center text-xs text-[#A4A5A8]">
-                No saved artists match &ldquo;{savedFilter}&rdquo;
-              </p>
+              <p className="lib-empty">No saved artists match &ldquo;{savedFilter}&rdquo;</p>
             ) : (
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+              <div className="lib-covers">
                 {filteredSavedArtists.map((artist) => (
                   <button
                     key={`${artist.pluginId}:${artist.id}`}
                     type="button"
                     onClick={() => openArtist(artist.pluginId, artist.id, artist)}
-                    className="flex flex-col items-center rounded-[var(--r-row)] border border-[rgba(255,255,255,0.08)] bg-[#292a2c] p-4 text-center transition-colors hover:border-[rgba(255,120,60,0.36)] hover:bg-[#323336]"
+                    className="group min-w-0 self-start text-center"
                   >
-                    <div className="mb-2.5 flex h-16 w-16 items-center justify-center overflow-hidden rounded-full border border-[rgba(255,255,255,0.08)] bg-[#323336]">
+                    <span className="flex aspect-square items-center justify-center overflow-hidden rounded-full bg-soft">
                       {artist.artworkUrl ? (
-                        <Art
-                          src={artist.artworkUrl}
-                          alt={artist.name}
-                          loading="lazy"
-                          className="h-full w-full object-cover"
-                        />
+                        <Art src={artist.artworkUrl} alt={artist.name} loading="lazy" className="h-full w-full object-cover group-hover:brightness-75" />
                       ) : (
-                        <User className="h-6 w-6 text-[#727377]" strokeWidth={1.5} />
+                        <User className="h-8 w-8 text-ink-3" strokeWidth={1.5} />
                       )}
-                    </div>
-                    <p className="w-full truncate text-sm font-medium text-[#F2F2F0]">
-                      {artist.name}
-                    </p>
-                    <span className="mt-1 inline-flex items-center gap-1 text-[11px] text-[#ff783c]">
-                      <Bookmark className="h-3 w-3 fill-current" strokeWidth={1.5} />
-                      Saved
                     </span>
+                    <span className="lib-name mt-2">{artist.name}</span>
                   </button>
                 ))}
               </div>
@@ -2860,8 +2472,9 @@ export function LibraryView() {
         </section>
       )}
 
-      {/* STATS & WRAPPED */}
+      {/* STATS */}
       {activeTab === 'stats' && <ListeningStatsView />}
+        </div>
 
       {/* Merge YouTube Playlists into Local Playlist Modal */}
       {mergeSources && (
@@ -2869,7 +2482,7 @@ export function LibraryView() {
           role="dialog"
           aria-modal="true"
           aria-label="Merge into local playlist"
-          className="fixed inset-0 z-50 flex items-end justify-center bg-[#161719]/75 md:items-center md:p-4"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 md:items-center md:p-4"
           onClick={() => {
             if (!mergeInFlight) {
               setMergeSources(null);
@@ -2878,14 +2491,14 @@ export function LibraryView() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="pb-safe flex max-h-[85vh] w-full flex-col overflow-hidden rounded-t-[16px] border border-[rgba(255,255,255,0.1)] bg-[#121315] md:max-w-md md:rounded-[var(--r-card)]"
+            className="pb-safe flex max-h-[85vh] w-full flex-col overflow-hidden rounded-t-[16px] border border-line bg-canvas md:max-w-md md:rounded-[var(--r-card)]"
           >
-            <div className="flex items-center justify-between gap-3 border-b border-[rgba(255,255,255,0.08)] px-4 py-3.5">
+            <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3.5">
               <div className="min-w-0">
-                <h3 className="text-sm font-semibold text-[#F2F2F0]">
+                <h3 className="text-xl text-ink">
                   Merge into local playlist
                 </h3>
-                <p className="truncate text-xs text-[#A4A5A8]">
+                <p className="truncate text-sm text-ink-2">
                   {mergeSources.length === 1
                     ? `Source: ${mergeSources[0].playlist.title}`
                     : `${mergeSources.length} YouTube playlists selected`}
@@ -2896,7 +2509,7 @@ export function LibraryView() {
                 aria-label="Close merge dialog"
                 disabled={mergeInFlight}
                 onClick={() => setMergeSources(null)}
-                className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-full text-[#A4A5A8] hover:bg-[#323336] hover:text-[#F2F2F0] disabled:opacity-40"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-ink-2 hover:bg-soft-2 hover:text-ink md:h-9 md:w-9"
               >
                 <X className="h-5 w-5" strokeWidth={1.5} />
               </button>
@@ -2913,12 +2526,12 @@ export function LibraryView() {
                   onChange={(e) => setMergeNewTitle(e.target.value)}
                   placeholder="Create new local playlist & merge"
                   disabled={mergeInFlight}
-                  className="min-h-[40px] min-w-0 flex-1 rounded-[8px] border border-[rgba(255,255,255,0.08)] bg-[#292a2c] px-3.5 py-2 text-xs text-[#F2F2F0] placeholder:text-[#727377] outline-none focus:border-[rgba(255,120,60,0.5)]"
+                  className="lib-field flex-1"
                 />
                 <button
                   type="submit"
                   disabled={!mergeNewTitle.trim() || mergeInFlight}
-                  className="inline-flex min-h-[40px] shrink-0 items-center gap-1 rounded-full bg-[#ff783c] px-3.5 py-2 text-xs font-semibold text-[#161719] transition-colors hover:bg-[#ff8f5c] disabled:opacity-40"
+                  className="v-btn v-btn-primary lib-btn shrink-0"
                 >
                   {mergeInFlight ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.5} />
@@ -2930,35 +2543,35 @@ export function LibraryView() {
               </form>
 
               <div className="space-y-2">
-                <p className="text-xs font-medium text-[#A4A5A8]">
+                <p className="text-sm font-medium text-ink-2">
                   Or pick an existing local playlist (duplicates skipped):
                 </p>
                 {userPlaylists.length === 0 ? (
-                  <p className="rounded-[var(--r-row)] border border-dashed border-[rgba(255,255,255,0.1)] bg-[#292a2c] px-3 py-5 text-center text-xs text-[#727377]">
+                  <p className="lib-empty">
                     No local playlists yet — create one above
                   </p>
                 ) : (
-                  <div className="space-y-1.5">
+                  <div>
                     {userPlaylists.map((target) => (
                       <button
                         key={target.id}
                         type="button"
                         disabled={mergeInFlight}
                         onClick={() => void handleMergeIntoTarget(target)}
-                        className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-[var(--r-row)] border border-[rgba(255,255,255,0.08)] bg-[#292a2c] px-3.5 py-2 text-left transition-colors hover:border-[rgba(255,120,60,0.36)] hover:bg-[#323336] disabled:opacity-45"
+                        className="lib-item w-full disabled:opacity-45"
                       >
                         <div className="min-w-0">
-                          <p className="truncate text-sm font-medium text-[#F2F2F0]">
+                          <p className="truncate text-sm font-medium text-ink">
                             {target.title}
                           </p>
-                          <p className="text-xs tabular-nums text-[#A4A5A8]">
+                          <p className="text-sm tabular-nums text-ink-2">
                             {target.trackCount} tracks
                           </p>
                         </div>
                         {mergeInFlight ? (
-                          <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#ff783c]" strokeWidth={1.5} />
+                          <Loader2 className="h-4 w-4 shrink-0 animate-spin text-ink-2" strokeWidth={1.5} />
                         ) : (
-                          <GitMerge className="h-4 w-4 shrink-0 text-[#ff783c]" strokeWidth={1.5} />
+                          <GitMerge className="h-4 w-4 shrink-0 text-ink-2" strokeWidth={1.5} />
                         )}
                       </button>
                     ))}

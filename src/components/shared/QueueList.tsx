@@ -1,14 +1,14 @@
-import { Check, ChevronDown, ListMusic, ListPlus, MoreHorizontal, Trash2, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, ListMusic, ListPlus, MoreHorizontal, Trash2, Volume2, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Track } from '../../types';
 import { pulse } from '../../utils/pulse';
 import { ActionSheet } from './ActionSheet';
-import { formatDurationMs } from './format';
+import { clockAt, layoutTape } from '../tape/tapeMath';
 import { ReorderHandle, type DragState } from './ReorderHandle';
 import { Snackbar } from './Snackbar';
 import { SwipeRow } from './SwipeRow';
-import { dragShiftRows, formatRemainingLong, playedDropIndex, playNextTarget, summarizeQueue } from './uiMath';
+import { dragShiftRows, playedDropIndex, playNextTarget, summarizeQueue } from './uiMath';
 import './queue.css';
 
 export type QueueArtKind = 'current' | 'track';
@@ -18,6 +18,10 @@ export interface QueueListProps {
   /** Index of the playing track, or null. */
   currentIndex: number | null;
   positionMs: number;
+  /** The player picks at random, so rows have no known start time. */
+  shuffle?: boolean;
+  /** Playback speed, so the clock times match how fast the music really runs. */
+  speed?: number;
   /** Shown when an edit was rejected because the queue changed elsewhere (remote). */
   staleNotice?: boolean;
   renderArt: (track: Track, kind: QueueArtKind, className: string) => ReactNode;
@@ -53,6 +57,8 @@ export function QueueList(props: QueueListProps) {
     queue,
     currentIndex: current,
     positionMs,
+    speed = 1,
+    shuffle = false,
     staleNotice,
     renderArt,
     onPlayIndex,
@@ -69,7 +75,8 @@ export function QueueList(props: QueueListProps) {
   const [removed, setRemoved] = useState<Removed | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [showPlayed, setShowPlayed] = useState(false);
+  const [showPlayedChoice, setShowPlayed] = useState<boolean | null>(null);
+  const [confirmClear, setConfirmClear] = useState(false);
   const [drag, setDrag] = useState<DragState | null>(null);
   const keyRef = useRef(0);
   const upNextRef = useRef<HTMLUListElement>(null);
@@ -77,6 +84,16 @@ export function QueueList(props: QueueListProps) {
   const summary = summarizeQueue(queue, current, positionMs);
   const playedCount = current !== null ? Math.max(0, current) : 0;
   const upNextStart = current === null ? 0 : current + 1;
+  // A long history would push the playing song off screen, so only a short one starts open.
+  const showPlayed = showPlayedChoice ?? playedCount <= 3;
+  const layout = layoutTape(queue, current ?? -1, current === null ? 0 : positionMs);
+  const endsAt = clockAt(layout.end, speed);
+
+  useEffect(() => {
+    if (!confirmClear) return;
+    const t = setTimeout(() => setConfirmClear(false), 4000);
+    return () => clearTimeout(t);
+  }, [confirmClear]);
 
   const remove = useCallback(
     (index: number) => {
@@ -126,6 +143,7 @@ export function QueueList(props: QueueListProps) {
       track={track}
       index={index}
       played={played}
+      when={played ? 'Played' : shuffle ? '' : clockAt(layout.starts[index], speed)}
       dragMin={upNextStart}
       dragMax={queue.length - 1}
       dropLine={dropLine(index)}
@@ -141,6 +159,8 @@ export function QueueList(props: QueueListProps) {
         pulse('tap');
         onReorder(from, to);
       }}
+      isFirst={index === upNextStart}
+      isLast={index === queue.length - 1}
     />
   );
 
@@ -149,8 +169,8 @@ export function QueueList(props: QueueListProps) {
       {headerActions}
       <OverflowMenu
         canClearPlayed={playedCount > 0}
-        canClearQueue={queue.length > 0}
-        onSave={onSave && queue.length > 0 ? () => setSaving(true) : undefined}
+        canClearQueue={compact ? queue.length > 0 : undefined}
+        onSave={compact && onSave && queue.length > 0 ? () => setSaving(true) : undefined}
         onClearPlayed={() => {
           pulse('remove');
           onClearPlayed();
@@ -170,13 +190,40 @@ export function QueueList(props: QueueListProps) {
       ) : (
         <header className="q-head">
           <div>
-            <h2 className="q-title">Up next</h2>
-            <p className="q-sub">
-              {summary.left} {summary.left === 1 ? 'track' : 'tracks'} left
-              {queue.length > 0 && <> · {formatRemainingLong(summary.remainingMs)}</>}
-            </p>
+            <h1 className="q-title">Queue</h1>
+            {queue.length > 0 && (
+              <p className="q-sub">
+                {shuffle ? 'Shuffle is on' : `Ends at ${endsAt}`}, {summary.left} {summary.left === 1 ? 'song' : 'songs'} left
+              </p>
+            )}
           </div>
-          {actions}
+          <div className="q-buttons">
+            {onSave && queue.length > 0 && (
+              <button type="button" className="q-btn" onClick={() => setSaving(true)}>
+                <ListPlus className="h-[18px] w-[18px]" strokeWidth={1.8} />
+                Save as playlist
+              </button>
+            )}
+            {queue.length > 0 && (
+              <button
+                type="button"
+                className={`q-btn ${confirmClear ? 'q-btn-danger' : ''}`}
+                onClick={() => {
+                  if (!confirmClear) {
+                    setConfirmClear(true);
+                    return;
+                  }
+                  setConfirmClear(false);
+                  pulse('remove');
+                  onClearQueue();
+                }}
+              >
+                <Trash2 className="h-[18px] w-[18px]" strokeWidth={1.8} />
+                {confirmClear ? 'Tap again to clear' : 'Clear'}
+              </button>
+            )}
+            {actions}
+          </div>
         </header>
       )}
 
@@ -195,22 +242,26 @@ export function QueueList(props: QueueListProps) {
         <>
           {playedCount > 0 && (
             <div>
-              <button type="button" aria-expanded={showPlayed} onClick={() => setShowPlayed((v) => !v)} className="q-played-toggle press">
-                Played · {playedCount}
-                <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showPlayed ? 'rotate-180' : ''}`} strokeWidth={1.8} />
+              <button type="button" aria-expanded={showPlayed} onClick={() => setShowPlayed(!showPlayed)} className="q-played-toggle">
+                Played songs: {playedCount}
+                <ChevronDown className={`h-4 w-4 transition-transform ${showPlayed ? 'rotate-180' : ''}`} strokeWidth={1.8} />
               </button>
               {showPlayed && <ul className="q-list">{queue.slice(0, playedCount).map((t, i) => renderRow(t, i, true))}</ul>}
             </div>
           )}
 
           {!compact && current !== null && queue[current] && (
-            <div className="q-now">
-              {renderArt(queue[current], 'current', 'q-art')}
-              <span className="q-text">
-                <span className="q-now-label">Now playing</span>
-                <span className="q-name">{queue[current].title}</span>
+            <div className="q-now" role="group" aria-label="Now playing">
+              <span className="q-art-box">
+                {renderArt(queue[current], 'current', 'q-art')}
+                <span className="q-art-scrim" aria-hidden="true">
+                  <Volume2 className="h-4 w-4" strokeWidth={1.8} />
+                </span>
               </span>
-              <span className="q-dur">{formatDurationMs(queue[current].durationMs)}</span>
+              <span className="q-text">
+                <span className="q-name">{queue[current].title}</span>
+                <span className="q-artist">Playing now, {queue[current].artists.join(', ')}</span>
+              </span>
             </div>
           )}
 
@@ -218,9 +269,9 @@ export function QueueList(props: QueueListProps) {
             {queue.slice(upNextStart).map((t, i) => renderRow(t, upNextStart + i))}
           </ul>
 
-          {onSave && (
+          {compact && onSave && (
             <div className="q-foot">
-              <button type="button" className="q-link press" onClick={() => setSaving(true)}>
+              <button type="button" className="q-link" onClick={() => setSaving(true)}>
                 <ListPlus className="h-4 w-4" strokeWidth={1.6} />
                 Save as playlist
               </button>
@@ -267,7 +318,8 @@ export function QueueList(props: QueueListProps) {
 /** "..." menu for the rarely used actions; Clear queue needs a second tap to confirm. */
 function OverflowMenu(props: {
   canClearPlayed: boolean;
-  canClearQueue: boolean;
+  /** Undefined when the screen already has its own Clear button. */
+  canClearQueue?: boolean;
   onSave?: () => void;
   onClearPlayed: () => void;
   onClearQueue: () => void;
@@ -337,23 +389,25 @@ function OverflowMenu(props: {
             <Check className="h-4 w-4" strokeWidth={1.6} />
             Clear played
           </button>
-          <button
-            type="button"
-            role="menuitem"
-            className="q-danger"
-            disabled={!canClearQueue}
-            onClick={() => {
-              if (!confirm) {
-                setConfirm(true);
-                return;
-              }
-              close();
-              onClearQueue();
-            }}
-          >
-            <Trash2 className="h-4 w-4" strokeWidth={1.6} />
-            {confirm ? 'Tap again to clear queue' : 'Clear queue'}
-          </button>
+          {canClearQueue !== undefined && (
+            <button
+              type="button"
+              role="menuitem"
+              className="q-danger"
+              disabled={!canClearQueue}
+              onClick={() => {
+                if (!confirm) {
+                  setConfirm(true);
+                  return;
+                }
+                close();
+                onClearQueue();
+              }}
+            >
+              <Trash2 className="h-4 w-4" strokeWidth={1.6} />
+              {confirm ? 'Tap again to clear queue' : 'Clear queue'}
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -378,6 +432,10 @@ interface QueueRowProps {
   track: Track;
   index: number;
   played?: boolean;
+  /** "Played" or the clock time it starts. */
+  when: string;
+  isFirst: boolean;
+  isLast: boolean;
   dragMin: number;
   dragMax: number;
   /** Vertical shift while a sibling is dragged over this row. */
@@ -394,7 +452,7 @@ interface QueueRowProps {
   onRequeue?: () => void;
 }
 
-function QueueRow({ track, index, played, dragMin, dragMax, shiftPx, dropLine, resolveTarget, onRequeue, renderArt, onDrag, onPlay, onRemove, onPlayNext, onMove }: QueueRowProps) {
+function QueueRow({ track, index, played, when, isFirst, isLast, dragMin, dragMax, shiftPx, dropLine, resolveTarget, onRequeue, renderArt, onDrag, onPlay, onRemove, onPlayNext, onMove }: QueueRowProps) {
   const [dragDy, setDragDy] = useState<number | null>(null);
   const rowRef = useRef<HTMLLIElement>(null);
   const dragging = dragDy !== null;
@@ -429,18 +487,30 @@ function QueueRow({ track, index, played, dragMin, dragMax, shiftPx, dropLine, r
           onRemove={onRemove}
         />
       </span>
-      <button type="button" onClick={onPlay} className="q-play press">
+      <button type="button" onClick={onPlay} className="q-play">
         <span className={`flex min-w-0 flex-1 items-center gap-3 ${played ? 'q-played' : ''}`}>
           {renderArt(track, 'track', 'q-art')}
           <span className="q-text">
             <span className="q-name">{track.title}</span>
-            <span className="q-artist">{track.artists.join(', ')}</span>
+            <span className="q-artist">
+              {!played && when && <span className="q-wide">Plays at </span>}
+              {when && `${when}, `}{track.artists.join(', ')}
+            </span>
           </span>
-          <span className="q-dur">{formatDurationMs(track.durationMs)}</span>
         </span>
       </button>
+      {!played && (
+        <>
+          <button type="button" aria-label={`Move ${track.title} earlier`} disabled={isFirst} onClick={() => onMove(index, index - 1)} className="q-step">
+            <ChevronUp className="h-[18px] w-[18px]" strokeWidth={1.7} />
+          </button>
+          <button type="button" aria-label={`Move ${track.title} later`} disabled={isLast} onClick={() => onMove(index, index + 1)} className="q-step">
+            <ChevronDown className="h-[18px] w-[18px]" strokeWidth={1.7} />
+          </button>
+        </>
+      )}
       <button type="button" aria-label={`Remove ${track.title} from queue`} onClick={onRemove} className="q-remove">
-        <X className="h-4 w-4" strokeWidth={1.6} />
+        <X className="h-[18px] w-[18px]" strokeWidth={1.7} />
       </button>
     </SwipeRow>
   );
