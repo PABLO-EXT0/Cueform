@@ -633,23 +633,29 @@ impl PluginHost {
         }
     }
 
-    /// Evicts cached stream URLs for `(plugin_id, track_id)` and notifies enabled stream
-    /// resolvers that the decoder rejected `rejected_mime` so the next resolution can pick an
-    /// alternate codec family.
+    /// Evicts cached stream URLs for `(plugin_id, track_id)` and tells the resolver that produced
+    /// the stream that the decoder rejected `rejected_mime`, so the next resolution can pick an
+    /// alternate codec family. `resolved_track_id` is that resolver's own id for the track, which
+    /// differs from `track_id` when the stream came from another provider.
     pub async fn notify_stream_codec_rejected(
         &self,
         plugin_id: &str,
         track_id: &str,
+        resolver_plugin_id: &str,
+        resolved_track_id: &str,
         rejected_mime: &str,
     ) {
         self.invalidate_stream(plugin_id, track_id);
 
-        for plugin in self.collect_stream_resolvers(plugin_id) {
-            if let Some(resolver) = plugin.as_stream_resolver() {
-                resolver
-                    .on_stream_codec_rejected(track_id, rejected_mime)
-                    .await;
-            }
+        let plugin = self.plugins.read().ok().and_then(|g| {
+            g.get(resolver_plugin_id)
+                .filter(|e| e.enabled)
+                .map(|e| Arc::clone(&e.plugin))
+        });
+        if let Some(resolver) = plugin.as_ref().and_then(|p| p.as_stream_resolver()) {
+            resolver
+                .on_stream_codec_rejected(resolved_track_id, rejected_mime)
+                .await;
         }
     }
 

@@ -2774,6 +2774,8 @@ impl PlaybackController {
                         .notify_stream_codec_rejected(
                             &track.plugin_id,
                             &track.id,
+                            &stream.resolver_plugin_id,
+                            stream.resolved_track_id.as_deref().unwrap_or(&track.id),
                             &stream.mime_type,
                         )
                         .await;
@@ -4913,7 +4915,7 @@ mod tests {
                         expires_at: None,
                         headers: None,
                         resolver_plugin_id: self.manifest.id.clone(),
-                        resolved_track_id: Some(track.id.clone()),
+                        resolved_track_id: Some(format!("yt-{}", track.id)),
                     })
                 } else {
                     Ok(AudioStream {
@@ -4923,7 +4925,7 @@ mod tests {
                         expires_at: None,
                         headers: None,
                         resolver_plugin_id: self.manifest.id.clone(),
-                        resolved_track_id: Some(track.id.clone()),
+                        resolved_track_id: Some(format!("yt-{}", track.id)),
                     })
                 }
             }
@@ -4995,7 +4997,8 @@ mod tests {
         assert_eq!(
             *resolver.codec_rejections.lock().unwrap(),
             vec![(
-                "codec-retry-ok".to_string(),
+                // The resolver's own id, not the catalog track's.
+                "yt-codec-retry-ok".to_string(),
                 "audio/mp4; codecs=\"mp4a.40.5\"".to_string(),
             )]
         );

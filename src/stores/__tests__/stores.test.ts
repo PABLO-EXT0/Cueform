@@ -1232,6 +1232,11 @@ describe('useToastStore', () => {
 });
 
 describe('toErrorMessage', () => {
+  it('ignores the InnerTube trail when detecting a bot check', () => {
+    const raw = "network error: yt-dlp timed out; InnerTube: TV: Sign in to confirm you're not a bot";
+    expect(toErrorMessage(raw)).toBe(raw);
+  });
+
   it('extracts Tauri AppError object messages without returning [object Object]', () => {
     expect(
       toErrorMessage({ kind: 'plugin', message: 'Network timeout' }),
