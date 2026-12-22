@@ -70,6 +70,17 @@ function clip(x: Ctx, text: string, width: number): string {
   return lo > 0 ? `${text.slice(0, lo).trimEnd()}…` : '';
 }
 
+/** Breaks a sentence into lines no wider than `width`. */
+function wrap(x: Ctx, text: string, width: number): string[] {
+  const lines: string[] = [];
+  for (const word of text.split(' ')) {
+    const last = lines[lines.length - 1];
+    if (last !== undefined && x.measureText(`${last} ${word}`).width <= width) lines[lines.length - 1] = `${last} ${word}`;
+    else lines.push(word);
+  }
+  return lines;
+}
+
 /** Draws `img` as object-fit: cover. */
 function drawCover(x: Ctx, img: HTMLImageElement, l: number, t: number, w: number, h: number): void {
   const s = Math.max(w / img.naturalWidth, h / img.naturalHeight);
@@ -203,7 +214,12 @@ export function paintTape(canvas: HTMLCanvasElement, scene: Scene, pps: number, 
   if (!mini && endX < w && playback.queue.length > 0) {
     font(x, 650, 15);
     x.fillStyle = theme.dim;
-    x.fillText(scene.endText, Math.max(18, endX + 18), top + bh / 2 + 5);
+    const tx = Math.max(18, endX + 18);
+    // Too little room for a word: the end is still on its way in.
+    if (w - tx > 96) {
+      const lines = wrap(x, scene.endText, w - tx - 14);
+      lines.forEach((line, k) => x.fillText(line, tx, top + bh / 2 + 5 + (k - (lines.length - 1) / 2) * 20));
+    }
   }
   if (gap !== null) {
     const px = X(gap < layout.starts.length ? layout.starts[gap] : layout.end);
@@ -248,6 +264,10 @@ function diamond(x: Ctx, px: number, py: number, r: number): void {
   x.restore();
 }
 
+/** Height at the top of the upright tape that its buttons cover. Text fades out before it gets there. */
+const COVERED = 62;
+const fadeIn = (y: number): number => Math.max(0, Math.min(1, (y - COVERED) / 22));
+
 /** The same tape stood on end for phones, with the words printed at the second they are sung. */
 export function paintUprightTape(canvas: HTMLCanvasElement, scene: Scene, pps: number, offset: number, head: number): void {
   const box = fit(canvas);
@@ -259,8 +279,13 @@ export function paintUprightTape(canvas: HTMLCanvasElement, scene: Scene, pps: n
   x.textBaseline = 'alphabetic';
   x.textAlign = 'left';
 
-  /** Right edge of the line being sung, so the marker does not cross it out. */
-  let sungTo = 0;
+  const headY = Y(0);
+  /** Right edge of the text level with the marker, so the marker does not cross it out. */
+  let clearTo = 0;
+  const print = (text: string, tx: number, y: number, size: number) => {
+    x.fillText(text, tx, y);
+    if (headY > y - size - 2 && headY < y + size * 0.35 + 2) clearTo = Math.max(clearTo, tx + x.measureText(text).width + 14);
+  };
   playback.queue.forEach((track, i) => {
     let t = Y(layout.starts[i]);
     let b = t + (layout.lengths[i] / 1000) * pps;
@@ -280,31 +305,34 @@ export function paintUprightTape(canvas: HTMLCanvasElement, scene: Scene, pps: n
     x.fillRect(0, t, w, b - t);
 
     const wave = waveOf(track);
-    const headY = Y(0);
     const first = Math.max(0, Math.floor(-t / 4));
     for (let n = first, py = t + n * 4; py < Math.min(h, b); n += 1, py = t + n * 4) {
       const v = wave[Math.min(wave.length - 1, Math.floor(((py - t) / (b - t)) * wave.length))];
       const done = i === index && py < headY;
       x.fillStyle = done ? c.pop : c.ink;
+      // Between the words the waveform keeps to the right edge, out of the reader's way.
+      const bar = v * w * (wordy ? 0.16 : 0.94);
       x.globalAlpha = alpha * (done ? 0.45 : 0.15);
-      x.fillRect(0, py, v * w * 0.94, 2.5);
+      x.fillRect(wordy ? w - bar : 0, py, bar, 2.5);
     }
 
     x.globalAlpha = alpha;
     const side = wordy ? 92 : Math.max(24, Math.min(76, b - t - 28));
     // In the overview the title stays in view while its song passes; between the words it scrolls away.
-    const ct = (wordy ? t : Math.max(t, Math.min(0, b - side - 28))) + 14;
+    const ct = (wordy ? t : Math.max(t, Math.min(COVERED - 6, b - side - 28))) + 14;
+    x.globalAlpha = alpha * fadeIn(ct + side);
     const img = coverOf(track);
     if (img) drawCover(x, img, 16, ct, side, side);
     const tx = img ? side + 30 : 16;
     x.fillStyle = c.ink;
     font(x, 800, wordy ? 32 : 23);
-    x.fillText(clip(x, track.title, w - tx - 16), tx, ct + (wordy ? 38 : 24));
+    x.globalAlpha = alpha * fadeIn(ct + 6);
+    print(clip(x, track.title, w - tx - 16), tx, ct + (wordy ? 38 : 24), wordy ? 32 : 23);
     font(x, 550, 16, false);
-    x.fillText(clip(x, track.artists.join(', '), w - tx - 16), tx, ct + (wordy ? 64 : 47));
+    print(clip(x, track.artists.join(', '), w - tx - 16), tx, ct + (wordy ? 64 : 47), 16);
     if (!wordy && b - t > 96) {
       font(x, 600, 14, false);
-      x.fillText(i > index ? playback.shuffle ? 'In the shuffle' : `Plays at ${clockAt(layout.starts[i], speed)}` : i === index ? 'Playing now' : 'Played', tx, ct + 69);
+      print(i > index ? playback.shuffle ? 'In the shuffle' : `Plays at ${clockAt(layout.starts[i], speed)}` : i === index ? 'Playing now' : 'Played', tx, ct + 69, 14);
     }
 
     if (wordy) {
@@ -320,12 +348,10 @@ export function paintUprightTape(canvas: HTMLCanvasElement, scene: Scene, pps: n
           const size = k === on ? 27 : 21;
           free = y + 29;
           if (y < -30 || y > h + 30) return;
-          x.globalAlpha = alpha * (k === on ? 1 : 0.8);
+          x.globalAlpha = alpha * (k === on ? 1 : 0.8) * fadeIn(y - 14);
           x.fillStyle = c.ink;
           font(x, k === on ? 850 : 600, size);
-          const shown = clip(x, line.text, w - 34);
-          x.fillText(shown, 17, y + 8);
-          if (k === on) sungTo = 17 + x.measureText(shown).width + 14;
+          print(clip(x, line.text, w - 34), 17, y + 8, size);
         });
       } else {
         font(x, 600, 18, false);
@@ -369,11 +395,11 @@ export function paintUprightTape(canvas: HTMLCanvasElement, scene: Scene, pps: n
     }
   }
   if (index >= 0) {
-    const y = Y(0);
+    const y = headY;
     x.fillStyle = theme.acc;
-    if (sungTo > 0) {
+    if (clearTo > 0) {
       x.fillRect(0, y - 1.5, 10, 3);
-      x.fillRect(Math.min(sungTo, w - 30), y - 1.5, w, 3);
+      x.fillRect(Math.min(clearTo, w - 30), y - 1.5, w, 3);
     } else {
       x.fillRect(0, y - 1.5, w, 3);
     }
