@@ -5,11 +5,16 @@ use std::time::Duration;
 use agmusic_plugin_api::{AudioStream, PluginError};
 use agmusic_plugin_ytmusic::PrivateCookieFile;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Manager};
+use tokio::io::AsyncWriteExt;
 
 use crate::error::{AppError, AppResult};
 
 const YTDLP_CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+/// Release builds are about 35 MB.
+const MAX_YTDLP_BYTES: u64 = 150 * 1024 * 1024;
+const MAX_SUMS_BYTES: u64 = 64 * 1024;
 
 /// Returns the managed binary path for desktop `yt-dlp` inside app data.
 pub fn managed_ytdlp_path(app: &AppHandle) -> AppResult<PathBuf> {
@@ -53,56 +58,118 @@ fn find_ytdlp_on_path() -> Option<PathBuf> {
 }
 
 async fn download_managed_ytdlp(dest: &Path) -> AppResult<()> {
-    if let Some(parent) = dest.parent() {
-        tokio::fs::create_dir_all(parent).await.map_err(|err| {
-            AppError::Audio(format!("failed to create bin directory: {err}"))
-        })?;
-    }
-
     let client = reqwest::Client::builder()
+        .https_only(true)
         .connect_timeout(YTDLP_CONNECT_TIMEOUT)
         .timeout(Duration::from_secs(120))
         .user_agent("Cueform/1.0")
         .build()
         .map_err(|err| AppError::Audio(format!("failed to build HTTP client: {err}")))?;
+    let url = official_ytdlp_url();
+    let (release, asset) = url.rsplit_once('/').unwrap_or((url, ""));
+    download_verified(&client, release, asset, dest, MAX_YTDLP_BYTES).await
+}
 
+async fn get_ok(client: &reqwest::Client, url: &str) -> AppResult<reqwest::Response> {
     let resp = client
-        .get(official_ytdlp_url())
+        .get(url)
         .send()
         .await
         .map_err(|err| AppError::Audio(format!("failed to download yt-dlp: {err}")))?;
-
     if !resp.status().is_success() {
-        return Err(AppError::Audio(format!(
-            "yt-dlp download failed with HTTP {}",
-            resp.status()
-        )));
+        return Err(AppError::Audio(format!("yt-dlp download failed with HTTP {}", resp.status())));
     }
+    Ok(resp)
+}
 
-    let bytes = resp
-        .bytes()
+/// Looks up `asset` in the release's `SHA2-256SUMS` (`<hex>  <name>` per line).
+fn expected_sha256(sums: &str, asset: &str) -> Option<String> {
+    sums.lines().find_map(|line| {
+        let (hex, name) = line.trim().split_once(char::is_whitespace)?;
+        (name.trim_start().trim_start_matches('*') == asset && hex.len() == 64)
+            .then(|| hex.to_ascii_lowercase())
+    })
+}
+
+/// Reads the body into `out`, giving up beyond `max` bytes. Returns the SHA-256 in hex.
+async fn save_capped(
+    mut resp: reqwest::Response,
+    out: &mut (impl tokio::io::AsyncWrite + Unpin),
+    max: u64,
+) -> AppResult<String> {
+    let too_large = || AppError::Audio("yt-dlp download is larger than expected".into());
+    if resp.content_length().is_some_and(|len| len > max) {
+        return Err(too_large());
+    }
+    let (mut hash, mut total) = (Sha256::new(), 0u64);
+    while let Some(chunk) = resp
+        .chunk()
         .await
-        .map_err(|err| AppError::Audio(format!("failed to read yt-dlp binary: {err}")))?;
-
-    let tmp_path = dest.with_extension("part");
-    tokio::fs::write(&tmp_path, &bytes)
+        .map_err(|err| AppError::Audio(format!("failed to read yt-dlp download: {err}")))?
+    {
+        total += chunk.len() as u64;
+        if total > max {
+            return Err(too_large());
+        }
+        hash.update(&chunk);
+        out.write_all(&chunk)
+            .await
+            .map_err(|err| AppError::Audio(format!("failed to write yt-dlp binary: {err}")))?;
+    }
+    out.flush()
         .await
         .map_err(|err| AppError::Audio(format!("failed to write yt-dlp binary: {err}")))?;
+    Ok(format!("{:x}", hash.finalize()))
+}
 
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let perms = std::fs::Permissions::from_mode(0o755);
-        tokio::fs::set_permissions(&tmp_path, perms)
-            .await
-            .map_err(|err| AppError::Audio(format!("failed to chmod yt-dlp binary: {err}")))?;
+/// Downloads `asset` from `release` and puts it at `dest` only if it matches the release's
+/// checksum list. On any failure whatever is already at `dest` stays as it was.
+async fn download_verified(
+    client: &reqwest::Client,
+    release: &str,
+    asset: &str,
+    dest: &Path,
+    max: u64,
+) -> AppResult<()> {
+    let mut sums = Vec::new();
+    let resp = get_ok(client, &format!("{release}/SHA2-256SUMS")).await?;
+    save_capped(resp, &mut sums, MAX_SUMS_BYTES).await?;
+    let expected = expected_sha256(&String::from_utf8_lossy(&sums), asset)
+        .ok_or_else(|| AppError::Audio(format!("no checksum published for {asset}")))?;
+
+    if let Some(parent) = dest.parent() {
+        tokio::fs::create_dir_all(parent).await.map_err(|err| {
+            AppError::Audio(format!("failed to create bin directory: {err}"))
+        })?;
     }
+    let tmp_path = dest.with_extension(format!("{}.part", uuid::Uuid::new_v4().simple()));
+    let result = async {
+        let resp = get_ok(client, &format!("{release}/{asset}")).await?;
+        let mut file = tokio::fs::File::create(&tmp_path)
+            .await
+            .map_err(|err| AppError::Audio(format!("failed to create yt-dlp file: {err}")))?;
+        if save_capped(resp, &mut file, max).await? != expected {
+            return Err(AppError::Audio("yt-dlp download failed its checksum".into()));
+        }
+        drop(file);
 
-    tokio::fs::rename(&tmp_path, dest)
-        .await
-        .map_err(|err| AppError::Audio(format!("failed to finalize yt-dlp binary: {err}")))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            tokio::fs::set_permissions(&tmp_path, std::fs::Permissions::from_mode(0o755))
+                .await
+                .map_err(|err| AppError::Audio(format!("failed to chmod yt-dlp binary: {err}")))?;
+        }
 
-    Ok(())
+        tokio::fs::rename(&tmp_path, dest)
+            .await
+            .map_err(|err| AppError::Audio(format!("failed to finalize yt-dlp binary: {err}")))
+    }
+    .await;
+    if result.is_err() {
+        let _ = tokio::fs::remove_file(&tmp_path).await;
+    }
+    result
 }
 
 /// Locates an existing `yt-dlp` binary or downloads the official standalone release into app data.
@@ -323,6 +390,53 @@ pub async fn resolve_via_desktop_ytdlp(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Serves `SHA2-256SUMS` and the asset `bin` from a loopback port.
+    async fn release(sums: String, body: &'static [u8]) -> String {
+        use tokio::io::AsyncReadExt;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            loop {
+                let (mut s, _) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 2048];
+                let n = s.read(&mut buf).await.unwrap();
+                let body = if String::from_utf8_lossy(&buf[..n]).contains("SHA2-256SUMS") {
+                    sums.as_bytes()
+                } else {
+                    body
+                };
+                let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                let _ = s.write_all(head.as_bytes()).await;
+                let _ = s.write_all(body).await;
+            }
+        });
+        url
+    }
+
+    #[tokio::test]
+    async fn download_is_installed_only_when_checksum_and_size_are_right() {
+        let dir = std::env::temp_dir().join(format!("ytdlp-sum-{}", uuid::Uuid::new_v4()));
+        let dest = dir.join("yt-dlp");
+        let client = reqwest::Client::new();
+        let good = format!("{:x}  bin\n", Sha256::digest(b"payload"));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&dest, "old").unwrap();
+
+        let wrong = format!("{}  bin\n", "0".repeat(64));
+        let other = good.replace("  bin", "  other");
+        for (sums, max) in [(wrong, 100), (other, 100), (good.clone(), 3)] {
+            let base = release(sums, b"payload").await;
+            assert!(download_verified(&client, &base, "bin", &dest, max).await.is_err());
+            assert_eq!(std::fs::read(&dest).unwrap(), b"old");
+            assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        }
+
+        let base = release(good, b"payload").await;
+        download_verified(&client, &base, "bin", &dest, 100).await.unwrap();
+        assert_eq!(std::fs::read(&dest).unwrap(), b"payload");
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn format_netscape_cookies_writes_youtube_and_google_entries() {
