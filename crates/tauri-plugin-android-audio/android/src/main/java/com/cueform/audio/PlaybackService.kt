@@ -771,6 +771,8 @@ class PlaybackService : MediaSessionService() {
                 ) {
                     mainHandler.post {
                         if (!isServiceDestroyed && player.isPlaying) {
+                            // The person muted the phone: a retry after a stream error must not start it again.
+                            PlaybackBridgeState.userWantsPlay.set(false)
                             player.pause()
                         }
                     }
