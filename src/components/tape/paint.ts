@@ -332,7 +332,7 @@ export function paintUprightTape(canvas: HTMLCanvasElement, scene: Scene, pps: n
     print(clip(x, track.artists.join(', '), w - tx - 16), tx, ct + (wordy ? 64 : 47), 16);
     if (!wordy && b - t > 96) {
       font(x, 600, 14, false);
-      print(i > index ? playback.shuffle ? 'In the shuffle' : `Plays at ${clockAt(layout.starts[i], speed)}` : i === index ? 'Playing now' : 'Played', tx, ct + 69, 14);
+      print(i > index ? `Plays at ${clockAt(layout.starts[i], speed)}` : i === index ? 'Playing now' : 'Played', tx, ct + 69, 14);
     }
 
     if (wordy) {

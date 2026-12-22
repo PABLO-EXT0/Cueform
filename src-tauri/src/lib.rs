@@ -487,6 +487,8 @@ pub fn run() {
             commands::playback::play_next,
             commands::playback::enqueue_tracks,
             commands::playback::play_next_tracks,
+            commands::playback::insert_tracks,
+            commands::playback::play_queue_index,
             commands::playback::remove_from_queue,
             commands::playback::reorder_queue,
             commands::playback::clear_queue,

@@ -1,6 +1,7 @@
 #[cfg(target_os = "android")]
 pub mod android;
 pub mod controller;
+mod shuffle;
 #[cfg(not(target_os = "android"))]
 pub mod desktop;
 pub mod logs;

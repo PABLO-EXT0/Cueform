@@ -61,8 +61,8 @@ export function installLocalMock(): void {
     if (state.status === 'playing') {
       state = { ...state, positionMs: state.positionMs + now - stamp };
       if (state.positionMs >= state.durationMs) {
-        if ((state.queueIndex ?? 0) + 1 < state.queue.length) setCurrent((state.queueIndex ?? 0) + 1);
-        else state = { ...state, status: 'paused', positionMs: state.durationMs };
+        if (state.repeatMode === 'one') setCurrent(state.queueIndex ?? 0);
+        else if (!goNext()) state = { ...state, status: 'paused', positionMs: state.durationMs };
       }
     }
     stamp = now;
@@ -72,6 +72,62 @@ export function installLocalMock(): void {
     remainingSeconds: sleepAt === null ? undefined : Math.max(0, Math.round((sleepAt - Date.now()) / 1000)),
   });
   const songsOf = (album: string) => tracks.filter((t) => t.album === album);
+  // Shuffle, as the player does it: the queue is kept in play order, and `order[i]` is where
+  // entry i sits in the unshuffled queue.
+  let order: number[] = [];
+  const identity = (n: number) => Array.from({ length: n }, (_, i) => i);
+  const shuffleFrom = (start: number) => {
+    const queue = [...state.queue];
+    for (let i = queue.length - 1; i > start; i -= 1) {
+      const j = start + Math.floor(Math.random() * (i - start + 1));
+      [queue[i], queue[j]] = [queue[j], queue[i]];
+      [order[i], order[j]] = [order[j], order[i]];
+    }
+    state = { ...state, queue };
+  };
+  const insert = (at: number, added: Track[]) => {
+    if (state.shuffle) {
+      const pos = at >= order.length ? order.length : at === 0 ? 0 : order[at - 1] + 1;
+      order = order.map((r) => (r >= pos ? r + added.length : r));
+      order.splice(at, 0, ...added.map((_, k) => pos + k));
+    }
+    const queue = [...state.queue];
+    queue.splice(at, 0, ...added);
+    state = { ...state, queue };
+    return state;
+  };
+  /** Inserts and, like the player, starts the first added song when nothing is playing. */
+  const insertAndStart = (at: number, added: Track[]) => {
+    const idle = state.status === 'idle';
+    insert(at, added);
+    if (idle && added.length > 0) setCurrent(at);
+    return state;
+  };
+  const afterCurrent = () => Math.min(state.queue.length, (state.queueIndex ?? -1) + 1);
+  const goNext = () => {
+    const current = state.queueIndex ?? 0;
+    let next = current + 1;
+    if (next >= state.queue.length) {
+      if (state.repeatMode === 'one') next = current;
+      else if (state.repeatMode !== 'all') return false;
+      else {
+        next = 0;
+        if (state.shuffle && state.queue.length > 1) {
+          const played = state.queue[current];
+          shuffleFrom(0);
+          const other = state.queue.findIndex((t) => t.id !== played.id || t.pluginId !== played.pluginId);
+          if (other > 0) {
+            const queue = [...state.queue];
+            [queue[0], queue[other]] = [queue[other], queue[0]];
+            [order[0], order[other]] = [order[other], order[0]];
+            state = { ...state, queue };
+          }
+        }
+      }
+    }
+    setCurrent(next);
+    return true;
+  };
   const setCurrent = (i: number) => {
     const t = state.queue[i];
     state = { ...state, queueIndex: i, currentTrack: t, durationMs: t?.durationMs ?? 0, positionMs: 0, status: 'playing' };
@@ -81,7 +137,8 @@ export function installLocalMock(): void {
     get_playback_state: () => state,
     toggle_play_pause: () => (state = { ...state, status: state.status === 'playing' ? 'paused' : 'playing' }),
     next_track: () => {
-      setCurrent(Math.min(state.queue.length - 1, (state.queueIndex ?? 0) + 1));
+      if (state.repeatMode === 'one') setCurrent(state.queueIndex ?? 0);
+      else if (!goNext()) state = { ...state, status: 'idle', positionMs: 0 };
       return state;
     },
     prev_track: () => {
@@ -91,47 +148,82 @@ export function installLocalMock(): void {
     seek_to: (a) => (state = { ...state, positionMs: Number(a.positionMs) }),
     set_volume: (a) => (state = { ...state, volume: Number(a.volume) }),
     set_repeat_mode: (a) => (state = { ...state, repeatMode: a.repeatMode as PlaybackState['repeatMode'] }),
-    toggle_shuffle: () => (state = { ...state, shuffle: !state.shuffle }),
+    toggle_shuffle: () => {
+      state = { ...state, shuffle: !state.shuffle };
+      if (state.shuffle) {
+        order = identity(state.queue.length);
+        shuffleFrom(afterCurrent());
+      } else {
+        const rank = order[state.queueIndex ?? -1];
+        const queue: Track[] = [];
+        order.forEach((r, i) => (queue[r] = state.queue[i]));
+        state = { ...state, queue, queueIndex: rank ?? state.queueIndex };
+        order = [];
+      }
+      return state;
+    },
     play_track: (a) => {
       const t = a.track as Track;
       if (a.queue) state = { ...state, queue: a.queue as Track[] };
-      let i = state.queue.findIndex((q) => q.id === t.id);
+      let i = state.queue.findIndex((q) => q.id === t.id && q.pluginId === t.pluginId);
       if (i < 0) {
-        state = { ...state, queue: [...state.queue, t] };
-        i = state.queue.length - 1;
+        i = state.queue.length;
+        if (a.queue) state = { ...state, queue: [...state.queue, t] };
+        else insert(i, [t]);
+      }
+      if (a.queue && state.shuffle) {
+        // The picked song leads a freshly shuffled queue.
+        const queue = [...state.queue];
+        order = identity(queue.length);
+        queue.unshift(...queue.splice(i, 1));
+        order.unshift(...order.splice(i, 1));
+        state = { ...state, queue };
+        shuffleFrom(1);
+        i = 0;
       }
       setCurrent(i);
       return state;
     },
-    enqueue_track: (a) => (state = { ...state, queue: [...state.queue, a.track as Track] }),
-    play_next: (a) => {
-      const at = (state.queueIndex ?? -1) + 1;
-      const q = [...state.queue];
-      q.splice(at, 0, a.track as Track);
-      return (state = { ...state, queue: q });
+    play_queue_index: (a) => {
+      const i = Number(a.index);
+      const t = state.queue[i];
+      if (!t || t.id !== a.trackId || t.pluginId !== a.pluginId) throw new Error('stale queue revision');
+      setCurrent(i);
+      return state;
     },
+    enqueue_track: (a) => insert(state.queue.length, [a.track as Track]),
+    play_next: (a) => insert(afterCurrent(), [a.track as Track]),
     remove_from_queue: (a) => {
       const i = Number(a.index);
       const q = state.queue.filter((_, k) => k !== i);
       const cur = state.queueIndex ?? 0;
+      if (state.shuffle) {
+        const [gone] = order.splice(i, 1);
+        order = order.map((r) => (r > gone ? r - 1 : r));
+      }
       return (state = { ...state, queue: q, queueIndex: i < cur ? cur - 1 : cur });
     },
     reorder_queue: (a) => {
       const from = Number(a.fromIndex);
       const to = Number(a.toIndex);
-      const cur = state.currentTrack;
+      let cur = state.queueIndex;
       const q = [...state.queue];
       const [m] = q.splice(from, 1);
       q.splice(to, 0, m);
-      return (state = { ...state, queue: q, queueIndex: cur ? q.findIndex((t) => t.id === cur.id) : state.queueIndex });
+      if (state.shuffle) order.splice(to, 0, ...order.splice(from, 1));
+      if (cur === from) cur = to;
+      else if (cur !== undefined && from < cur && cur <= to) cur -= 1;
+      else if (cur !== undefined && to <= cur && cur < from) cur += 1;
+      return (state = { ...state, queue: q, queueIndex: cur });
     },
-    clear_queue: () => (state = { ...state, queue: [], queueIndex: undefined, currentTrack: undefined, status: 'idle' }),
-    enqueue_tracks: (a) => (state = { ...state, queue: [...state.queue, ...(a.tracks as Track[])] }),
-    play_next_tracks: (a) => {
-      const q = [...state.queue];
-      q.splice((state.queueIndex ?? -1) + 1, 0, ...(a.tracks as Track[]));
-      return (state = { ...state, queue: q });
+    clear_queue: () => {
+      order = [];
+      return (state = { ...state, queue: [], queueIndex: undefined, currentTrack: undefined, status: 'idle' });
     },
+    enqueue_tracks: (a) => insertAndStart(state.queue.length, a.tracks as Track[]),
+    play_next_tracks: (a) => insertAndStart(afterCurrent(), a.tracks as Track[]),
+    insert_tracks: (a) =>
+      insertAndStart(Math.max(afterCurrent(), Math.min(Number(a.index), state.queue.length)), a.tracks as Track[]),
     get_sleep_timer: sleepState,
     set_sleep_timer: (a) => {
       sleepMode = a.mode as SleepTimerState['mode'];
@@ -228,7 +320,8 @@ export function installLocalMock(): void {
     invoke: (cmd: string, args: Args = {}) => {
       const h = handlers[cmd];
       advance();
-      if (h) return Promise.resolve(JSON.parse(JSON.stringify(h(args))));
+      // Errors reject, as they do over the real bridge.
+      if (h) return new Promise((resolve) => resolve(JSON.parse(JSON.stringify(h(args)))));
       if (cmd.startsWith('plugin:event|')) return Promise.resolve(cb++);
       if (cmd.startsWith('list_') || cmd.startsWith('get_user')) return Promise.resolve([]);
       return Promise.resolve(null);

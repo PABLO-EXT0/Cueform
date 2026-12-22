@@ -266,6 +266,25 @@ export function playNextTracks(tracks: Track[]): Promise<PlaybackState> {
   return tauriInvoke<PlaybackState>('play_next_tracks', { tracks });
 }
 
+/** Inserts several tracks at a queue index (kept after the current track), in order. */
+export function insertTracks(tracks: Track[], index: number): Promise<PlaybackState> {
+  return tauriInvoke<PlaybackState>('insert_tracks', { tracks, index });
+}
+
+/** Plays the queue entry at `index`; rejected if that entry is no longer `track`. */
+export function playQueueIndex(
+  index: number,
+  track: Track,
+  quality?: StreamQuality,
+): Promise<PlaybackState> {
+  return tauriInvoke<PlaybackState>('play_queue_index', {
+    index,
+    pluginId: track.pluginId,
+    trackId: track.id,
+    quality,
+  });
+}
+
 /** Inserts a track immediately after the current track in the queue. */
 export function playNext(track: Track): Promise<PlaybackState> {
   return tauriInvoke<PlaybackState>('play_next', { track });

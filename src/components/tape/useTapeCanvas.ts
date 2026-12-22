@@ -71,7 +71,7 @@ export function useTapeCanvas(ref: RefObject<HTMLCanvasElement | null>, { axis, 
         held: held.current,
         gap: gap.current,
         sleepMs: preview.current.sleepMs ?? sleepPoint(sleepTimer, layout, index, speed),
-        endText: afterTheEnd(playback.repeatMode, autoplay, playback.shuffle && playback.queue.length > 1),
+        endText: afterTheEnd(playback.repeatMode, autoplay),
       };
     },
     redraw() {
@@ -267,7 +267,7 @@ export function useTapeCanvas(ref: RefObject<HTMLCanvasElement | null>, { axis, 
       offset.current = 0;
       setAway(false);
       if (hit.index === s.index) void store.seek(Math.round(hit.intoMs));
-      else void store.play(s.playback.queue[hit.index], s.playback.queue);
+      else void store.playIndex(hit.index);
     };
 
     const hover = (e: PointerEvent) => {
@@ -278,7 +278,7 @@ export function useTapeCanvas(ref: RefObject<HTMLCanvasElement | null>, { axis, 
       const x = Math.max(110, Math.min(r.width - 110, e.clientX - r.left));
       if (!hit) setTip(null);
       else if (hit.index === s.index) setTip({ x, text: `Go to ${formatDurationMs(hit.intoMs)}` });
-      else if (hit.index > s.index) setTip({ x, text: s.playback.shuffle ? 'Click to play. Drag to move' : `Plays at ${clockAt(s.layout.starts[hit.index], s.speed)}. Drag to move` });
+      else if (hit.index > s.index) setTip({ x, text: `Plays at ${clockAt(s.layout.starts[hit.index], s.speed)}. Drag to move` });
       else setTip({ x, text: 'Click to play again' });
     };
 

@@ -23,20 +23,7 @@ export const useTapeDrag = create<{ drag: { label: string; x: number; y: number 
 /** Puts songs into the queue so the first one lands at `index`. */
 export async function insertAt(tracks: Track[], index: number): Promise<void> {
   if (tracks.length === 0) return;
-  const { enqueueMany, playNextMany, reorderQueue, playback } = usePlayerStore.getState();
-  const length = playback.queue.length;
-  const next = (playback.queueIndex ?? -1) + 1;
-  if (index === next && length > 0) {
-    await playNextMany(tracks);
-    return;
-  }
-  await enqueueMany(tracks);
-  if (index >= length) return;
-  // Songs that were skipped (duplicates, say) are not moved: only what really arrived at the end.
-  const arrived = usePlayerStore.getState().playback.queue.length - length;
-  for (let k = 0; k < arrived; k += 1) {
-    await reorderQueue(length + k, index + k);
-  }
+  await usePlayerStore.getState().insertMany(tracks, index);
 }
 
 /** Where the gap is by now: loading an album takes time and the queue can move on meanwhile. */

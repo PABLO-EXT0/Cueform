@@ -27,7 +27,7 @@ function tapeNow() {
   const queue = queued ? playback.queue : playback.currentTrack ? [playback.currentTrack] : [];
   const index = playback.currentTrack ? (queued ? currentIndexOf(playback) : 0) : -1;
   const { end } = layoutTape(queue, index, index >= 0 ? playheadMs() : 0, playback.durationMs);
-  return { queue, index, end, speed, leftMs: end / speed, repeat: playback.repeatMode, shuffle: playback.shuffle && queue.length > 1 };
+  return { queue, index, end, speed, leftMs: end / speed, repeat: playback.repeatMode };
 }
 
 /** Adds about `needMs` of listening from `pool`, skipping what is queued or hidden. */
@@ -145,7 +145,6 @@ export function HomeHero({ pool, children }: { pool: Track[]; children?: ReactNo
   usePlayerStore((s) => s.playback.status);
   usePlayerStore((s) => s.playback.durationMs);
   usePlayerStore((s) => s.playback.repeatMode);
-  usePlayerStore((s) => s.playback.shuffle);
   usePlayerStore((s) => Math.floor(s.playback.positionMs / TICK_MS));
   useSettingsStore((s) => s.playbackSpeed);
   const autoplay = useSettingsStore((s) => s.autoplay);
@@ -157,7 +156,7 @@ export function HomeHero({ pool, children }: { pool: Track[]; children?: ReactNo
     return () => window.clearInterval(id);
   }, []);
 
-  const { queue, index, end, speed, leftMs, repeat, shuffle } = tapeNow();
+  const { queue, index, end, speed, leftMs, repeat } = tapeNow();
   const songs = (n: number) => (n === 1 ? '1 song' : `${n} songs`);
   const after = queue.length - index - 1;
 
@@ -170,14 +169,13 @@ export function HomeHero({ pool, children }: { pool: Track[]; children?: ReactNo
     title = `${formatSpan(leftMs)} ready to play`;
     line = `${songs(queue.length)} queued.`;
   } else {
-    const endless = shuffle || repeat !== 'off';
+    const endless = repeat !== 'off';
     title = !endless ? `Music until ${clockAt(end, speed)}` : 'Music keeps going';
     line =
       after > 0
         ? `${songs(after)} after this one, ${formatSpan(leftMs)} in all.`
         : `This is the last song, ${formatSpan(leftMs)} left.`;
-    if (shuffle && repeat !== 'one') line = `${afterTheEnd(repeat, autoplay, true)}.`;
-    else if (endless) line += ` ${afterTheEnd(repeat, autoplay)}.`;
+    if (endless) line += ` ${afterTheEnd(repeat, autoplay)}.`;
   }
 
   const fillPool = () => [...pool, ...liked, ...history];

@@ -93,6 +93,31 @@ pub async fn play_next_tracks(
     state.playback.play_next_tracks(tracks).await
 }
 
+/// Inserts multiple tracks at a queue index (after the active track), preserving order.
+#[tauri::command]
+pub async fn insert_tracks(
+    state: State<'_, AppState>,
+    tracks: Vec<Track>,
+    index: usize,
+) -> AppResult<PlaybackState> {
+    state.playback.insert_tracks(tracks, index).await
+}
+
+/// Plays the queue entry at `index` if it still is the given track.
+#[tauri::command]
+pub async fn play_queue_index(
+    state: State<'_, AppState>,
+    index: usize,
+    plugin_id: String,
+    track_id: String,
+    quality: Option<StreamQuality>,
+) -> AppResult<PlaybackState> {
+    state
+        .playback
+        .play_queue_index(index, &plugin_id, &track_id, quality)
+        .await
+}
+
 /// Removes the track at `index` from the playback queue.
 #[tauri::command]
 pub fn remove_from_queue(state: State<'_, AppState>, index: usize) -> AppResult<PlaybackState> {
@@ -168,10 +193,12 @@ pub async fn open_battery_optimization_settings(app: AppHandle) -> AppResult<()>
     #[cfg(target_os = "android")]
     {
         use tauri_plugin_android_audio::AndroidAudioExt;
-        tokio::task::spawn_blocking(move || app.android_audio().open_battery_optimization_settings())
-            .await
-            .map_err(|err| AppError::Audio(format!("open battery settings task failed: {err}")))?
-            .map_err(|err| AppError::Audio(err.to_string()))
+        tokio::task::spawn_blocking(move || {
+            app.android_audio().open_battery_optimization_settings()
+        })
+        .await
+        .map_err(|err| AppError::Audio(format!("open battery settings task failed: {err}")))?
+        .map_err(|err| AppError::Audio(err.to_string()))
     }
     #[cfg(not(target_os = "android"))]
     {
@@ -345,9 +372,10 @@ pub fn set_discord_rpc(
     enabled: bool,
     app_id: Option<String>,
 ) -> AppResult<()> {
-    state
-        .db
-        .set_setting("discord_rpc_enabled", if enabled { "true" } else { "false" })?;
+    state.db.set_setting(
+        "discord_rpc_enabled",
+        if enabled { "true" } else { "false" },
+    )?;
     let trimmed_id = app_id
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());

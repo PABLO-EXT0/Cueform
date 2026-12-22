@@ -4,6 +4,8 @@ import {
   enqueueTrack,
   enqueueTracks,
   playNextTracks,
+  insertTracks,
+  playQueueIndex,
   getPlaybackState,
   getSleepTimer,
   getTrackLyrics,
@@ -99,6 +101,8 @@ export interface PlayerStoreState {
   playNext: (track: Track) => Promise<void>;
   enqueueMany: (tracks: Track[]) => Promise<void>;
   playNextMany: (tracks: Track[]) => Promise<void>;
+  insertMany: (tracks: Track[], index: number) => Promise<void>;
+  playIndex: (index: number) => Promise<void>;
   removeFromQueue: (index: number) => Promise<void>;
   reorderQueue: (fromIndex: number, toIndex: number) => Promise<void>;
   clearQueue: () => Promise<void>;
@@ -161,6 +165,67 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
       void resolveVideoForTrack(nextTrack, positionMs || 0);
     } else {
       set({ videoInfo: null, videoLoading: false, videoError: null });
+    }
+  }
+
+  /** Shows `track` as loading at once, then adopts what the player reports. */
+  async function startPlay(
+    track: Track,
+    queue: Track[] | undefined,
+    queueIndex: number | undefined,
+    start: () => Promise<PlaybackState>,
+  ): Promise<void> {
+    const requestId = ++activePlayRequestId;
+    markPlaybackMutation();
+    const prevTrack = get().playback.currentTrack;
+    const trackChanged = !isSameTrack(prevTrack, track);
+    if (trackChanged) {
+      activeVideoRequestId += 1;
+    }
+    set((state) => {
+      const nextQueue = queue ?? state.playback.queue;
+      const idx =
+        queueIndex ??
+        nextQueue.findIndex(
+          (t) => t.id === track.id && t.pluginId === track.pluginId,
+        );
+      return {
+        playback: {
+          ...state.playback,
+          currentTrack: track,
+          status: 'loading',
+          positionMs: 0,
+          durationMs: track.durationMs,
+          queue: idx >= 0 ? nextQueue : [...nextQueue, track],
+          queueIndex: idx >= 0 ? idx : nextQueue.length,
+          error: undefined,
+        },
+        loading: true,
+        error: null,
+        ...(trackChanged
+          ? { videoInfo: null, videoLoading: false, videoError: null }
+          : {}),
+      };
+    });
+    try {
+      const playback = await start();
+      if (requestId !== activePlayRequestId) {
+        return;
+      }
+      markPlaybackMutation();
+      set({ playback, loading: false, error: playback.error ?? null });
+      if (get().mediaMode === 'video' && playback.currentTrack) {
+        void resolveVideoForTrack(playback.currentTrack, playback.positionMs);
+      }
+    } catch (err) {
+      if (requestId !== activePlayRequestId) {
+        return;
+      }
+      set((state) => ({
+        playback: { ...state.playback, status: 'idle' },
+        loading: false,
+        error: toErrorMessage(err),
+      }));
     }
   }
 
@@ -259,59 +324,25 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
       }
     },
 
-    play: async (track, queue, quality) => {
-      const requestId = ++activePlayRequestId;
-      markPlaybackMutation();
-      const prevTrack = get().playback.currentTrack;
+    play: (track, queue, quality) => {
       const effectiveQuality =
         quality ?? useSettingsStore.getState().getEffectiveStreamQuality();
-      const trackChanged = !isSameTrack(prevTrack, track);
-      if (trackChanged) {
-        activeVideoRequestId += 1;
-      }
-      set((state) => {
-        const nextQueue = queue ?? state.playback.queue;
-        const idx = nextQueue.findIndex(
-          (t) => t.id === track.id && t.pluginId === track.pluginId,
-        );
-        return {
-          playback: {
-            ...state.playback,
-            currentTrack: track,
-            status: 'loading',
-            positionMs: 0,
-            durationMs: track.durationMs,
-            queue: idx >= 0 ? nextQueue : [...nextQueue, track],
-            queueIndex: idx >= 0 ? idx : nextQueue.length,
-            error: undefined,
-          },
-          loading: true,
-          error: null,
-          ...(trackChanged
-            ? { videoInfo: null, videoLoading: false, videoError: null }
-            : {}),
-        };
-      });
-      try {
-        const playback = await playTrack(track, queue, effectiveQuality);
-        if (requestId !== activePlayRequestId) {
-          return;
-        }
-        markPlaybackMutation();
-        set({ playback, loading: false, error: playback.error ?? null });
-        if (get().mediaMode === 'video' && playback.currentTrack) {
-          void resolveVideoForTrack(playback.currentTrack, playback.positionMs);
-        }
-      } catch (err) {
-        if (requestId !== activePlayRequestId) {
-          return;
-        }
-        set((state) => ({
-          playback: { ...state.playback, status: 'idle' },
-          loading: false,
-          error: toErrorMessage(err),
-        }));
-      }
+      return startPlay(track, queue, undefined, () => playTrack(track, queue, effectiveQuality));
+    },
+
+    playIndex: async (index) => {
+      const track = get().playback.queue[index];
+      if (!track) return;
+      const quality = useSettingsStore.getState().getEffectiveStreamQuality();
+      let failed = false;
+      await startPlay(track, undefined, index, () =>
+        playQueueIndex(index, track, quality).catch((err: unknown) => {
+          failed = true;
+          throw err;
+        }),
+      );
+      // The queue may have changed under the click: show it as it is now.
+      if (failed) await get().refreshState();
     },
 
     togglePlayPause: () => runPlaybackAction(() => togglePlayPause()),
@@ -405,6 +436,8 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
     enqueueMany: (tracks) => runPlaybackAction(() => enqueueTracks(tracks), true),
 
     playNextMany: (tracks) => runPlaybackAction(() => playNextTracks(tracks), true),
+
+    insertMany: (tracks, index) => runPlaybackAction(() => insertTracks(tracks, index), true),
 
     removeFromQueue: (index) =>
       runPlaybackAction(() => removeFromQueueIpc(index)),
