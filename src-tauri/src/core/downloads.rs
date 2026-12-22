@@ -69,6 +69,7 @@ impl DownloadManager {
             .read_timeout(Duration::from_secs(20))
             .pool_max_idle_per_host(32)
             .tcp_nodelay(true)
+            .redirect(crate::plugins::url_guard::redirect_policy())
             .build()
             .map_err(|err| AppError::Download(format!("failed to build HTTP client: {err}")))?;
 

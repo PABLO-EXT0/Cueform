@@ -203,6 +203,7 @@ impl DesktopAudioBackend {
         let prebuffer: PrebufferSlot = Arc::new(Mutex::new(None));
         let client = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(15))
+            .redirect(crate::plugins::url_guard::redirect_policy())
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
 
