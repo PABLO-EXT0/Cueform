@@ -13,7 +13,7 @@ import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 private const val WORKER_TAG = "CueformYtDlpWorker"
 private const val PROTO_PREFIX = "__AGYTDLP__:"
@@ -34,7 +34,7 @@ internal class YtDlpWorker(
 ) {
     private val processLock = Any()
     private val ioExecutor = Executors.newSingleThreadExecutor()
-    private val inFlight = AtomicBoolean(false)
+    private val abortGeneration = AtomicLong(0L)
 
     /** The response future of the request currently waiting on the worker's stdout, if any. */
     @Volatile
@@ -61,15 +61,17 @@ internal class YtDlpWorker(
     }
 
     /**
-     * Aborts only if a resolution request is currently in flight, leaving idle warm workers intact.
+     * Aborts the resolution in flight, if any, leaving idle warm workers intact. Never waits for a
+     * worker that is still starting (this runs on the command thread): that request is flagged and
+     * gives up once the start is done.
      */
     fun abortIfBusy() {
-        // Also treat an unfinished stdout read as busy, so a stale or missing `inFlight` flag
-        // cannot leave a hung request alive.
+        abortGeneration.incrementAndGet()
+        // A request is only sent once the start is over, so processLock is free here.
         val pending = pendingResponse
-        if (inFlight.get() || (pending != null && !pending.isDone)) {
+        if (pending != null && !pending.isDone) {
             Log.d(WORKER_TAG, "[$name] aborting in-flight resolution")
-            pending?.cancel(true)
+            pending.cancel(true)
             destroyProcess()
         }
     }
@@ -86,7 +88,7 @@ internal class YtDlpWorker(
             throw IOException("YtDlpWorker[$name] is shut down")
         }
 
-        inFlight.set(true)
+        val generation = abortGeneration.get()
         try {
             val (writer, reader) = synchronized(processLock) {
                 ensureStartedLocked()
@@ -94,6 +96,10 @@ internal class YtDlpWorker(
                     stdinWriter ?: throw IOException("YtDlpWorker[$name] missing stdin"),
                     stdoutReader ?: throw IOException("YtDlpWorker[$name] missing stdout"),
                 )
+            }
+
+            if (abortGeneration.get() != generation) {
+                throw IOException("yt-dlp resolution superseded")
             }
 
             val req = JSONObject().apply {
@@ -113,6 +119,12 @@ internal class YtDlpWorker(
             })
 
             pendingResponse = responseFuture
+            // An abort that arrived while the request was being queued saw nothing to cancel.
+            if (abortGeneration.get() != generation) {
+                responseFuture.cancel(true)
+                destroyProcess()
+                throw IOException("yt-dlp resolution superseded")
+            }
             val response = try {
                 responseFuture.get(timeoutMs, TimeUnit.MILLISECONDS)
             } catch (e: TimeoutException) {
@@ -132,7 +144,6 @@ internal class YtDlpWorker(
             return response
         } finally {
             pendingResponse = null
-            inFlight.set(false)
         }
     }
 
