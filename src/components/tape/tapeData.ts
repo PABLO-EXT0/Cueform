@@ -1,4 +1,4 @@
-import { getTrackLyrics, isTauriRuntime } from '../../services/tauri';
+import { getTrackLyrics, getWaveform, isTauriRuntime, listenTauriEvent } from '../../services/tauri';
 import { usePlayerStore } from '../../stores/usePlayerStore';
 import type { Lyrics, Track } from '../../types';
 import { generateWaveform } from '../shared/uiMath';
@@ -50,15 +50,51 @@ export function coverOf(track: Track): HTMLImageElement | null {
 }
 
 export const WAVE_POINTS = 240;
-const waves = bounded<number[]>(300);
+const WAVE_FLOOR = 0.06;
+const decorative = bounded<number[]>(300);
+const measured = bounded<number[]>(300);
+/** Songs whose measurement has been asked for. */
+const asked = bounded<true>(300);
+let listening = false;
 
-/** Bar heights (0..1) for a song. Drawn from its id: the player does not measure loudness yet. */
+/** Asks once per song; the backend says when a song it could not answer for has been measured. */
+function loadWave(track: Track, key: string): void {
+  if (asked.has(key) || !isTauriRuntime()) return;
+  asked.set(key, true);
+  if (!listening) {
+    listening = true;
+    void listenTauriEvent<{ pluginId: string; trackId: string }>('waveform-ready', (ready) => {
+      asked.drop(`${ready.pluginId}:${ready.trackId}`);
+      tapeDataChanged();
+    }).catch(() => {
+      listening = false;
+    });
+  }
+  getWaveform(track.pluginId, track.id)
+    .then((peaks) => {
+      if (!peaks?.length) return;
+      measured.set(
+        key,
+        peaks.map((v) => Math.max(WAVE_FLOOR, v / 255)),
+      );
+      tapeDataChanged();
+    })
+    .catch(() => setTimeout(() => asked.drop(key), RETRY_MS));
+}
+
+/**
+ * Bar heights (0..1) for a song: its measured loudness, or a shape drawn from its id until there is
+ * one (not yet played, a format the decoder cannot read, or Android).
+ */
 export function waveOf(track: Track): number[] {
   const key = keyOf(track);
-  let wave = waves.get(key);
+  const real = measured.get(key);
+  if (real) return real;
+  loadWave(track, key);
+  let wave = decorative.get(key);
   if (!wave) {
     wave = generateWaveform(track.id, WAVE_POINTS);
-    waves.set(key, wave);
+    decorative.set(key, wave);
   }
   return wave;
 }

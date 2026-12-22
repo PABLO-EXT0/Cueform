@@ -5,7 +5,7 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{mpsc, Arc, Condvar, Mutex, RwLock, Weak};
+use std::sync::{mpsc, Arc, Condvar, Mutex, OnceLock, RwLock, Weak};
 use std::time::{Duration, Instant};
 
 use agmusic_plugin_api::{AudioStream, Track};
@@ -30,6 +30,7 @@ use url::Url;
 use uuid::Uuid;
 
 use crate::audio::controller::{BackendPlaybackSnapshot, OUTPUT_DEVICE_LOST_ERROR};
+use crate::audio::peaks::{compute_peaks, PeakAnalyzer};
 use crate::audio::{AudioBackend, AudioOutputDevice, AudioOutputDiagnostics};
 use crate::error::{AppError, AppResult};
 
@@ -50,6 +51,8 @@ const STREAM_RESUME_BACKOFFS_MS: [u64; 3] = [500, 1500, 3000];
 const OUTPUT_HEALTH_CHECK_INTERVAL: Duration = Duration::from_secs(2);
 /// Message reported when the stream or decoder fails mid-track; the controller re-resolves on it.
 type StreamErrorSlot = Arc<Mutex<Option<String>>>;
+/// Set once at startup; tests without it measure nothing.
+type PeakSlot = Arc<OnceLock<Arc<PeakAnalyzer>>>;
 /// Upper bound for any single audio-actor command so a wedged engine cannot hang IPC callers.
 const ACTOR_REPLY_TIMEOUT: Duration = Duration::from_secs(30);
 /// `io::ErrorKind` returned by [`ProgressiveHttpReader`] once its stream is cancelled.
@@ -158,6 +161,7 @@ struct ActorShared {
     rt_handle: Option<tokio::runtime::Handle>,
     active_stream_cancel: ActiveStreamCancelSlot,
     prebuffer: PrebufferSlot,
+    peaks: PeakSlot,
 }
 
 type ActiveStreamCancelSlot = Arc<Mutex<Option<Weak<StreamShared>>>>;
@@ -181,9 +185,15 @@ pub struct DesktopAudioBackend {
     prebuffer: Mutex<PrebufferSlot>,
     client: reqwest::Client,
     rt_handle: Option<tokio::runtime::Handle>,
+    peaks: PeakSlot,
 }
 
 impl DesktopAudioBackend {
+    /// Turns on waveform measuring for every song loaded from now on.
+    pub fn set_peak_analyzer(&self, analyzer: Arc<PeakAnalyzer>) {
+        let _ = self.peaks.set(analyzer);
+    }
+
     /// Creates a new native desktop audio engine on its own dedicated OS audio thread.
     pub fn new(_app_handle: AppHandle) -> Self {
         let rt_handle = Some(tauri::async_runtime::handle().inner().clone());
@@ -215,6 +225,7 @@ impl DesktopAudioBackend {
         let crossfade_clone = Arc::clone(&crossfade_secs);
         let cancel_slot_clone = Arc::clone(&active_stream_cancel);
         let prebuffer_clone = Arc::clone(&prebuffer);
+        let peaks = PeakSlot::default();
         let actor_client = client.clone();
         let actor_rt = rt_handle.clone();
 
@@ -230,6 +241,7 @@ impl DesktopAudioBackend {
                 rt_handle: actor_rt,
                 active_stream_cancel: cancel_slot_clone,
                 prebuffer: prebuffer_clone,
+                peaks: Arc::clone(&peaks),
             },
             None,
             (1.0, 1.0),
@@ -250,6 +262,7 @@ impl DesktopAudioBackend {
             prebuffer: Mutex::new(prebuffer),
             client,
             rt_handle,
+            peaks,
         }
     }
 
@@ -294,6 +307,7 @@ impl DesktopAudioBackend {
                     shared.rt_handle,
                     shared.active_stream_cancel,
                     shared.prebuffer,
+                    shared.peaks,
                     device,
                     volume_speed,
                 );
@@ -316,6 +330,7 @@ impl DesktopAudioBackend {
             rt_handle: self.rt_handle.clone(),
             active_stream_cancel: self.cancel_slot(),
             prebuffer: self.prebuffer_slot(),
+            peaks: Arc::clone(&self.peaks),
         }
     }
 
@@ -609,7 +624,7 @@ impl AudioBackend for DesktopAudioBackend {
         }
     }
 
-    async fn prebuffer_stream(&self, _track: &Track, stream: &AudioStream) {
+    async fn prebuffer_stream(&self, track: &Track, stream: &AudioStream) {
         if stream.url.starts_with("file://") {
             return;
         }
@@ -630,6 +645,9 @@ impl AudioBackend for DesktopAudioBackend {
             .clone()
             .or_else(|| tokio::runtime::Handle::try_current().ok());
         let prebuffer = self.prebuffer_slot();
+        let peaks = Arc::clone(&self.peaks);
+        let track = track.clone();
+        let hint = extension_hint_from_stream(stream, None);
 
         let _ = tokio::task::spawn_blocking(move || {
             let cancel = Arc::new(AtomicBool::new(false));
@@ -640,6 +658,7 @@ impl AudioBackend for DesktopAudioBackend {
                 cancel,
                 rt_handle.as_ref(),
             ) {
+                measure_stream_peaks(&peaks, &track, Arc::clone(&reader.shared), hint);
                 if let Ok(mut guard) = prebuffer.lock() {
                     *guard = Some((url, reader));
                 }
@@ -836,6 +855,7 @@ fn run_audio_actor(
     rt_handle: Option<tokio::runtime::Handle>,
     active_stream_cancel: ActiveStreamCancelSlot,
     prebuffer: PrebufferSlot,
+    peaks: PeakSlot,
     initial_device: Option<String>,
     initial_volume_speed: (f32, f32),
 ) {
@@ -885,6 +905,7 @@ fn run_audio_actor(
                         rt_handle.as_ref(),
                         &active_stream_cancel,
                         &prebuffer,
+                        &peaks,
                     )
                 });
                 let _ = reply.send(res);
@@ -1120,6 +1141,7 @@ fn handle_load(
     rt_handle: Option<&tokio::runtime::Handle>,
     active_stream_cancel: &ActiveStreamCancelSlot,
     prebuffer: &PrebufferSlot,
+    peaks: &PeakSlot,
 ) -> AppResult<()> {
     let cf_secs = crossfade_secs.load(Ordering::Relaxed);
     let can_crossfade = cf_secs > 0
@@ -1192,7 +1214,9 @@ fn handle_load(
                 ))
             })?;
             let hint = extension_hint_from_stream(stream, ext.as_deref());
-            SymphoniaSource::new(Box::new(file), hint.as_deref())
+            let src = SymphoniaSource::new(Box::new(file), hint.as_deref())?;
+            measure_file_peaks(peaks, track, path, hint);
+            Ok(src)
         };
         open_local()
     } else {
@@ -1221,8 +1245,10 @@ fn handle_load(
             let hint = extension_hint_from_stream(stream, None);
             // The reader's error slot receives its download/read failures, so it is the track's slot.
             let slot = Arc::clone(&reader.shared.error_slot);
-            SymphoniaSource::new(Box::new(reader), hint.as_deref())
-                .map(|src| src.with_stream_error(slot))
+            let shared = Arc::clone(&reader.shared);
+            let src = SymphoniaSource::new(Box::new(reader), hint.as_deref())?;
+            measure_stream_peaks(peaks, track, shared, hint);
+            Ok(src.with_stream_error(slot))
         })
     };
 
@@ -1268,6 +1294,74 @@ fn handle_load(
         .filter(|&d| d > 0)
         .unwrap_or(track.duration_ms);
     Ok(())
+}
+
+/// Peaks of everything `src` still has to play; `None` if decoding failed part way.
+fn measure_source(mut src: SymphoniaSource) -> Option<Vec<u8>> {
+    let peaks = compute_peaks(&mut src)?;
+    let failed = src.stream_error.lock().map_or(true, |e| e.is_some());
+    (!failed).then_some(peaks)
+}
+
+fn measure_file_peaks(
+    peaks: &PeakSlot,
+    track: &Track,
+    path: std::path::PathBuf,
+    hint: Option<String>,
+) {
+    if let Some(analyzer) = peaks.get() {
+        analyzer.submit(
+            &track.plugin_id,
+            &track.id,
+            move || Some(path),
+            move |path| {
+                let file = File::open(path).ok()?;
+                measure_source(SymphoniaSource::new(Box::new(file), hint.as_deref()).ok()?)
+            },
+        );
+    }
+}
+
+/// Measures a stream from its own temp file once all of it has arrived, so nothing is fetched twice.
+/// A stream dropped before then is left unmeasured.
+fn measure_stream_peaks(
+    peaks: &PeakSlot,
+    track: &Track,
+    shared: Arc<StreamShared>,
+    hint: Option<String>,
+) {
+    if let Some(analyzer) = peaks.get() {
+        analyzer.submit(
+            &track.plugin_id,
+            &track.id,
+            move || wait_until_complete(&shared).then_some(shared),
+            move |shared| {
+                let file = File::open(&shared.temp_path).ok()?;
+                measure_source(SymphoniaSource::new(Box::new(file), hint.as_deref()).ok()?)
+            },
+        );
+    }
+}
+
+fn wait_until_complete(shared: &StreamShared) -> bool {
+    let Ok(mut g) = shared.lock.lock() else {
+        return false;
+    };
+    loop {
+        if g.error.is_some() {
+            return false;
+        }
+        if g.finished && g.total_len.is_some_and(|t| g.written >= t) {
+            return true;
+        }
+        if g.finished || shared.cancel.load(Ordering::Relaxed) {
+            return false;
+        }
+        let Ok((next, _)) = shared.cvar.wait_timeout(g, Duration::from_millis(500)) else {
+            return false;
+        };
+        g = next;
+    }
 }
 
 /// Direct Symphonia audio decoder implementing `rodio::Source<Item = f32>` cleanly without panicking.
@@ -3336,5 +3430,70 @@ mod tests {
         puller.join().unwrap();
         let after = position(&actor);
         assert!((10_000..10_600).contains(&after), "{after}");
+    }
+
+    #[test]
+    fn a_stream_is_measured_only_once_it_is_complete() {
+        let shared = |written, total_len, finished| StreamShared {
+            lock: Mutex::new(StreamBufState {
+                written,
+                total_len,
+                finished,
+                error: None,
+            }),
+            cvar: Condvar::new(),
+            cancel: Arc::new(AtomicBool::new(true)),
+            temp_path: std::env::temp_dir().join(format!("cueform-none-{}", Uuid::new_v4())),
+            error_slot: Arc::new(Mutex::new(None)),
+        };
+        // Complete, even though the song was skipped afterwards.
+        assert!(wait_until_complete(&shared(10, Some(10), true)));
+        // Skipped part way, with and without a known length.
+        assert!(!wait_until_complete(&shared(4, Some(10), true)));
+        assert!(!wait_until_complete(&shared(4, None, true)));
+        assert!(!wait_until_complete(&shared(4, Some(10), false)));
+    }
+
+    #[test]
+    fn a_loaded_file_gets_its_waveform_stored() {
+        let dir = std::env::temp_dir().join(format!("cueform-peaks-{}", Uuid::new_v4()));
+        let store = Arc::new(crate::audio::peaks::PeakStore::new(dir.clone()));
+        let (tx, rx) = mpsc::channel();
+        let tx = Mutex::new(tx);
+        let slot = PeakSlot::default();
+        let _ = slot.set(PeakAnalyzer::new(Arc::clone(&store), move |_, id| {
+            let _ = tx.lock().unwrap().send(id.to_string());
+        }));
+        // 16-bit mono PCM: silence, then full scale.
+        let data: Vec<u8> = (0..16_000i32)
+            .flat_map(|i| {
+                let v: i16 = if i < 8_000 { 0 } else { 30_000 };
+                (if i % 2 == 0 { v } else { -v }).to_le_bytes()
+            })
+            .collect();
+        let mut wav = Vec::new();
+        wav.extend_from_slice(b"RIFF");
+        wav.extend_from_slice(&(36 + data.len() as u32).to_le_bytes());
+        wav.extend_from_slice(b"WAVEfmt ");
+        for field in [16u32, 0x0001_0001, 8_000, 16_000, 0x0010_0002] {
+            wav.extend_from_slice(&field.to_le_bytes());
+        }
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        wav.extend_from_slice(&data);
+        let path = dir.with_extension("wav");
+        fs::write(&path, wav).unwrap();
+        let track: Track = serde_json::from_value(serde_json::json!({
+            "id": "song", "pluginId": "local", "title": "Song", "artists": [], "durationMs": 2000
+        }))
+        .unwrap();
+
+        measure_file_peaks(&slot, &track, path.clone(), Some("wav".into()));
+
+        assert_eq!(rx.recv_timeout(Duration::from_secs(10)).unwrap(), "song");
+        let peaks = store.get("local", "song").unwrap();
+        assert_eq!((peaks[0], peaks[239]), (0, 255));
+        let _ = fs::remove_file(path);
+        let _ = fs::remove_dir_all(dir);
     }
 }

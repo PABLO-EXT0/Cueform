@@ -18,6 +18,16 @@ pub async fn play_track(
     state.playback.play_track(track, queue, quality).await
 }
 
+/// The measured waveform of a song (240 heights, 0..=255), or `None` if it has not been measured.
+#[tauri::command]
+pub fn get_waveform(
+    peaks: State<'_, std::sync::Arc<crate::audio::peaks::PeakStore>>,
+    plugin_id: String,
+    track_id: String,
+) -> Option<Vec<u8>> {
+    peaks.get(&plugin_id, &track_id)
+}
+
 /// Toggles between playing and paused playback states.
 #[tauri::command]
 pub async fn toggle_play_pause(state: State<'_, AppState>) -> AppResult<PlaybackState> {

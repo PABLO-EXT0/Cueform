@@ -285,6 +285,24 @@ pub fn run() {
             #[cfg(not(target_os = "android"))]
             let backend: Arc<dyn AudioBackend> = Arc::clone(&desktop_audio) as Arc<dyn AudioBackend>;
 
+            // Outside the cache folder: clearing the cache keeps the measured waveforms.
+            let peak_store = Arc::new(audio::peaks::PeakStore::new(app_data_dir.join("peaks")));
+            app.manage(Arc::clone(&peak_store));
+            #[cfg(not(target_os = "android"))]
+            {
+                use tauri::Emitter;
+                let handle = app.handle().clone();
+                desktop_audio.set_peak_analyzer(audio::peaks::PeakAnalyzer::new(
+                    peak_store,
+                    move |plugin_id, track_id| {
+                        let _ = handle.emit(
+                            "waveform-ready",
+                            serde_json::json!({ "pluginId": plugin_id, "trackId": track_id }),
+                        );
+                    },
+                ));
+            }
+
             let playback = Arc::new(
                 PlaybackController::new(
                     Arc::clone(&plugin_host),
@@ -513,6 +531,7 @@ pub fn run() {
             commands::playback::set_desktop_eq,
             commands::playback::report_desktop_audio_state,
             commands::playback::get_playback_state,
+            commands::playback::get_waveform,
             commands::playback::resolve_track_video,
             commands::playback::set_crossfade,
             commands::playback::set_skip_silence,
