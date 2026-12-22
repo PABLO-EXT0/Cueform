@@ -251,6 +251,8 @@ pub fn run() {
                 Arc::clone(&db),
                 app_data_dir.join("cache"),
             ));
+            // Nothing is streaming yet, so any buffer still there is from a crash.
+            cache.sweep_stale_streams();
             let _ = cache.enforce_song_cache_limit();
 
             let discord = Arc::new(DiscordRpcService::new());
@@ -328,6 +330,7 @@ pub fn run() {
             let db_hydrate = Arc::clone(&db);
             tauri::async_runtime::spawn(async move {
                 let _ = playback_hydrate.apply_persisted_volume().await;
+                playback_hydrate.apply_persisted_sound_settings().await;
                 if let Some(secs) = db_hydrate
                     .get_setting("crossfade_secs")
                     .ok()

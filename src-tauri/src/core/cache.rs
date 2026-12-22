@@ -31,6 +31,8 @@ pub struct CacheStats {
 pub struct CacheManager {
     pub db: Arc<Database>,
     pub cache_dir: PathBuf,
+    /// Where the desktop player buffers streams.
+    temp_dir: PathBuf,
 }
 
 struct CachedFileEntry {
@@ -42,7 +44,31 @@ struct CachedFileEntry {
 impl CacheManager {
     /// Creates a new [`CacheManager`] backed by `db` and `cache_dir`.
     pub fn new(db: Arc<Database>, cache_dir: PathBuf) -> Self {
-        Self { db, cache_dir }
+        Self {
+            db,
+            cache_dir,
+            temp_dir: std::env::temp_dir(),
+        }
+    }
+
+    /// Removes stream buffers a crash left behind. Call before playback starts. Only files named
+    /// exactly as the player names them are touched.
+    pub fn sweep_stale_streams(&self) {
+        let Ok(read_dir) = fs::read_dir(&self.temp_dir) else {
+            return;
+        };
+        for entry in read_dir.flatten() {
+            let is_file = entry.file_type().is_ok_and(|t| t.is_file());
+            if is_file
+                && entry
+                    .file_name()
+                    .to_str()
+                    .is_some_and(is_stream_buffer_name)
+            {
+                // Another user's file on a shared temp folder just fails to delete.
+                let _ = fs::remove_file(entry.path());
+            }
+        }
     }
 
     /// Reads current cache disk usage (`cache_dir` plus stream temp files) and saved limits.
@@ -96,7 +122,10 @@ impl CacheManager {
     pub fn clear_song_cache(&self) -> AppResult<CacheStats> {
         for entry in self.collect_song_cache_files() {
             if let Err(err) = fs::remove_file(&entry.path) {
-                if err.kind() != std::io::ErrorKind::NotFound {
+                // A stream buffer goes away by itself once its song is done.
+                if err.kind() != std::io::ErrorKind::NotFound
+                    && !entry.path.starts_with(&self.temp_dir)
+                {
                     return Err(AppError::Download(format!(
                         "failed to remove cached song '{}': {err}",
                         entry.path.display()
@@ -127,14 +156,20 @@ impl CacheManager {
 
     fn collect_song_cache_files(&self) -> Vec<CachedFileEntry> {
         let mut entries = Vec::new();
-        let sys_temp = std::env::temp_dir();
-        if self.cache_dir == sys_temp {
-            collect_matching_temp_files(&sys_temp, &mut entries);
-        } else {
+        if self.cache_dir != self.temp_dir {
             collect_dir_files(&self.cache_dir, &mut entries);
         }
+        collect_matching_temp_files(&self.temp_dir, &mut entries);
         entries
     }
+}
+
+fn is_stream_buffer_name(name: &str) -> bool {
+    TEMP_STREAM_PREFIXES.iter().any(|prefix| {
+        name.strip_prefix(prefix)
+            .and_then(|rest| rest.strip_suffix(".tmp"))
+            .is_some_and(|id| uuid::Uuid::try_parse(id).is_ok())
+    })
 }
 
 fn collect_dir_files(dir: &Path, out: &mut Vec<CachedFileEntry>) {
@@ -201,7 +236,11 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
 
         let db = Arc::new(Database::open_in_memory().unwrap());
-        let mgr = CacheManager::new(Arc::clone(&db), dir.clone());
+        let mut mgr = CacheManager::new(Arc::clone(&db), dir.clone());
+        // Not the real temp folder, where other tests are streaming.
+        mgr.temp_dir = dir.clone();
+        mgr.cache_dir = dir.join("cache");
+        fs::create_dir_all(&mgr.cache_dir).unwrap();
 
         let initial = mgr.stats().unwrap();
         assert_eq!(initial.song_cache_limit_mb, DEFAULT_SONG_CACHE_LIMIT_MB);
@@ -209,8 +248,8 @@ mod tests {
         assert_eq!(initial.song_cache_bytes, 0);
         assert_eq!(initial.song_cache_files, 0);
 
-        let old_file = dir.join("agmusic-stream-old.tmp");
-        let new_file = dir.join("agmusic-stream-new.tmp");
+        let old_file = mgr.cache_dir.join("old.bin");
+        let new_file = mgr.cache_dir.join("new.bin");
         fs::write(&old_file, vec![b'a'; 700 * 1024]).unwrap();
         std::thread::sleep(Duration::from_millis(25));
         fs::write(&new_file, vec![b'b'; 700 * 1024]).unwrap();
@@ -234,5 +273,33 @@ mod tests {
         assert!(!new_file.exists());
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn stream_buffers_count_towards_the_song_cache_and_leftovers_are_swept() {
+        let root = std::env::temp_dir().join(format!("agmusic-sweep-test-{}", Uuid::new_v4()));
+        let temp = root.join("tmp");
+        fs::create_dir_all(&temp).unwrap();
+        let db = Arc::new(Database::open_in_memory().unwrap());
+        let mut mgr = CacheManager::new(db, root.join("cache"));
+        mgr.temp_dir = temp.clone();
+
+        let leftover = temp.join(format!("agmusic-stream-{}.tmp", Uuid::new_v4()));
+        let old_name = temp.join(format!("vesper-stream-{}.tmp", Uuid::new_v4()));
+        let other = temp.join("agmusic-stream-notes.tmp");
+        let unrelated = temp.join("keep.txt");
+        for file in [&leftover, &old_name, &other, &unrelated] {
+            fs::write(file, b"x").unwrap();
+        }
+        std::thread::sleep(TEMP_STREAM_MIN_AGE + Duration::from_millis(100));
+        assert_eq!(mgr.stats().unwrap().song_cache_files, 3);
+
+        mgr.sweep_stale_streams();
+        assert!(!leftover.exists());
+        assert!(!old_name.exists());
+        assert!(other.exists(), "only the player's own naming is swept");
+        assert!(unrelated.exists());
+
+        let _ = fs::remove_dir_all(&root);
     }
 }
