@@ -1041,6 +1041,8 @@ dependencies = [
  "chrono",
  "discord-rich-presence",
  "futures-util",
+ "hyper",
+ "hyper-util",
  "keyring",
  "local-ip-address",
  "lofty",

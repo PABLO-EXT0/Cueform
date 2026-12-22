@@ -95,7 +95,7 @@ impl ClientsState {
             return false;
         }
         self.last_attempt
-            .map_or(true, |t| t.elapsed() >= clients::CLIENTS_RETRY_INTERVAL)
+            .is_none_or(|t| t.elapsed() >= clients::CLIENTS_RETRY_INTERVAL)
     }
 }
 
@@ -678,6 +678,7 @@ impl InnerTubeClient {
         warn!(video_id, error = %err, "InnerTube player clients failed");
         *self.visitor_data.write().await = None;
 
+        #[allow(unused_assignments)] // the initial value is only read on mobile
         let mut ytdlp_err: Option<PluginError> = None;
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         {

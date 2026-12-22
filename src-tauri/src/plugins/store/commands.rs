@@ -37,14 +37,20 @@ pub async fn store_check_updates(svc: Svc<'_>, apply: Option<bool>) -> AppResult
     svc.check_updates(apply.unwrap_or(false)).await
 }
 
-/// `store_update({id, approvePermissions?})` -> `InstallResult`
+/// `store_update_changes({id})` -> `string[]`: what the pending update adds or changes
+#[tauri::command]
+pub async fn store_update_changes(svc: Svc<'_>, id: String) -> AppResult<Vec<String>> {
+    svc.update_changes(&id).await
+}
+
+/// `store_update({id, approvedChanges?})` -> `InstallResult`
 #[tauri::command]
 pub async fn store_update(
     svc: Svc<'_>,
     id: String,
-    approve_permissions: Option<bool>,
+    approved_changes: Option<Vec<String>>,
 ) -> AppResult<InstallResult> {
-    svc.update(&id, approve_permissions.unwrap_or(false)).await
+    svc.update(&id, &approved_changes.unwrap_or_default()).await
 }
 
 /// `store_set_auto_update({id, enabled})` -> `null`

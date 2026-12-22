@@ -1,7 +1,7 @@
 use agmusic_plugin_api::{AudioStream, Track};
 use async_trait::async_trait;
 use tauri::AppHandle;
-use tauri_plugin_android_audio::{AndroidAudioExt, LoadTrackRequest};
+use tauri_plugin_android_audio::{AndroidAudioExt, LoadTrackRequest, PositionResponse};
 
 use crate::audio::controller::BackendPlaybackSnapshot;
 use crate::audio::{AudioBackend, AudioOutputDevice, AudioOutputDiagnostics};
@@ -34,6 +34,33 @@ impl AndroidAudioBackend {
             .lock()
             .ok()
             .and_then(|guard| guard.as_ref().cloned())
+    }
+
+    fn to_snapshot(
+        &self,
+        position: AppResult<PositionResponse>,
+    ) -> Option<BackendPlaybackSnapshot> {
+        match position {
+            Ok(p) => {
+                if let Some(device) = p.output_device.clone() {
+                    self.cache_output_device(device);
+                }
+                Some(BackendPlaybackSnapshot {
+                    position_ms: p.position_ms,
+                    duration_ms: p.duration_ms,
+                    is_playing: p.is_playing,
+                    ended: p.ended,
+                    on_hold: p.on_hold,
+                    wants_play: p.play_when_ready,
+                    pending_action: p.pending_action,
+                    error: p.error,
+                })
+            }
+            Err(err) => {
+                tracing::warn!("android position read failed: {err}");
+                None
+            }
+        }
     }
 
     async fn run_blocking<T, F>(&self, op: F) -> AppResult<T>
@@ -94,30 +121,17 @@ impl AudioBackend for AndroidAudioBackend {
     }
 
     async fn get_snapshot(&self) -> Option<BackendPlaybackSnapshot> {
-        match self
+        let position = self
             .run_blocking(|app| app.android_audio().get_position())
-            .await
-        {
-            Ok(p) => {
-                if let Some(device) = p.output_device.clone() {
-                    self.cache_output_device(device);
-                }
-                Some(BackendPlaybackSnapshot {
-                    position_ms: p.position_ms,
-                    duration_ms: p.duration_ms,
-                    is_playing: p.is_playing,
-                    ended: p.ended,
-                    on_hold: p.on_hold,
-                    wants_play: p.play_when_ready,
-                    pending_action: p.pending_action,
-                    error: p.error,
-                })
-            }
-            Err(err) => {
-                tracing::warn!("android get_position failed: {err}");
-                None
-            }
-        }
+            .await;
+        self.to_snapshot(position)
+    }
+
+    async fn peek_snapshot(&self) -> Option<BackendPlaybackSnapshot> {
+        let position = self
+            .run_blocking(|app| app.android_audio().peek_position())
+            .await;
+        self.to_snapshot(position)
     }
 
     async fn set_playback_speed(&self, speed: f32) -> AppResult<()> {

@@ -67,7 +67,8 @@ export function RemotePhoneSection() {
       <h2 className="text-[22px] font-extrabold text-ink">Control a computer</h2>
       <p className="text-xs text-ink-2">
         On your computer open Settings, Remote Control, then Pair new phone.
-        Both devices must be on the same Wi-Fi.
+        Both devices must be on the same Wi-Fi or VPN. The connection is not encrypted,
+        so use networks you trust.
       </p>
 
       {hosts.length > 0 && (

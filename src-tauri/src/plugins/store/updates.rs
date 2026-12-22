@@ -2,7 +2,7 @@
 
 use std::cmp::Ordering;
 
-use agmusic_plugin_api::PluginPermissions;
+use agmusic_plugin_api::{OAuthConfig, PluginCapability, PluginManifest, PluginPermissions};
 use semver::Version;
 
 use super::types::{IndexEntry, InstalledRecord, UpdateStatus};
@@ -39,6 +39,55 @@ pub fn added_permissions(old: &PluginPermissions, new: &PluginPermissions) -> Ve
         }
     }
     added
+}
+
+fn capability_name(c: &PluginCapability) -> String {
+    serde_json::to_value(c)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_string))
+        .unwrap_or_default()
+}
+
+fn oauth_changes(old: Option<&OAuthConfig>, new: Option<&OAuthConfig>) -> Vec<String> {
+    let Some(new) = new else { return Vec::new() };
+    if old == Some(new) {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    let mut push = |what: &str, value: &str| out.push(format!("oauth.{what}:{value}"));
+    if old.is_none_or(|o| o.authorize_url != new.authorize_url) {
+        push("authorizeUrl", &new.authorize_url);
+    }
+    if old.is_none_or(|o| o.token_url != new.token_url) {
+        push("tokenUrl", &new.token_url);
+    }
+    if old.is_none_or(|o| o.scopes != new.scopes) {
+        push("scopes", &new.scopes.join(" "));
+    }
+    if old.is_none_or(|o| o.client_id_setting != new.client_id_setting) {
+        push("clientIdSetting", &new.client_id_setting);
+    }
+    out
+}
+
+/// What an update would do that the user has not agreed to: added permissions and capabilities,
+/// and any new or changed OAuth setting. `granted` are the approved permissions, `old` the
+/// installed manifest (`None` if unreadable, so everything counts as new). Each entry names the
+/// exact new value, so an approval cannot be reused for a different one.
+pub fn update_changes(
+    granted: &PluginPermissions,
+    old: Option<&PluginManifest>,
+    new: &PluginManifest,
+) -> Vec<String> {
+    let mut out = added_permissions(granted, &new.permissions);
+    out.extend(
+        new.capabilities
+            .iter()
+            .filter(|c| !old.is_some_and(|o| o.has_capability(**c)))
+            .map(|c| format!("capability:{}", capability_name(c))),
+    );
+    out.extend(oauth_changes(old.and_then(|o| o.oauth.as_ref()), new.oauth.as_ref()));
+    out
 }
 
 /// Decision for one installed plugin against an index entry.

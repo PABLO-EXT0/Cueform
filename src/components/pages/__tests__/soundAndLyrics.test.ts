@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { presetFor, useEqualizer } from '../../shared/useEqualizer';
-import { bandAt, EQ_PAD, gainAtY, yForGain } from '../eqCurve';
+import { bandAt, EQ_PAD, gainAtY, yForGain } from '../eqMath';
 import { activeLineIndex } from '../lyricsLines';
 
 describe('equalizer curve', () => {

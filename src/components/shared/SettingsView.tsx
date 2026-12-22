@@ -1,4 +1,9 @@
-import { exportTransferArchive, importTransferArchive } from '../../services/vesperMigration';
+import {
+  exportTransferArchive,
+  getVesperMigrationStatus,
+  importTransferArchive,
+  importVesperAgain,
+} from '../../services/vesperMigration';
 import { useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, Eye, EyeOff, Loader2, RefreshCw, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -130,7 +135,6 @@ export function SettingsView() {
   const loadCacheStats = useSettingsStore((s) => s.loadCacheStats);
   const updateCacheLimits = useSettingsStore((s) => s.updateCacheLimits);
   const clearSongCache = useSettingsStore((s) => s.clearSongCache);
-  const clearImageCache = useSettingsStore((s) => s.clearImageCache);
   const unblockArtist = useSettingsStore((s) => s.unblockArtist);
   const toggleDislikeTrack = useSettingsStore((s) => s.toggleDislikeTrack);
   const setHideExplicit = useSettingsStore((s) => s.setHideExplicit);
@@ -196,6 +200,7 @@ export function SettingsView() {
   const [showImportPaste, setShowImportPaste] = useState(false);
   const [importJsonInput, setImportJsonInput] = useState('');
   const [transferReport, setTransferReport] = useState('');
+  const [vesperFound, setVesperFound] = useState(false);
   const [backupBusy, setBackupBusy] = useState(false);
   const [importingFolder, setImportingFolder] = useState(false);
   const [eqOpen, setEqOpen] = useState(false);
@@ -203,16 +208,19 @@ export function SettingsView() {
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
   const [devicesLoading, setDevicesLoading] = useState(false);
   const [songLimitInput, setSongLimitInput] = useState(String(songCacheLimitMb));
-  const [imageLimitInput, setImageLimitInput] = useState(String(imageCacheLimitMb));
   const [discordAppIdInput, setDiscordAppIdInput] = useState(discordAppId);
+
+  useEffect(() => {
+    // Desktop only: the backend reports no Vesper install on Android.
+    void getVesperMigrationStatus().then((status) =>
+      setVesperFound(Boolean(status?.supported && status.vesperFound)),
+    );
+  }, []);
 
   useEffect(() => {
     setSongLimitInput(String(songCacheLimitMb));
   }, [songCacheLimitMb]);
 
-  useEffect(() => {
-    setImageLimitInput(String(imageCacheLimitMb));
-  }, [imageCacheLimitMb]);
 
   useEffect(() => {
     setDiscordAppIdInput(discordAppId);
@@ -261,6 +269,18 @@ export function SettingsView() {
     try {
       const result = exportArchive ? await exportTransferArchive() : await importTransferArchive();
       setTransferReport(result);
+    } catch (error) {
+      setTransferReport(String(error));
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const handleImportVesperAgain = async () => {
+    setBackupBusy(true);
+    setTransferReport('');
+    try {
+      setTransferReport(await importVesperAgain());
     } catch (error) {
       setTransferReport(String(error));
     } finally {
@@ -1011,9 +1031,9 @@ export function SettingsView() {
               onSubmit={(e) => {
                 e.preventDefault();
                 const songMb = Number(songLimitInput) || songCacheLimitMb;
-                const imageMb = Number(imageLimitInput) || imageCacheLimitMb;
-                void updateCacheLimits(songMb, imageMb).then(() => {
-                  showToast('Cache limits updated');
+                // The image limit does nothing, but its saved value is kept as it is.
+                void updateCacheLimits(songMb, imageCacheLimitMb).then(() => {
+                  showToast('Cache limit updated');
                 });
               }}
             >
@@ -1039,38 +1059,9 @@ export function SettingsView() {
                   Clear song cache
                 </button>
               </SettingRow>
-              <SettingRow
-                label={<label htmlFor="image-cache-limit">Image cache limit (MB)</label>}
-                hint={`${
-                  typeof cacheStats?.imageCacheBytes === 'number'
-                    ? `${formatBytes(cacheStats.imageCacheBytes)} used. `
-                    : ''
-                }Saved, but images are not trimmed to it yet.`}
-              >
-                <input
-                  id="image-cache-limit"
-                  type="number"
-                  min={16}
-                  max={2048}
-                  value={imageLimitInput}
-                  onChange={(e) => setImageLimitInput(e.target.value)}
-                  className="v-input set-input w-28 tabular-nums"
-                />
-                <button
-                  type="button"
-                  onClick={() =>
-                    void clearImageCache()
-                      .then(() => queryClient.invalidateQueries())
-                      .then(() => showToast('Image cache cleared'))
-                  }
-                  className="v-btn"
-                >
-                  Clear image cache
-                </button>
-              </SettingRow>
               <div className="flex justify-end pb-2">
                 <button type="submit" className="v-btn v-btn-primary">
-                  Save cache limits
+                  Save cache limit
                 </button>
               </div>
             </form>
@@ -1103,6 +1094,22 @@ export function SettingsView() {
               <p role="status" className="whitespace-pre-wrap pb-2 text-sm">
                 {transferReport}
               </p>
+            )}
+
+            {vesperFound && (
+              <SettingRow
+                label="Import from Vesper again"
+                hint="Adds anything from the Vesper app on this computer that is missing here: playlists, likes, history and downloads. Nothing in Cueform is replaced or removed."
+              >
+                <button
+                  type="button"
+                  className="v-btn"
+                  disabled={backupBusy || importingFolder}
+                  onClick={() => void handleImportVesperAgain()}
+                >
+                  Import from Vesper again
+                </button>
+              </SettingRow>
             )}
 
             <SettingRow

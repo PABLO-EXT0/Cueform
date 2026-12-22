@@ -224,7 +224,8 @@ pub fn run() {
                 Arc::clone(&db),
                 app_data_dir.join("plugins"),
                 env!("CARGO_PKG_VERSION"),
-            )?;
+            )?
+            .with_plugin_secrets(Arc::clone(&secrets), Arc::clone(&oauth));
             if let Some(backend) = js_backend {
                 store_svc = store_svc.with_live_host(Arc::clone(&plugin_host), backend);
             }
@@ -251,6 +252,8 @@ pub fn run() {
                 Arc::clone(&db),
                 app_data_dir.join("cache"),
             ));
+            // Nothing is streaming yet, so any buffer still there is from a crash.
+            cache.sweep_stale_streams();
             let _ = cache.enforce_song_cache_limit();
 
             let discord = Arc::new(DiscordRpcService::new());
@@ -281,6 +284,24 @@ pub fn run() {
             let desktop_audio = Arc::new(DesktopAudioBackend::new(app.handle().clone()));
             #[cfg(not(target_os = "android"))]
             let backend: Arc<dyn AudioBackend> = Arc::clone(&desktop_audio) as Arc<dyn AudioBackend>;
+
+            // Outside the cache folder: clearing the cache keeps the measured waveforms.
+            let peak_store = Arc::new(audio::peaks::PeakStore::new(app_data_dir.join("peaks")));
+            app.manage(Arc::clone(&peak_store));
+            #[cfg(not(target_os = "android"))]
+            {
+                use tauri::Emitter;
+                let handle = app.handle().clone();
+                desktop_audio.set_peak_analyzer(audio::peaks::PeakAnalyzer::new(
+                    peak_store,
+                    move |plugin_id, track_id| {
+                        let _ = handle.emit(
+                            "waveform-ready",
+                            serde_json::json!({ "pluginId": plugin_id, "trackId": track_id }),
+                        );
+                    },
+                ));
+            }
 
             let playback = Arc::new(
                 PlaybackController::new(
@@ -328,6 +349,7 @@ pub fn run() {
             let db_hydrate = Arc::clone(&db);
             tauri::async_runtime::spawn(async move {
                 let _ = playback_hydrate.apply_persisted_volume().await;
+                playback_hydrate.apply_persisted_sound_settings().await;
                 if let Some(secs) = db_hydrate
                     .get_setting("crossfade_secs")
                     .ok()
@@ -450,6 +472,7 @@ pub fn run() {
             plugins::store::commands::store_install,
             plugins::store::commands::store_uninstall,
             plugins::store::commands::store_check_updates,
+            plugins::store::commands::store_update_changes,
             plugins::store::commands::store_update,
             plugins::store::commands::store_set_auto_update,
             plugins::store::commands::store_add_repo,
@@ -508,6 +531,7 @@ pub fn run() {
             commands::playback::set_desktop_eq,
             commands::playback::report_desktop_audio_state,
             commands::playback::get_playback_state,
+            commands::playback::get_waveform,
             commands::playback::resolve_track_video,
             commands::playback::set_crossfade,
             commands::playback::set_skip_silence,
@@ -585,6 +609,7 @@ pub fn run() {
             commands::updater::check_for_update,
             commands::updater::install_update,
             commands::vesper::vesper_migration_status,
+            commands::vesper::import_vesper_again,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

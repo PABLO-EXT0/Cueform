@@ -943,7 +943,8 @@ export function NowPlayingSheet() {
                   label="Track options & playlists"
                   onClick={() => {
                     setSheet('none');
-                    openContextMenu(track);
+                    // The queue place too, so "Play now" keeps to this copy of a duplicate.
+                    openContextMenu(track, playback.queueIndex);
                   }}
                 />
               )}

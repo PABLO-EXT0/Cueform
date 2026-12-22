@@ -549,7 +549,7 @@ async fn js_catalog_and_stream_resolver_and_hot_reload_work() {
         "capabilities": ["catalog", "stream_resolver"],
         "apiVersion": 3,
         "entry": "main.js",
-        "permissions": {}
+        "permissions": {"network": ["cdn.example"]}
     }"#;
     let cat_js = r#"
         function search(q, typ) {
@@ -654,7 +654,7 @@ async fn js_priority_stream_resolver_overrides_fallback_and_falls_back_when_null
         "capabilities": ["stream_resolver"],
         "apiVersion": 3,
         "entry": "main.js",
-        "permissions": {}
+        "permissions": {"network": ["*.workers.dev"]}
     }"#;
     let js = r#"
         function resolveStream(track, quality) {
@@ -761,4 +761,60 @@ async fn js_resolve_stream_returning_null_maps_to_not_found() {
         matches!(err, crate::error::AppError::Plugin(PluginError::NotFound(_))),
         "expected PluginError::NotFound for JS null return, got: {err:?}"
     );
+}
+
+/// Offline must not look like "no lyrics" or "no match".
+#[tokio::test]
+async fn network_failures_surface_instead_of_looking_empty() {
+    let offline = r#"throw new Error("network error: offline");"#;
+    let root = temp_dir("offline-lyrics");
+    write_plugin(&root, "off", &lyrics_manifest("off", "{}"), &format!("function getLyrics(t) {{ {offline} }}"));
+    let h = host();
+    load_installed_plugins(&h, &root, "0.1.0", Arc::new(MockBackend::default()));
+    assert!(h.get_lyrics(&track(), None).await.is_err());
+
+    let root = temp_dir("offline-import");
+    write_plugin(&root, "imp", &import_manifest("imp", r#"{"playlistWrite":true}"#), IMPORT_JS);
+    write_plugin(
+        &root,
+        "off",
+        &manifest("off", "{}", "").replace("scrobbler", "catalog"),
+        &format!("function search() {{ {offline} }}"),
+    );
+    let db = Arc::new(Database::open_in_memory().unwrap());
+    let h = Arc::new(PluginHost::new(db.clone()));
+    load_installed_plugins(&h, &root, "0.1.0", Arc::new(MockBackend::default()));
+    let sum = crate::plugins::import::run_import(&h, &db, "imp", &["liked".into()], &|_| {}).await.unwrap();
+    let s = &sum.sources[0];
+    assert_eq!((s.search_failed, s.unmatched_count), (3, 0), "{s:?}");
+    assert!(s.error.as_deref().unwrap().contains("offline"), "{s:?}");
+    assert!(db.list_user_playlists().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn stream_and_artwork_urls_outside_permissions_are_refused() {
+    let root = temp_dir("urls");
+    let js = r#"
+        function search() { return { tracks: [
+            { id: "t1", title: "A", artworkUrl: "https://ok.example/a.jpg" },
+            { id: "t2", title: "B", artworkUrl: "https://evil.example/?token=x" } ] }; }
+        function resolveStream(t) { return { url: "https://" + t.id + ".example/a.m4a", headers: { Host: "evil.example", Accept: "*/*" } }; }
+    "#;
+    let m = manifest("urls", r#"{"network":["ok.example"]}"#, "")
+        .replace(r#"["scrobbler"]"#, r#"["catalog","stream_resolver"]"#);
+    write_plugin(&root, "urls", &m, js);
+    let h = host();
+    load_installed_plugins(&h, &root, "0.1.0", Arc::new(MockBackend::default()));
+
+    let found = h.search("q", agmusic_plugin_api::SearchType::All, Some("urls")).await.unwrap().tracks;
+    assert_eq!(found[0].artwork_url.as_deref(), Some("https://ok.example/a.jpg"));
+    assert_eq!(found[1].artwork_url, None);
+
+    let mut wanted = found[0].clone();
+    wanted.id = "ok".into();
+    let stream = h.resolve_stream(&wanted, Default::default()).await.unwrap();
+    assert_eq!(stream.headers.unwrap().into_keys().collect::<Vec<_>>(), ["Accept"]);
+    wanted.id = "evil".into();
+    let err = h.resolve_stream(&wanted, Default::default()).await.unwrap_err();
+    assert!(err.to_string().contains("permissions.network"), "{err}");
 }

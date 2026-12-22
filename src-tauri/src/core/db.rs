@@ -111,6 +111,11 @@ pub struct ExportedUserPlaylist {
     #[serde(default)]
     pub artwork_url: Option<String>,
     pub tracks: Vec<Track>,
+    /// Missing in backups made by older versions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<i64>,
 }
 
 /// JSON-serializable backup of local playlists and liked tracks.
@@ -121,6 +126,9 @@ pub struct LibraryBackup {
     pub exported_at: i64,
     pub liked_tracks: Vec<Track>,
     pub playlists: Vec<ExportedUserPlaylist>,
+    /// `liked_at` of each entry in `liked_tracks`; empty in backups made by older versions.
+    #[serde(default)]
+    pub liked_at: Vec<i64>,
 }
 
 /// Summary returned after importing a [`LibraryBackup`] into SQLite.
@@ -274,6 +282,8 @@ pub struct ListeningStats {
     pub unique_tracks: u64,
     pub active_streak_days: u32,
     pub hourly_plays: Vec<u64>,
+    /// Unix time of each counted play, so the interface can bucket them in local time.
+    pub play_times: Vec<i64>,
     pub top_tracks: Vec<TopTrackStat>,
     pub top_artists: Vec<TopArtistStat>,
     pub top_albums: Vec<TopAlbumStat>,
@@ -574,6 +584,25 @@ impl Database {
             tx.commit()?;
         }
 
+        let applied_v5: Option<i64> = conn
+            .query_row(
+                "SELECT version FROM schema_migrations WHERE version = 5",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+
+        if applied_v5.is_none() {
+            let tx = conn.transaction()?;
+            // NULL means "not measured" (older rows and older versions): a full listen.
+            tx.execute_batch("ALTER TABLE listening_history ADD COLUMN listened_ms INTEGER;")?;
+            tx.execute(
+                "INSERT INTO schema_migrations (version, applied_at) VALUES (?1, ?2)",
+                params![5_i64, Utc::now().timestamp()],
+            )?;
+            tx.commit()?;
+        }
+
         Ok(())
     }
 
@@ -698,6 +727,16 @@ impl Database {
     pub fn delete_setting(&self, key: &str) -> AppResult<()> {
         let conn = self.lock_conn()?;
         conn.execute("DELETE FROM settings WHERE key = ?1", params![key])?;
+        Ok(())
+    }
+
+    /// Deletes every setting whose key starts with `prefix` (used when a plugin is uninstalled).
+    pub fn delete_settings_with_prefix(&self, prefix: &str) -> AppResult<()> {
+        let conn = self.lock_conn()?;
+        conn.execute(
+            "DELETE FROM settings WHERE substr(key, 1, length(?1)) = ?1",
+            params![prefix],
+        )?;
         Ok(())
     }
 
@@ -1349,10 +1388,23 @@ impl Database {
         let tx = conn.transaction()?;
         upsert_track_with_conn(&tx, track)?;
         tx.execute(
-            "INSERT INTO listening_history (plugin_id, track_id, played_at) VALUES (?1, ?2, ?3)",
+            "INSERT INTO listening_history (plugin_id, track_id, played_at, listened_ms)
+             VALUES (?1, ?2, ?3, 0)",
             params![track.plugin_id, track.id, Utc::now().timestamp()],
         )?;
         tx.commit()?;
+        Ok(())
+    }
+
+    /// Adds listened time to the newest history entry of a track.
+    pub fn add_listened_ms(&self, plugin_id: &str, track_id: &str, ms: u64) -> AppResult<()> {
+        self.lock_conn()?.execute(
+            "UPDATE listening_history SET listened_ms = listened_ms + ?3
+             WHERE listened_ms IS NOT NULL AND id = (
+                 SELECT id FROM listening_history WHERE plugin_id = ?1 AND track_id = ?2
+                 ORDER BY id DESC LIMIT 1)",
+            params![plugin_id, track_id, i64::try_from(ms).unwrap_or(0)],
+        )?;
         Ok(())
     }
 
@@ -2088,6 +2140,37 @@ impl Database {
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
+    /// `(plugin_id, track_id, played_at, listened_ms)` of the measured history entries.
+    pub fn transfer_listens(&self) -> AppResult<Vec<(String, String, i64, i64)>> {
+        let conn = self.lock_conn()?;
+        let mut stmt = conn.prepare(
+            "SELECT plugin_id, track_id, played_at, listened_ms FROM listening_history
+             WHERE listened_ms IS NOT NULL ORDER BY id",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// Settings belonging to plugins (client ids and the like).
+    pub fn list_plugin_settings(&self) -> AppResult<Vec<(String, SyncedSetting)>> {
+        let conn = self.lock_conn()?;
+        let mut stmt = conn.prepare(
+            "SELECT key, value, updated_at FROM settings WHERE substr(key, 1, 7) = 'plugin:'",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get(0)?,
+                SyncedSetting {
+                    value: row.get(1)?,
+                    updated_at: row.get(2)?,
+                },
+            ))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
     pub fn insert_transfer_setting(&self, key: &str, value: &SyncedSetting) -> AppResult<()> {
         self.lock_conn()?.execute(
             "INSERT OR IGNORE INTO settings(key,value,updated_at) VALUES (?1,?2,?3)",
@@ -2099,9 +2182,17 @@ impl Database {
     pub fn merge_transfer_extras(
         &self,
         history: &[(Track, i64, i64)],
+        listens: &[(String, String, i64, i64)],
         albums: &[Album],
         artists: &[Artist],
     ) -> AppResult<()> {
+        let mut measured: HashMap<(&str, &str, i64), Vec<i64>> = HashMap::new();
+        for (plugin_id, track_id, played, ms) in listens {
+            measured
+                .entry((plugin_id, track_id, *played))
+                .or_default()
+                .push(*ms);
+        }
         let mut conn = self.lock_conn()?;
         let tx = conn.transaction()?;
         for (track, played, count) in history {
@@ -2111,10 +2202,13 @@ impl Database {
             cache_imported_track(&tx, track)?;
             let existing: i64 = tx.query_row("SELECT COUNT(*) FROM listening_history WHERE plugin_id=?1 AND track_id=?2 AND played_at=?3",
                 params![track.plugin_id,track.id,played], |row| row.get(0))?;
-            for _ in existing..*count {
+            let measured = measured.get(&(track.plugin_id.as_str(), track.id.as_str(), *played));
+            for index in existing..*count {
+                let ms = measured.and_then(|values| values.get(usize::try_from(index).ok()?));
                 tx.execute(
-                    "INSERT INTO listening_history(plugin_id,track_id,played_at) VALUES (?1,?2,?3)",
-                    params![track.plugin_id, track.id, played],
+                    "INSERT INTO listening_history(plugin_id,track_id,played_at,listened_ms)
+                     VALUES (?1,?2,?3,?4)",
+                    params![track.plugin_id, track.id, played, ms],
                 )?;
             }
         }
@@ -2137,7 +2231,11 @@ impl Database {
 
     /// Exports all liked tracks and local user playlists into a portable [`LibraryBackup`].
     pub fn export_library_backup(&self) -> AppResult<LibraryBackup> {
-        let liked_tracks = self.list_liked_tracks()?;
+        let (liked_tracks, liked_at) = self
+            .list_liked_tracks_with_timestamps()?
+            .into_iter()
+            .map(|entry| (entry.track, entry.liked_at))
+            .unzip();
         let playlists_meta = self.list_user_playlists()?;
         let mut playlists = Vec::with_capacity(playlists_meta.len());
         for pl in playlists_meta {
@@ -2148,10 +2246,13 @@ impl Database {
                 description: pl.description,
                 artwork_url: pl.artwork_url,
                 tracks,
+                created_at: Some(pl.created_at),
+                updated_at: Some(pl.updated_at),
             });
         }
 
         Ok(LibraryBackup {
+            liked_at,
             version: 1,
             exported_at: Utc::now().timestamp(),
             liked_tracks,
@@ -2164,14 +2265,38 @@ impl Database {
         let mut conn = self.lock_conn()?;
         let tx = conn.transaction()?;
         let now = Utc::now().timestamp();
+        // Imported data is as old as the backup, so newer edits on synced devices still win.
+        let exported = if backup.exported_at > 0 {
+            backup.exported_at.min(now)
+        } else {
+            now
+        };
+        let unliked: Vec<DeletedLikeEntry> = read_list(&tx, SETTING_SYNC_UNLIKED_TRACKS)?;
+        let mut deleted: Vec<DeletedEntry> = read_list(&tx, SETTING_SYNC_DELETED_PLAYLISTS)?;
 
         let mut liked_added: u32 = 0;
-        for track in &backup.liked_tracks {
+        for (index, track) in backup.liked_tracks.iter().enumerate() {
             cache_imported_track(&tx, track)?;
+            // Old backups list likes newest first: keep that order.
+            let mut liked_at = backup
+                .liked_at
+                .get(index)
+                .copied()
+                .filter(|&at| at > 0 && at <= now)
+                .unwrap_or_else(|| exported.saturating_sub(index as i64));
+            // Restoring a song that was unliked here is a new like, or sync would remove it again.
+            if unliked.iter().any(|e| {
+                e.plugin_id == track.plugin_id
+                    && e.track_id == track.id
+                    && e.deleted_at >= liked_at
+            }) {
+                liked_at = now;
+                clear_like_tombstone_with_conn(&tx, &track.plugin_id, &track.id)?;
+            }
             let inserted = tx.execute(
                 "INSERT OR IGNORE INTO liked_tracks (plugin_id, track_id, liked_at)
                  VALUES (?1, ?2, ?3)",
-                params![track.plugin_id, track.id, now],
+                params![track.plugin_id, track.id, liked_at],
             )?;
             if inserted > 0 {
                 liked_added = liked_added.saturating_add(1);
@@ -2213,6 +2338,11 @@ impl Database {
             } else {
                 existing_by_title.get(&key).cloned()
             };
+            let mut stamp = pl
+                .updated_at
+                .filter(|&at| at > 0)
+                .map_or(exported, |at| at.min(now));
+            let is_new = existing_id.is_none();
             let playlist_id = if let Some(id) = existing_id {
                 id
             } else {
@@ -2221,10 +2351,16 @@ impl Database {
                     .artwork_url
                     .clone()
                     .or_else(|| pl.tracks.iter().find_map(|t| t.artwork_url.clone()));
+                // Restoring a deleted playlist has to be newer than the deletion.
+                if let Some(entry) = deleted.iter().find(|e| e.id == new_id) {
+                    stamp = now.max(entry.deleted_at + 1);
+                    deleted.retain(|e| e.id != new_id);
+                    write_list(&tx, SETTING_SYNC_DELETED_PLAYLISTS, &deleted)?;
+                }
                 tx.execute(
                     "INSERT INTO user_playlists (id, title, description, artwork_url, created_at, updated_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
-                    params![new_id, title, pl.description, artwork_url, now],
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    params![new_id, title, pl.description, artwork_url, pl.created_at.unwrap_or(stamp), stamp],
                 )?;
                 existing_by_title.insert(key, new_id.clone());
                 new_id
@@ -2252,6 +2388,7 @@ impl Database {
                 |row| row.get(0),
             )?;
 
+            let before = tracks_imported;
             for track in &pl.tracks {
                 let track_key = (track.plugin_id.clone(), track.id.clone());
                 if !seen.insert(track_key) {
@@ -2267,10 +2404,13 @@ impl Database {
                 tracks_imported = tracks_imported.saturating_add(1);
             }
 
-            tx.execute(
-                "UPDATE user_playlists SET updated_at = ?2 WHERE id = ?1",
-                params![playlist_id, now],
-            )?;
+            // Adding songs beats the version they were added to, not later edits elsewhere.
+            if !is_new && tracks_imported > before {
+                tx.execute(
+                    "UPDATE user_playlists SET updated_at = MAX(updated_at + 1, ?2) WHERE id = ?1",
+                    params![playlist_id, stamp],
+                )?;
+            }
             playlists_imported = playlists_imported.saturating_add(1);
         }
 
@@ -2300,7 +2440,7 @@ impl Database {
         Ok(playlists)
     }
 
-    /// Upserts a cloud-synced playlist by ID (or case-insensitive title match), returning `true` if modified.
+    /// Upserts a cloud-synced playlist by ID, returning `true` if modified.
     pub fn upsert_synced_playlist(&self, playlist: &SyncedPlaylist) -> AppResult<bool> {
         let trimmed_title = playlist.title.trim();
         let title = if trimmed_title.is_empty() {
@@ -2308,7 +2448,6 @@ impl Database {
         } else {
             trimmed_title
         };
-        let norm_title = title.to_ascii_lowercase();
 
         let mut conn = self.lock_conn()?;
         // Deleted here since the sync took its snapshot: the newer deletion wins.
@@ -2319,7 +2458,8 @@ impl Database {
         {
             return Ok(false);
         }
-        let existing_by_id: Option<(String, String, Option<String>, Option<String>, i64)> = conn
+        // By ID only: playlists that share a name are paired (or not) by the sync merge.
+        let existing: Option<(String, String, Option<String>, Option<String>, i64)> = conn
             .query_row(
                 "SELECT id, title, description, artwork_url, updated_at
                  FROM user_playlists WHERE id = ?1",
@@ -2335,30 +2475,6 @@ impl Database {
                 },
             )
             .optional()?;
-
-        let existing = if existing_by_id.is_some() {
-            existing_by_id
-        } else {
-            let mut stmt = conn.prepare(
-                "SELECT id, title, description, artwork_url, updated_at FROM user_playlists",
-            )?;
-            let mut rows = stmt.query([])?;
-            let mut found = None;
-            while let Some(row) = rows.next()? {
-                let row_title: String = row.get(1)?;
-                if row_title.trim().to_ascii_lowercase() == norm_title {
-                    found = Some((
-                        row.get(0)?,
-                        row_title,
-                        row.get(2)?,
-                        row.get(3)?,
-                        row.get(4)?,
-                    ));
-                    break;
-                }
-            }
-            found
-        };
 
         let target_id = existing
             .as_ref()
@@ -2448,6 +2564,152 @@ impl Database {
         }
         tx.commit()?;
         Ok(true)
+    }
+
+    /// Moves a local playlist onto the ID of its same-named twin from another device. `local` and
+    /// `remote` are what the sync merged before waiting on the network.
+    pub fn adopt_synced_playlist(
+        &self,
+        local: &SyncedPlaylist,
+        remote: &SyncedPlaylist,
+        merged: &SyncedPlaylist,
+        replaced_at: i64,
+    ) -> AppResult<bool> {
+        let key = |t: &Track| (t.plugin_id.clone(), t.id.clone());
+        let now = Utc::now().timestamp();
+        let mut conn = self.lock_conn()?;
+        let tx = conn.transaction()?;
+        let mut deleted: Vec<DeletedEntry> = read_list(&tx, SETTING_SYNC_DELETED_PLAYLISTS)?;
+        if deleted
+            .iter()
+            .any(|e| e.id == remote.id && e.deleted_at >= remote.updated_at)
+        {
+            return Ok(false);
+        }
+        let current: Option<(String, Option<String>, Option<String>, i64, i64)> = tx
+            .query_row(
+                "SELECT title, description, artwork_url, created_at, updated_at
+                 FROM user_playlists WHERE id = ?1",
+                params![local.id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
+            .optional()?;
+
+        let mut result = merged.clone();
+        let mut created_at = now;
+        if let Some((title, description, artwork_url, created, updated)) = current {
+            created_at = created;
+            let tracks = playlist_tracks_with_conn(&tx, &local.id)?;
+            let kept: HashSet<_> = tracks.iter().map(&key).collect();
+            let from_remote: HashSet<_> = remote.tracks.iter().map(&key).collect();
+            // Songs removed while the request was in flight stay removed.
+            let removed: HashSet<_> = local
+                .tracks
+                .iter()
+                .map(&key)
+                .filter(|k| !kept.contains(k) && !from_remote.contains(k))
+                .collect();
+            result.tracks.retain(|t| !removed.contains(&key(t)));
+            let have: HashSet<_> = result.tracks.iter().map(&key).collect();
+            result
+                .tracks
+                .extend(tracks.into_iter().filter(|t| !have.contains(&key(t))));
+            if updated != local.updated_at {
+                result.title = title;
+                result.description = description;
+                result.artwork_url = artwork_url.or(result.artwork_url);
+                result.updated_at = result.updated_at.max(updated + 1);
+            }
+        } else if deleted.iter().any(|e| e.id == local.id) {
+            // Deleted while the request was in flight. The twin goes too, unless it holds songs
+            // the deleted playlist never had.
+            let had: HashSet<_> = local.tracks.iter().map(&key).collect();
+            if remote.tracks.iter().all(|t| had.contains(&key(t))) {
+                deleted.retain(|e| e.id != remote.id);
+                deleted.push(DeletedEntry {
+                    id: remote.id.clone(),
+                    deleted_at: now.max(merged.updated_at + 1),
+                });
+                write_list(&tx, SETTING_SYNC_DELETED_PLAYLISTS, &deleted)?;
+                tx.commit()?;
+                return Ok(false);
+            }
+            result = remote.clone();
+        }
+
+        tx.execute(
+            "DELETE FROM user_playlist_tracks WHERE playlist_id IN (?1, ?2)",
+            params![local.id, result.id],
+        )?;
+        tx.execute(
+            "DELETE FROM user_playlists WHERE id IN (?1, ?2)",
+            params![local.id, result.id],
+        )?;
+        insert_playlist_with_conn(&tx, &result, created_at)?;
+        deleted.retain(|e| e.id != local.id);
+        deleted.push(DeletedEntry {
+            id: local.id.clone(),
+            deleted_at: replaced_at,
+        });
+        write_list(&tx, SETTING_SYNC_DELETED_PLAYLISTS, &deleted)?;
+        tx.commit()?;
+        Ok(true)
+    }
+
+    /// Adds playlists from another library without touching what is already here: a missing
+    /// playlist is created, an existing one only gains songs, a deleted one stays deleted.
+    /// Returns `(playlists_added, tracks_added_to_existing)`.
+    pub fn merge_missing_playlists(&self, playlists: &[SyncedPlaylist]) -> AppResult<(u32, u32)> {
+        let mut conn = self.lock_conn()?;
+        let tx = conn.transaction()?;
+        let deleted: Vec<DeletedEntry> = read_list(&tx, SETTING_SYNC_DELETED_PLAYLISTS)?;
+        let (mut added, mut appended) = (0u32, 0u32);
+        for playlist in playlists {
+            if deleted.iter().any(|e| e.id == playlist.id) {
+                continue;
+            }
+            let exists: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM user_playlists WHERE id = ?1)",
+                params![playlist.id],
+                |row| row.get(0),
+            )?;
+            if !exists {
+                insert_playlist_with_conn(&tx, playlist, playlist.updated_at)?;
+                added += 1;
+                continue;
+            }
+            let mut seen: HashSet<(String, String)> = playlist_tracks_with_conn(&tx, &playlist.id)?
+                .into_iter()
+                .map(|t| (t.plugin_id, t.id))
+                .collect();
+            let mut position: i64 = tx.query_row(
+                "SELECT COALESCE(MAX(position) + 1, 0) FROM user_playlist_tracks WHERE playlist_id = ?1",
+                params![playlist.id],
+                |row| row.get(0),
+            )?;
+            let before = appended;
+            for track in &playlist.tracks {
+                if !seen.insert((track.plugin_id.clone(), track.id.clone())) {
+                    continue;
+                }
+                cache_imported_track(&tx, track)?;
+                tx.execute(
+                    "INSERT INTO user_playlist_tracks (playlist_id, position, track_plugin_id, track_id)
+                     VALUES (?1, ?2, ?3, ?4)",
+                    params![playlist.id, position, track.plugin_id, track.id],
+                )?;
+                position += 1;
+                appended += 1;
+            }
+            if appended > before {
+                tx.execute(
+                    "UPDATE user_playlists SET updated_at = updated_at + 1 WHERE id = ?1",
+                    params![playlist.id],
+                )?;
+            }
+        }
+        tx.commit()?;
+        Ok((added, appended))
     }
 
     /// Removes local playlist `id` if it exists and its `updated_at` predates `deleted_at`.
@@ -3114,7 +3376,7 @@ impl Database {
 
         let conn = self.lock_conn()?;
         let sql = format!(
-            "SELECT h.played_at, {TRACK_SELECT_COLS}
+            "SELECT h.played_at, {TRACK_SELECT_COLS}, h.listened_ms
              FROM listening_history h
              JOIN track_cache t ON t.plugin_id = h.plugin_id AND t.track_id = h.track_id
              WHERE h.played_at >= ?1
@@ -3122,7 +3384,11 @@ impl Database {
         );
         let mut stmt = conn.prepare(&sql)?;
         let rows = stmt.query_map(params![cutoff_ts], |row| {
-            Ok((row.get::<_, i64>(0)?, parse_track_from_row(row, 1)?))
+            Ok((
+                row.get::<_, i64>(0)?,
+                parse_track_from_row(row, 1)?,
+                row.get::<_, Option<i64>>(11)?,
+            ))
         })?;
 
         let mut total_plays: u64 = 0;
@@ -3130,6 +3396,7 @@ impl Database {
         let mut unique_track_keys: HashSet<(String, String)> = HashSet::new();
         let mut active_days: BTreeSet<i64> = BTreeSet::new();
         let mut hourly_plays = vec![0u64; 24];
+        let mut play_times = Vec::new();
 
         let mut track_agg: HashMap<(String, String), (Track, u64, u64)> = HashMap::new();
         let mut artist_agg: HashMap<String, (String, Option<String>, u64, u64)> = HashMap::new();
@@ -3147,9 +3414,27 @@ impl Database {
         > = HashMap::new();
 
         for row in rows {
-            let (played_at, track) = row?;
+            let (played_at, mut track, listened) = row?;
+            let listened = listened.map(|ms| u64::try_from(ms).unwrap_or(0));
+            let heard = match listened {
+                Some(ms) if track.duration_ms > 0 => ms.min(track.duration_ms),
+                Some(ms) => ms,
+                None => track.duration_ms,
+            };
+            total_listening_ms = total_listening_ms.saturating_add(heard);
+            // A skip: less than 30 seconds and less than half of the song.
+            let half = match track.duration_ms {
+                0 => u64::MAX,
+                ms => ms / 2,
+            };
+            if listened.is_some_and(|ms| ms < half.min(30_000)) {
+                continue;
+            }
             total_plays = total_plays.saturating_add(1);
-            total_listening_ms = total_listening_ms.saturating_add(track.duration_ms);
+            play_times.push(played_at);
+            // The totals below add up time actually heard.
+            let full_duration = track.duration_ms;
+            track.duration_ms = heard;
             unique_track_keys.insert((track.plugin_id.clone(), track.id.clone()));
 
             let day_idx = played_at.div_euclid(86_400);
@@ -3166,7 +3451,11 @@ impl Database {
                     e.1 = e.1.saturating_add(1);
                     e.2 = e.2.saturating_add(track.duration_ms);
                 })
-                .or_insert_with(|| (track.clone(), 1, track.duration_ms));
+                .or_insert_with(|| {
+                    let mut song = track.clone();
+                    song.duration_ms = full_duration;
+                    (song, 1, track.duration_ms)
+                });
 
             for artist in &track.artists {
                 let trimmed = artist.trim();
@@ -3307,6 +3596,7 @@ impl Database {
             unique_tracks: u64::try_from(unique_track_keys.len()).unwrap_or(u64::MAX),
             active_streak_days,
             hourly_plays,
+            play_times,
             top_tracks,
             top_artists,
             top_albums,
@@ -3420,6 +3710,48 @@ fn merge_tombstones<K: Ord + Clone>(
             ts.map(|ts| (key.clone(), ts))
         })
         .collect()
+}
+
+fn playlist_tracks_with_conn(conn: &Connection, id: &str) -> AppResult<Vec<Track>> {
+    let sql = format!(
+        "SELECT {TRACK_SELECT_COLS}
+         FROM user_playlist_tracks upt
+         JOIN track_cache t ON t.plugin_id = upt.track_plugin_id AND t.track_id = upt.track_id
+         WHERE upt.playlist_id = ?1
+         ORDER BY upt.position ASC"
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map(params![id], |row| parse_track_from_row(row, 0))?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+/// Inserts a playlist and every entry in it, repeats included.
+fn insert_playlist_with_conn(
+    conn: &Connection,
+    playlist: &SyncedPlaylist,
+    created_at: i64,
+) -> AppResult<()> {
+    conn.execute(
+        "INSERT INTO user_playlists (id, title, description, artwork_url, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            playlist.id,
+            playlist.title,
+            playlist.description,
+            playlist.artwork_url,
+            created_at,
+            playlist.updated_at
+        ],
+    )?;
+    for (position, track) in playlist.tracks.iter().enumerate() {
+        cache_imported_track(conn, track)?;
+        conn.execute(
+            "INSERT INTO user_playlist_tracks (playlist_id, position, track_plugin_id, track_id)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![playlist.id, position as i64, track.plugin_id, track.id],
+        )?;
+    }
+    Ok(())
 }
 
 fn cache_imported_track(conn: &Connection, track: &Track) -> AppResult<()> {
@@ -3618,7 +3950,7 @@ mod tests {
         let count: i64 = conn
             .query_row("SELECT COUNT(*) FROM schema_migrations", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(count, 4);
+        assert_eq!(count, 5);
 
         for table in [
             "remote_devices",
@@ -3643,6 +3975,70 @@ mod tests {
                 .unwrap();
             assert_eq!(exists.as_deref(), Some(table));
         }
+    }
+
+    #[test]
+    fn history_from_before_listened_time_still_counts_and_skips_do_not() {
+        let db = Database::open_in_memory().unwrap();
+        let track: Track = serde_json::from_value(serde_json::json!({
+            "pluginId": "p", "id": "t", "title": "Song", "artists": ["A"], "durationMs": 200_000
+        }))
+        .unwrap();
+        db.upsert_track(&track).unwrap();
+        {
+            // The schema of the previous version, with one play in it.
+            let conn = db.lock_conn().unwrap();
+            conn.execute_batch(
+                "ALTER TABLE listening_history DROP COLUMN listened_ms;
+                 DELETE FROM schema_migrations WHERE version = 5;
+                 INSERT INTO listening_history (plugin_id, track_id, played_at) VALUES ('p','t',100);",
+            )
+            .unwrap();
+        }
+        db.run_migrations().unwrap();
+
+        db.add_history_entry(&track).unwrap();
+        db.add_listened_ms("p", "t", 5_000).unwrap(); // skipped
+        db.add_history_entry(&track).unwrap();
+        db.add_listened_ms("p", "t", 20_000).unwrap();
+        db.add_listened_ms("p", "t", 20_000).unwrap(); // 40 s: a play
+
+        let stats = db.get_listening_stats("all").unwrap();
+        assert_eq!(stats.total_plays, 2);
+        assert_eq!(stats.play_times.len(), 2);
+        assert!(stats.play_times.contains(&100));
+        assert_eq!(stats.total_listening_ms, 200_000 + 5_000 + 40_000);
+        assert_eq!(stats.top_tracks[0].play_count, 2);
+        assert_eq!(stats.top_tracks[0].track.duration_ms, 200_000);
+    }
+
+    #[test]
+    fn importing_an_old_backup_keeps_like_order_and_loses_to_newer_edits() {
+        let db = Database::open_in_memory().unwrap();
+        // As written by an older version: no like dates, no playlist dates.
+        let backup: LibraryBackup = serde_json::from_value(serde_json::json!({
+            "version": 1,
+            "exportedAt": 1_000,
+            "likedTracks": [
+                {"pluginId": "p", "id": "newest", "title": "n", "artists": [], "durationMs": 1},
+                {"pluginId": "p", "id": "oldest", "title": "o", "artists": [], "durationMs": 1}
+            ],
+            "playlists": [{"id": "pl", "title": "Mix", "tracks": []}]
+        }))
+        .unwrap();
+        db.import_library_backup(&backup).unwrap();
+
+        let liked = db.list_liked_tracks_with_timestamps().unwrap();
+        assert_eq!(liked[0].track.id, "newest");
+        assert!(liked.iter().all(|l| l.liked_at <= 1_000));
+        assert_eq!(db.export_sync_playlists().unwrap()[0].updated_at, 1_000);
+
+        // A current backup keeps its own dates.
+        let copy = Database::open_in_memory().unwrap();
+        copy.import_library_backup(&db.export_library_backup().unwrap())
+            .unwrap();
+        assert_eq!(copy.list_liked_tracks_with_timestamps().unwrap(), liked);
+        assert_eq!(copy.export_sync_playlists().unwrap()[0].updated_at, 1_000);
     }
 
     #[test]

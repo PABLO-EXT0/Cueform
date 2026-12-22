@@ -1,6 +1,7 @@
 import { AlertTriangle, Download, RefreshCw, RotateCcw, Search, ShieldCheck, Trash2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import {
+  describeChanges,
   describePermissions,
   filterEntries,
   usePluginMarketStore,
@@ -15,6 +16,8 @@ interface Approval {
   kind: 'install' | 'update';
   entry: StoreEntry;
   lines: string[];
+  /** Raw update changes the user approves by confirming. */
+  changes?: string[];
 }
 
 function ApprovalDialog({
@@ -38,7 +41,7 @@ function ApprovalDialog({
         <h3 className="text-[22px] leading-tight text-ink">
           {kind === 'install'
             ? `Install ${entry.name} v${entry.version}?`
-            : `${entry.name} requests new permissions`}
+            : `Update ${entry.name}?`}
         </h3>
         {!entry.verified && (
           <p className="flex items-start gap-2 text-sm text-warn">
@@ -47,7 +50,7 @@ function ApprovalDialog({
           </p>
         )}
         <p className="text-xs text-ink-2">
-          {kind === 'install' ? 'This plugin will be allowed to:' : 'The update additionally needs to:'}
+          {kind === 'install' ? 'This plugin will be allowed to:' : 'This update adds or changes:'}
         </p>
         <ul className="list-disc space-y-1 pl-5 text-xs text-ink">
           {lines.length === 0 ? <li>No special permissions</li> : lines.map((l) => <li key={l}>{l}</li>)}
@@ -79,21 +82,19 @@ export function PluginStoreTab() {
   const visible = filterEntries(s.entries, s.query);
   const official = s.repos.find((r) => r.official)?.url;
 
-  const askUpdate = (e: StoreEntry) => {
-    const info = s.updates.find((u) => u.id === e.id);
-    if (e.needsApproval || info?.status === 'needs_approval') {
-      setApproval({ kind: 'update', entry: e, lines: info?.addedPermissions ?? [] });
-    } else {
-      void s.update(e.id);
-    }
+  const askUpdate = async (e: StoreEntry) => {
+    const changes = await s.updateChanges(e.id);
+    if (!changes) return;
+    if (changes.length === 0) await s.update(e.id);
+    else setApproval({ kind: 'update', entry: e, lines: describeChanges(changes), changes });
   };
 
   const confirm = async () => {
     if (!approval) return;
-    const { kind, entry } = approval;
+    const { kind, entry, changes } = approval;
     setApproval(null);
     if (kind === 'install') await s.install(entry.id, entry.repoUrl, entry.permissions);
-    else await s.update(entry.id, true);
+    else await s.update(entry.id, changes);
   };
 
   return (
@@ -182,7 +183,7 @@ export function PluginStoreTab() {
                   ) : (
                     <>
                       {hasUpdate && (
-                        <button type="button" className={btnGold} disabled={busy} onClick={() => askUpdate(e)}>
+                        <button type="button" className={btnGold} disabled={busy} onClick={() => void askUpdate(e)}>
                           {e.needsApproval ? 'Review & update' : 'Update'}
                         </button>
                       )}

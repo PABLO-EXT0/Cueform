@@ -1,6 +1,7 @@
 #[cfg(target_os = "android")]
 pub mod android;
 pub mod controller;
+pub mod peaks;
 mod shuffle;
 #[cfg(not(target_os = "android"))]
 pub mod desktop;

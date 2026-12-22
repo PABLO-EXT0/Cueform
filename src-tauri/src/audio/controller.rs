@@ -11,7 +11,6 @@ use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
 use tracing::{info, warn};
-use uuid::Uuid;
 
 use super::shuffle;
 use crate::audio::logs::{
@@ -35,6 +34,8 @@ const SETTING_CROSSFADE_SECS: &str = "crossfade_secs";
 /// Device-local output volume (not in the syncable settings keys).
 const SETTING_VOLUME: &str = "volume";
 const SETTING_SKIP_SILENCE: &str = "skip_silence";
+const SETTING_PLAYBACK_SPEED: &str = "playback_speed";
+const SETTING_NORMALIZATION: &str = "normalization";
 const SETTING_SPONSORBLOCK_ENABLED: &str = "sponsorblock_enabled";
 const SETTING_AUTO_SKIP_ON_ERROR: &str = "auto_skip_on_error";
 const SETTING_DATA_SAVER: &str = "data_saver";
@@ -125,6 +126,21 @@ impl Drop for LoadInFlightGuard<'_> {
     }
 }
 
+/// A track id and its SponsorBlock segments.
+type TrackSegments = (String, Vec<SkipSegment>);
+
+/// The last song removed from a shuffled queue, so Undo (add it back, move it to where it was)
+/// also returns it to its place in the unshuffled order.
+#[derive(Debug)]
+struct RemovedEntry {
+    key: (String, String),
+    index: usize,
+    rank: u32,
+    /// Queue revision this undo still applies to: after the removal, then after the re-adding.
+    revision: u64,
+    readded: bool,
+}
+
 /// Sleep timer scheduling mode.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -166,6 +182,12 @@ pub trait AudioBackend: Send + Sync {
 
     async fn get_snapshot(&self) -> Option<BackendPlaybackSnapshot> {
         None
+    }
+
+    /// Like [`Self::get_snapshot`] but leaves pending notification presses and errors in place,
+    /// for callers that only look.
+    async fn peek_snapshot(&self) -> Option<BackendPlaybackSnapshot> {
+        self.get_snapshot().await
     }
 
     /// Whether the next track can start while this one still plays. Android replaces the item,
@@ -523,6 +545,9 @@ pub struct PlaybackController {
     last_session_save: RwLock<Option<Instant>>,
     last_backend_sync: RwLock<Option<Instant>>,
     play_generation: AtomicU64,
+    /// The generation of the last stop (queue cleared, Next past the end): a load it superseded
+    /// has no successor to take the player over, so it silences the player itself.
+    halted_generation: AtomicU64,
     crossfaded_generation: AtomicU64,
     logs: Arc<PlaybackLogBuffer>,
     recent_errors: std::sync::Mutex<std::collections::VecDeque<RecentError>>,
@@ -535,7 +560,7 @@ pub struct PlaybackController {
     data_saver: AtomicBool,
     pause_on_mute: AtomicBool,
     resume_on_bluetooth: AtomicBool,
-    current_skip_segments: Arc<RwLock<Option<(String, Vec<SkipSegment>)>>>,
+    current_skip_segments: Arc<RwLock<Option<TrackSegments>>>,
     last_sponsorblock_skip: RwLock<Option<(String, u64, Instant)>>,
     /// Push channel notified after state mutations (consumed by the remote control server).
     state_tx: broadcast::Sender<PlaybackState>,
@@ -543,6 +568,8 @@ pub struct PlaybackController {
     queue_revision: std::sync::Mutex<(u64, u64)>,
     /// Original queue order while shuffled (see [`shuffle`]); only locked under the `state` lock.
     shuffle_order: std::sync::Mutex<Vec<u32>>,
+    /// Only locked under the `state` lock, like `shuffle_order`.
+    removed_entry: std::sync::Mutex<Option<RemovedEntry>>,
     /// Serializes session saves; taken before the `state` lock, never under it.
     session_save: std::sync::Mutex<()>,
     scrobble_tracker: std::sync::Mutex<crate::plugins::scrobble::ScrobbleTracker>,
@@ -587,6 +614,7 @@ impl PlaybackController {
             last_session_save: RwLock::new(None),
             last_backend_sync: RwLock::new(None),
             play_generation: AtomicU64::new(0),
+            halted_generation: AtomicU64::new(0),
             crossfaded_generation: AtomicU64::new(0),
             logs: Arc::new(PlaybackLogBuffer::new()),
             recent_errors: std::sync::Mutex::new(std::collections::VecDeque::new()),
@@ -604,6 +632,7 @@ impl PlaybackController {
             state_tx: broadcast::channel(64).0,
             queue_revision: std::sync::Mutex::new((0, 0)),
             shuffle_order: std::sync::Mutex::new(Vec::new()),
+            removed_entry: std::sync::Mutex::new(None),
             session_save: std::sync::Mutex::new(()),
             scrobble_tracker: std::sync::Mutex::new(Default::default()),
             user_paused: AtomicBool::new(false),
@@ -669,6 +698,40 @@ impl PlaybackController {
 
     fn order(&self) -> std::sync::MutexGuard<'_, Vec<u32>> {
         self.shuffle_order.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn removed_entry(&self) -> std::sync::MutexGuard<'_, Option<RemovedEntry>> {
+        self.removed_entry.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Appends songs the listener added to the end of the queue.
+    fn append_locked(&self, state: &mut PlaybackState, tracks: Vec<Track>) {
+        let end = state.queue.len();
+        let revision = self.revision_for(&state.queue);
+        let mut pending = self.removed_entry();
+        let undo = pending.take().filter(|r| {
+            state.shuffle
+                && !r.readded
+                && r.revision == revision
+                && matches!(&tracks[..], [t] if t.plugin_id == r.key.0 && t.id == r.key.1)
+        });
+        self.insert_locked(state, end, tracks);
+        if let Some(mut undo) = undo {
+            if undo.index >= end {
+                // It was the last song: adding it back is the whole undo.
+                shuffle::restore_rank(&mut self.order(), end, undo.rank);
+            } else {
+                undo.revision = self.revision_for(&state.queue);
+                undo.readded = true;
+                *pending = Some(undo);
+            }
+        }
+    }
+
+    /// Makes every load still in flight stale, with nothing to take its place.
+    fn supersede_loads(&self) {
+        let gen = self.play_generation.fetch_add(1, Ordering::SeqCst) + 1;
+        self.halted_generation.store(gen, Ordering::SeqCst);
     }
 
     /// The one way songs enter the queue, so the unshuffled order stays in step.
@@ -742,6 +805,7 @@ impl PlaybackController {
                         new_queue.len() - 1
                     });
                 guard.queue = new_queue;
+                *self.removed_entry() = None;
                 if guard.shuffle {
                     // The picked song leads a freshly shuffled queue.
                     let mut order = self.order();
@@ -935,6 +999,7 @@ impl PlaybackController {
         match next_index {
             Some(idx) => self.play_at_index(idx, None).await,
             None => {
+                self.supersede_loads();
                 self.backend.stop().await?;
                 let snapshot = {
                     let mut guard = self
@@ -943,11 +1008,12 @@ impl PlaybackController {
                         .map_err(|_| AppError::Audio("playback state lock poisoned".into()))?;
                     guard.status = PlaybackStatus::Idle;
                     guard.position_ms = 0;
+                    guard.current_stream = None;
                     guard.clone()
                 };
                 self.persist_session_from_state(&snapshot);
                 self.discord.set_idle();
-                return Ok(snapshot);
+                Ok(snapshot)
             }
         }
     }
@@ -1031,11 +1097,8 @@ impl PlaybackController {
             return;
         }
         if let Err(e) = self.db.set_setting(SETTING_VOLUME, &value) {
-            self.logs.push(
-                "warn",
-                "playback",
-                &format!("Failed to persist volume: {e}"),
-            );
+            self.logs
+                .push("warn", "playback", format!("Failed to persist volume: {e}"));
         }
     }
 
@@ -1047,6 +1110,28 @@ impl PlaybackController {
             .map_err(|_| AppError::Audio("playback state lock poisoned".into()))?
             .volume;
         self.backend.set_volume(volume).await
+    }
+
+    /// Applies the saved speed and even volume at startup, so the phone remote and the tray play
+    /// right before (or without) the window asking for them.
+    pub async fn apply_persisted_sound_settings(&self) {
+        let speed = self
+            .db
+            .get_setting(SETTING_PLAYBACK_SPEED)
+            .ok()
+            .flatten()
+            .and_then(|v| v.trim().parse::<f32>().ok())
+            .filter(|v| v.is_finite() && *v > 0.0 && *v != 1.0);
+        if let Some(speed) = speed {
+            if let Err(err) = self.set_playback_speed(speed).await {
+                warn!(error = %err, "failed to apply saved playback speed");
+            }
+        }
+        if read_bool_setting(&self.db, SETTING_NORMALIZATION, false) {
+            if let Err(err) = self.set_normalization(true).await {
+                warn!(error = %err, "failed to apply saved even volume");
+            }
+        }
     }
 
     /// Sets output volume in `[0.0, 1.0]`, pausing active playback when `pause_on_mute` is enabled.
@@ -1118,6 +1203,7 @@ impl PlaybackController {
                 .write()
                 .map_err(|_| AppError::Audio("playback state lock poisoned".into()))?;
             guard.shuffle = !guard.shuffle;
+            *self.removed_entry() = None;
             let state = &mut *guard;
             let mut order = self.order();
             if state.shuffle {
@@ -1146,8 +1232,7 @@ impl PlaybackController {
                 .state
                 .write()
                 .map_err(|_| AppError::Audio("playback state lock poisoned".into()))?;
-            let end = guard.queue.len();
-            self.insert_locked(&mut guard, end, vec![track]);
+            self.append_locked(&mut guard, vec![track]);
             guard.clone()
         };
         self.persist_session_from_state(&snapshot);
@@ -1185,7 +1270,7 @@ impl PlaybackController {
                 .map_err(|_| AppError::Audio("playback state lock poisoned".into()))?;
             let idle = matches!(guard.status, PlaybackStatus::Idle | PlaybackStatus::Error);
             let first_idx = guard.queue.len();
-            self.insert_locked(&mut guard, first_idx, tracks);
+            self.append_locked(&mut guard, tracks);
             (guard.clone(), idle.then_some(first_idx))
         };
         self.persist_session_from_state(&snapshot);
@@ -1306,10 +1391,20 @@ impl PlaybackController {
                     "queue index out of bounds".to_string(),
                 ));
             }
-            guard.queue.remove(index);
+            let gone = guard.queue.remove(index);
+            let mut undo = None;
             if guard.shuffle {
-                shuffle::removed(&mut self.order(), index);
+                let mut order = self.order();
+                undo = order.get(index).map(|&rank| RemovedEntry {
+                    key: (gone.plugin_id, gone.id),
+                    index,
+                    rank,
+                    revision: self.revision_for(&guard.queue),
+                    readded: false,
+                });
+                shuffle::removed(&mut order, index);
             }
+            *self.removed_entry() = undo;
             guard.queue_index = match guard.queue_index {
                 Some(cur) if index < cur => Some(cur - 1),
                 Some(cur) if index == cur => {
@@ -1352,10 +1447,21 @@ impl PlaybackController {
                 ));
             }
             if from_index != to_index {
+                let revision = self.revision_for(&guard.queue);
+                let undo = self.removed_entry().take().filter(|r| {
+                    r.readded
+                        && r.revision == revision
+                        && from_index == len - 1
+                        && to_index == r.index
+                });
                 let item = guard.queue.remove(from_index);
                 guard.queue.insert(to_index, item);
                 if guard.shuffle {
-                    shuffle::moved(&mut self.order(), from_index, to_index);
+                    let mut order = self.order();
+                    shuffle::moved(&mut order, from_index, to_index);
+                    if let Some(undo) = undo {
+                        shuffle::restore_rank(&mut order, to_index, undo.rank);
+                    }
                 }
                 guard.queue_index = match guard.queue_index {
                     Some(cur) if cur == from_index => Some(to_index),
@@ -1372,6 +1478,7 @@ impl PlaybackController {
 
     /// Stops playback and clears the queue and current track.
     pub async fn clear_queue(&self) -> AppResult<PlaybackState> {
+        self.supersede_loads();
         self.backend.stop().await?;
         let snapshot = {
             let mut guard = self
@@ -1868,7 +1975,7 @@ impl PlaybackController {
 
     /// Reads the backend's current error (if any) without blocking the caller for long.
     async fn backend_snapshot_error(&self) -> Option<String> {
-        match tokio::time::timeout(BACKEND_SNAPSHOT_TIMEOUT, self.backend.get_snapshot()).await {
+        match tokio::time::timeout(BACKEND_SNAPSHOT_TIMEOUT, self.backend.peek_snapshot()).await {
             Ok(snap) => snap.and_then(|s| s.error),
             Err(_) => None,
         }
@@ -2112,9 +2219,9 @@ impl PlaybackController {
                 if guard.status == PlaybackStatus::Loading {
                     return;
                 }
-                // Paused with nothing loaded (restored or parked): an empty player's zero
-                // position must not overwrite the saved one.
-                if guard.status == PlaybackStatus::Paused
+                // Nothing loaded (restored, parked or past the end of the queue): the player's
+                // position must not overwrite ours, and an ending it still reports is old news.
+                if matches!(guard.status, PlaybackStatus::Paused | PlaybackStatus::Idle)
                     && guard.current_stream.is_none()
                     && !snap.is_playing
                 {
@@ -2181,6 +2288,13 @@ impl PlaybackController {
                     self.recover_stream_error(track, err_msg).await;
                 }
                 return;
+            }
+
+            // Every tick, not just on session saves, so listened time and scrobbles are accurate.
+            if is_playing_now {
+                if let Ok(guard) = self.state.read() {
+                    self.track_scrobbles(&guard);
+                }
             }
 
             if is_playing_now && active_pos_ms >= STREAM_RECOVERY_HEALTHY_POSITION_MS {
@@ -2392,6 +2506,10 @@ impl PlaybackController {
                                         .iter()
                                         .any(|q| q.plugin_id == cand.plugin_id && q.id == cand.id)
                             }) {
+                                // Cleared or changed while the suggestions were on the way.
+                                if self.play_generation.load(Ordering::SeqCst) != gen_before {
+                                    return;
+                                }
                                 let new_idx = {
                                     let Ok(mut guard) = self.state.write() else {
                                         return;
@@ -2407,12 +2525,22 @@ impl PlaybackController {
                     }
                 }
 
+                if self.play_generation.load(Ordering::SeqCst) != gen_before {
+                    return;
+                }
+                // Let go of the finished song so the ending is handled once and play loads it
+                // again. (Parking keeps Android's notification.)
+                let _ = tokio::time::timeout(BACKEND_STOP_TIMEOUT, self.backend.park()).await;
                 let snapshot = {
                     let Ok(mut guard) = self.state.write() else {
                         return;
                     };
+                    if self.play_generation.load(Ordering::SeqCst) != gen_before {
+                        return;
+                    }
                     guard.status = PlaybackStatus::Idle;
                     guard.position_ms = 0;
+                    guard.current_stream = None;
                     guard.clone()
                 };
                 self.persist_session_from_state(&snapshot);
@@ -2748,6 +2876,13 @@ impl PlaybackController {
                     return self.failed_load(my_gen, err);
                 }
             }
+        }
+
+        let gen = self.play_generation.load(Ordering::SeqCst);
+        if gen != my_gen && gen == self.halted_generation.load(Ordering::SeqCst) {
+            // Stopped while the player was loading: it started anyway, with no controls.
+            let _ = tokio::time::timeout(BACKEND_STOP_TIMEOUT, self.backend.stop()).await;
+            return self.get_state();
         }
 
         if let Err(err) = self.db.add_history_entry(&track) {
@@ -3192,7 +3327,21 @@ impl PlaybackController {
     /// background task; never blocks the caller and only logs failures.
     fn track_scrobbles(&self, state: &PlaybackState) {
         let actions = match self.scrobble_tracker.lock() {
-            Ok(mut tracker) => tracker.update_from_state(state, Utc::now().timestamp()),
+            Ok(mut tracker) => {
+                let before = tracker.listened().map(|(t, ms)| (t.id.clone(), ms));
+                let actions = tracker.update_from_state(state, Utc::now().timestamp());
+                // The listening history counts what was heard, so skips are not full listens.
+                if let Some((track, ms)) = tracker.listened() {
+                    let heard = match before {
+                        Some((id, was)) if id == track.id => ms.saturating_sub(was),
+                        _ => ms,
+                    };
+                    if heard > 0 {
+                        let _ = self.db.add_listened_ms(&track.plugin_id, &track.id, heard);
+                    }
+                }
+                actions
+            }
             Err(_) => return,
         };
         if actions.is_empty() {
@@ -3368,6 +3517,8 @@ mod tests {
         CatalogPlugin, Plugin, PluginCapability, PluginManifest, PluginResult, SearchResult,
         SearchType, StreamResolverPlugin,
     };
+
+    use uuid::Uuid;
 
     use super::*;
 
@@ -4002,6 +4153,35 @@ mod tests {
             snap.pending_action = guard.pending_action.take();
             Some(snap)
         }
+        async fn peek_snapshot(&self) -> Option<BackendPlaybackSnapshot> {
+            Some(self.snapshot.read().unwrap().clone())
+        }
+    }
+
+    #[tokio::test]
+    async fn resume_check_leaves_a_pending_skip_queued() {
+        let db = Arc::new(Database::open_in_memory().unwrap());
+        let host = Arc::new(PluginHost::new(Arc::clone(&db)));
+        host.register(Arc::new(DummyResolver {
+            manifest: dummy_manifest(),
+            related: Vec::new(),
+        }))
+        .unwrap();
+        let backend = Arc::new(SnapshotReportingBackend::new(BackendPlaybackSnapshot {
+            pending_action: Some("next".into()),
+            ..Default::default()
+        }));
+        let ctrl = PlaybackController::new(host, Arc::clone(&backend) as Arc<dyn AudioBackend>, db);
+        ctrl.play_track(sample_track("1", 10_000), None, None)
+            .await
+            .unwrap();
+        ctrl.state.write().unwrap().status = PlaybackStatus::Paused;
+        ctrl.user_paused.store(true, Ordering::SeqCst);
+
+        ctrl.toggle_play_pause().await.unwrap();
+
+        let pending = backend.snapshot.read().unwrap().pending_action.clone();
+        assert_eq!(pending.as_deref(), Some("next"));
     }
 
     #[tokio::test]
@@ -5872,5 +6052,155 @@ mod tests {
         let url = local_file_url(path.to_str().unwrap());
         let parsed = url::Url::parse(&url).unwrap();
         assert_eq!(parsed.to_file_path().unwrap(), path);
+    }
+
+    /// Holds a load on request and remembers whether the player was left making sound, and which
+    /// sound settings it was given.
+    #[derive(Default)]
+    struct HeldLoadBackend {
+        hold: AtomicBool,
+        audible: AtomicBool,
+        started: tokio::sync::Notify,
+        release: tokio::sync::Notify,
+        speed: std::sync::Mutex<Option<f32>>,
+        normalization: AtomicBool,
+    }
+
+    #[async_trait]
+    impl AudioBackend for HeldLoadBackend {
+        async fn load_and_play(&self, _track: &Track, _stream: &AudioStream) -> AppResult<()> {
+            if self.hold.load(Ordering::SeqCst) {
+                self.started.notify_one();
+                self.release.notified().await;
+            }
+            self.audible.store(true, Ordering::SeqCst);
+            Ok(())
+        }
+        async fn pause(&self) -> AppResult<()> {
+            Ok(())
+        }
+        async fn resume(&self) -> AppResult<()> {
+            Ok(())
+        }
+        async fn seek(&self, _position_ms: u64) -> AppResult<()> {
+            Ok(())
+        }
+        async fn set_volume(&self, _volume: f32) -> AppResult<()> {
+            Ok(())
+        }
+        async fn stop(&self) -> AppResult<()> {
+            self.audible.store(false, Ordering::SeqCst);
+            Ok(())
+        }
+        async fn set_playback_speed(&self, speed: f32) -> AppResult<()> {
+            *self.speed.lock().unwrap() = Some(speed);
+            Ok(())
+        }
+        async fn set_normalization(&self, enabled: bool) -> AppResult<()> {
+            self.normalization.store(enabled, Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    fn held_setup() -> (Arc<PlaybackController>, Arc<HeldLoadBackend>, Arc<Database>) {
+        let db = Arc::new(Database::open_in_memory().unwrap());
+        let host = Arc::new(PluginHost::new(Arc::clone(&db)));
+        host.register(Arc::new(DummyResolver {
+            manifest: dummy_manifest(),
+            related: Vec::new(),
+        }))
+        .unwrap();
+        let backend = Arc::new(HeldLoadBackend::default());
+        let ctrl = PlaybackController::new(host, backend.clone(), Arc::clone(&db));
+        (Arc::new(ctrl), backend, db)
+    }
+
+    #[tokio::test]
+    async fn stopping_while_a_song_loads_leaves_the_player_silent() {
+        for clear in [true, false] {
+            let (ctrl, backend, _db) = held_setup();
+            ctrl.enqueue_track(songs(&["a"]).remove(0)).unwrap();
+            backend.hold.store(true, Ordering::SeqCst);
+            let load = tokio::spawn({
+                let ctrl = Arc::clone(&ctrl);
+                async move { ctrl.play_at_index(0, None).await }
+            });
+            backend.started.notified().await;
+            if clear {
+                ctrl.clear_queue().await.unwrap();
+            } else {
+                ctrl.next_track().await.unwrap();
+            }
+            backend.release.notify_one();
+            load.await.unwrap().unwrap();
+
+            assert!(!backend.audible.load(Ordering::SeqCst), "clear: {clear}");
+            assert_eq!(ctrl.get_state().unwrap().status, PlaybackStatus::Idle);
+        }
+    }
+
+    #[tokio::test]
+    async fn saved_speed_and_even_volume_are_applied_at_startup() {
+        let (ctrl, backend, db) = held_setup();
+        ctrl.apply_persisted_sound_settings().await;
+        assert_eq!(*backend.speed.lock().unwrap(), None);
+        assert!(!backend.normalization.load(Ordering::SeqCst));
+
+        db.set_setting(SETTING_PLAYBACK_SPEED, "1.5").unwrap();
+        db.set_setting(SETTING_NORMALIZATION, "true").unwrap();
+        ctrl.apply_persisted_sound_settings().await;
+        assert_eq!(*backend.speed.lock().unwrap(), Some(1.5));
+        assert!(backend.normalization.load(Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    async fn the_end_of_the_queue_is_handled_once() {
+        let (ctrl, backend) = two_track_setup().await;
+        ctrl.play_at_index(1, None).await.unwrap();
+        backend.set_snapshot(BackendPlaybackSnapshot {
+            is_playing: false,
+            ended: true,
+            ..playing_at(300_000)
+        });
+        for _ in 0..3 {
+            ctrl.tick_monitor().await;
+        }
+        assert_eq!(backend.parks.load(Ordering::SeqCst), 1);
+        let state = ctrl.get_state().unwrap();
+        assert_eq!(state.status, PlaybackStatus::Idle);
+        assert!(state.current_stream.is_none());
+
+        let before = loads(&backend);
+        ctrl.toggle_play_pause().await.unwrap();
+        assert_eq!(loads(&backend), before + 1, "play loads the song again");
+    }
+
+    #[tokio::test]
+    async fn looking_for_a_backend_error_leaves_the_notification_press() {
+        let (ctrl, backend) = two_track_setup().await;
+        backend.set_snapshot(BackendPlaybackSnapshot {
+            pending_action: Some("next".into()),
+            ..failed_at(1_000)
+        });
+        assert!(ctrl.backend_snapshot_error().await.is_some());
+        let left = backend.snapshot.read().unwrap().pending_action.clone();
+        assert_eq!(left.as_deref(), Some("next"));
+    }
+
+    #[tokio::test]
+    async fn undoing_a_removal_under_shuffle_keeps_the_original_order() {
+        // Every place in the queue, undone the way the queue list does it: add, then move back.
+        for index in 0..LONG.len() {
+            let (ctrl, _db) = playing_queue(&LONG, 0).await;
+            let shuffled = ctrl.toggle_shuffle().unwrap();
+            let gone = shuffled.queue[index].clone();
+            ctrl.remove_from_queue(index).unwrap();
+            let last = ctrl.enqueue_track(gone).unwrap().queue.len() - 1;
+            if index != last {
+                ctrl.reorder_queue(last, index).unwrap();
+            }
+            assert_eq!(ids(&ctrl.get_state().unwrap()), ids(&shuffled));
+            assert_eq!(ids(&ctrl.toggle_shuffle().unwrap()), LONG, "index {index}");
+        }
     }
 }

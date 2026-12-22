@@ -879,7 +879,12 @@ impl PluginHost {
         }
 
         if let Some(err) = last_err {
-            if plugin_id.is_some() {
+            // A network failure must not read as "this song has no lyrics".
+            let network = matches!(
+                err,
+                PluginError::Network(_) | PluginError::Timeout(_) | PluginError::RateLimited
+            );
+            if plugin_id.is_some() || network {
                 return Err(err.into());
             }
         }

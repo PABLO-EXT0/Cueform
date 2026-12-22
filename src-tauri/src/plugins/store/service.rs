@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use agmusic_plugin_api::PluginPermissions;
+use agmusic_plugin_api::{PluginManifest, PluginPermissions};
 use reqwest::Client;
 use tracing::{info, warn};
 
@@ -17,8 +17,10 @@ use super::{
     DEFAULT_REGISTRY_URL, SETTING_AUTO_UPDATE_PREFIX, SETTING_INSTALLED, SETTING_REPOS,
     UPDATE_CHECK_INTERVAL_SECS,
 };
-use crate::core::Database;
+use crate::core::{Database, SecretStore};
 use crate::error::{AppError, AppResult};
+use crate::plugins::data;
+use crate::plugins::oauth::OAuthManager;
 
 /// Install-time policy: the caller must have approved exactly the permissions the registry
 /// entry declares, and an id installed from one repo cannot be replaced from another.
@@ -45,6 +47,30 @@ pub(crate) fn check_install_allowed(
     Ok(())
 }
 
+struct Staged {
+    dir: PathBuf,
+    manifest: PluginManifest,
+    verified: bool,
+    changes: Vec<String>,
+}
+
+pub(crate) enum Outcome {
+    Installed(InstallResult),
+    NeedsApproval(Vec<String>),
+}
+
+impl Outcome {
+    fn installed(self) -> AppResult<InstallResult> {
+        match self {
+            Self::Installed(res) => Ok(res),
+            Self::NeedsApproval(changes) => Err(AppError::InvalidInput(format!(
+                "update needs your approval: {}",
+                changes.join(", ")
+            ))),
+        }
+    }
+}
+
 pub struct StoreService {
     db: Arc<Database>,
     plugins_dir: PathBuf,
@@ -52,6 +78,8 @@ pub struct StoreService {
     client: Client,
     /// Optional live host + JS backend for hot-reloading plugins without restart.
     live: Option<(Arc<crate::plugins::PluginHost>, Arc<dyn crate::plugins::js::HostBackend>)>,
+    secrets: Option<Arc<dyn SecretStore>>,
+    oauth: Option<Arc<OAuthManager>>,
     /// Serializes install/update/rollback/uninstall.
     lock: tokio::sync::Mutex<()>,
 }
@@ -74,6 +102,8 @@ impl StoreService {
             app_version: app_version.to_string(),
             client,
             live: None,
+            secrets: None,
+            oauth: None,
             lock: tokio::sync::Mutex::new(()),
         })
     }
@@ -85,6 +115,17 @@ impl StoreService {
         backend: Arc<dyn crate::plugins::js::HostBackend>,
     ) -> Self {
         self.live = Some((host, backend));
+        self
+    }
+
+    /// Where uninstall finds the plugin's secrets and sign-in.
+    pub fn with_plugin_secrets(
+        mut self,
+        secrets: Arc<dyn SecretStore>,
+        oauth: Arc<OAuthManager>,
+    ) -> Self {
+        self.secrets = Some(secrets);
+        self.oauth = Some(oauth);
         self
     }
 
@@ -249,21 +290,40 @@ impl StoreService {
     }
 
     async fn find_entry(&self, id: &str, repo_url: Option<&str>) -> AppResult<(IndexEntry, String)> {
+        let mut fetch_error = None;
         for (repo, res) in self.fetch_all().await? {
             if repo_url.is_some_and(|r| r != repo) {
                 continue;
             }
-            if let Some(e) = res.unwrap_or_default().into_iter().find(|e| e.id == id) {
-                return Ok((e, repo));
+            match res {
+                Ok(list) => {
+                    if let Some(e) = list.into_iter().find(|e| e.id == id) {
+                        return Ok((e, repo));
+                    }
+                }
+                Err(e) => fetch_error = fetch_error.or(Some(e)),
             }
         }
-        Err(AppError::InvalidInput(format!("plugin `{id}` not found in registry")))
+        // An unreachable registry is not the same as a plugin that does not exist.
+        Err(fetch_error.unwrap_or_else(|| {
+            AppError::InvalidInput(format!("plugin `{id}` not found in registry"))
+        }))
     }
 
     // ---- install / update ------------------------------------------------------------
 
     /// Downloads, verifies and swaps in `entry`. Caller must hold `lock`.
-    async fn install_entry(&self, entry: &IndexEntry, repo: &str) -> AppResult<InstallResult> {
+    async fn install_entry(
+        &self,
+        entry: &IndexEntry,
+        repo: &str,
+        approved_changes: &[String],
+    ) -> AppResult<Outcome> {
+        let data = self.fetch_package(entry).await?;
+        self.apply_package(entry, repo, &data, approved_changes)
+    }
+
+    async fn fetch_package(&self, entry: &IndexEntry) -> AppResult<Vec<u8>> {
         install::validate_id(&entry.id)?;
         updates::parse_version(&entry.version)?;
         if let Some(min) = &entry.min_app_version {
@@ -274,21 +334,50 @@ impl StoreService {
                 )));
             }
         }
-        let data = registry::download_package(&self.client, &entry.download_url).await?;
-        package::verify_sha256(&data, &entry.sha256)?;
-        let verified = package::check_trust(is_official(repo), entry.signature.as_deref(), &data)?;
+        registry::download_package(&self.client, &entry.download_url).await
+    }
 
-        let (staging, manifest) = install::stage(&self.plugins_dir, &entry.id, &entry.version, &data)?;
+    /// Verifies and unpacks a downloaded package, and lists what it changes over the installed
+    /// version (nothing for a new install).
+    fn stage_package(&self, entry: &IndexEntry, repo: &str, data: &[u8]) -> AppResult<Staged> {
+        package::verify_sha256(data, &entry.sha256)?;
+        let verified = package::check_trust(is_official(repo), entry.signature.as_deref(), data)?;
+
+        let (dir, manifest) = install::stage(&self.plugins_dir, &entry.id, &entry.version, data)?;
         // The package must not request more than the index advertised to the user.
         if !updates::added_permissions(&entry.permissions, &manifest.permissions).is_empty() {
-            let _ = std::fs::remove_dir_all(&staging);
+            let _ = std::fs::remove_dir_all(&dir);
             return Err(AppError::InvalidInput(
                 "package manifest requests permissions not declared in the registry index".into(),
             ));
         }
+        let changes = match self.installed()?.get(&entry.id) {
+            Some(rec) => updates::update_changes(
+                &rec.permissions,
+                install::read_manifest(&self.plugins_dir, &entry.id).ok().as_ref(),
+                &manifest,
+            ),
+            None => Vec::new(),
+        };
+        Ok(Staged { dir, manifest, verified, changes })
+    }
+
+    /// Swaps in a package, unless it changes something not listed in `approved_changes`.
+    pub(crate) fn apply_package(
+        &self,
+        entry: &IndexEntry,
+        repo: &str,
+        data: &[u8],
+        approved_changes: &[String],
+    ) -> AppResult<Outcome> {
+        let Staged { dir, manifest, verified, changes } = self.stage_package(entry, repo, data)?;
+        if changes.iter().any(|c| !approved_changes.contains(c)) {
+            let _ = std::fs::remove_dir_all(&dir);
+            return Ok(Outcome::NeedsApproval(changes));
+        }
         let mut map = self.installed()?;
         let previous_version = map.get(&entry.id).map(|r| r.version.clone());
-        install::swap_in(&self.plugins_dir, &entry.id, &staging)?;
+        install::swap_in(&self.plugins_dir, &entry.id, &dir)?;
         map.insert(
             entry.id.clone(),
             InstalledRecord {
@@ -302,12 +391,12 @@ impl StoreService {
         self.save_installed(&map)?;
         let reloaded = self.hot_reload(&entry.id);
         info!(plugin = %entry.id, version = %entry.version, verified, reloaded, "installed store plugin");
-        Ok(InstallResult {
+        Ok(Outcome::Installed(InstallResult {
             id: entry.id.clone(),
             version: manifest.version,
             verified,
             restart_required: !reloaded,
-        })
+        }))
     }
 
     pub async fn install(
@@ -319,24 +408,37 @@ impl StoreService {
         let _g = self.lock.lock().await;
         let (entry, repo) = self.find_entry(id, repo_url).await?;
         check_install_allowed(self.installed()?.get(id), &repo, &entry, approved)?;
-        self.install_entry(&entry, &repo).await
+        self.install_entry(&entry, &repo, &[]).await?.installed()
     }
 
-    /// Applies a pending update. A permission increase requires `approve_permissions`.
-    pub async fn update(&self, id: &str, approve_permissions: bool) -> AppResult<InstallResult> {
-        let _g = self.lock.lock().await;
+    /// The installed record and the newer index entry for `id`.
+    async fn pending_update(&self, id: &str) -> AppResult<(IndexEntry, String)> {
         let rec = self
             .installed()?
             .remove(id)
             .ok_or_else(|| AppError::InvalidInput(format!("`{id}` is not installed from the store")))?;
         let (entry, repo) = self.find_entry(id, Some(&rec.repo_url)).await?;
-        match updates::decide(&rec, &entry, true)? {
-            Decision::UpToDate => Err(AppError::InvalidInput(format!("`{id}` is up to date"))),
-            Decision::NeedsApproval(added) if !approve_permissions => Err(AppError::InvalidInput(
-                format!("update needs approval for new permissions: {}", added.join(", ")),
-            )),
-            _ => self.install_entry(&entry, &repo).await,
+        if updates::decide(&rec, &entry, true)? == Decision::UpToDate {
+            return Err(AppError::InvalidInput(format!("`{id}` is up to date")));
         }
+        Ok((entry, repo))
+    }
+
+    /// What the pending update adds or changes, for the user to approve. Installs nothing.
+    pub async fn update_changes(&self, id: &str) -> AppResult<Vec<String>> {
+        let _g = self.lock.lock().await;
+        let (entry, repo) = self.pending_update(id).await?;
+        let data = self.fetch_package(&entry).await?;
+        let staged = self.stage_package(&entry, &repo, &data)?;
+        let _ = std::fs::remove_dir_all(&staged.dir);
+        Ok(staged.changes)
+    }
+
+    /// Applies a pending update. Every change it makes must be listed in `approved_changes`.
+    pub async fn update(&self, id: &str, approved_changes: &[String]) -> AppResult<InstallResult> {
+        let _g = self.lock.lock().await;
+        let (entry, repo) = self.pending_update(id).await?;
+        self.install_entry(&entry, &repo, approved_changes).await?.installed()
     }
 
     /// Checks all repos for updates; applies those allowed by policy when `apply` is set.
@@ -365,7 +467,7 @@ impl StoreService {
                 }
             };
             let Some(mut status) = decision.status() else { continue };
-            let added = match &decision {
+            let mut added = match &decision {
                 Decision::NeedsApproval(a) => a.clone(),
                 _ => Vec::new(),
             };
@@ -377,9 +479,13 @@ impl StoreService {
                 if current.get(id).map(|r| (&r.version, &r.repo_url)) != Some((&rec.version, &rec.repo_url)) {
                     continue;
                 }
-                match self.install_entry(entry, &rec.repo_url).await {
-                    Ok(res) => {
+                match self.install_entry(entry, &rec.repo_url, &[]).await {
+                    Ok(Outcome::Installed(res)) => {
                         restart_required = res.restart_required;
+                    }
+                    Ok(Outcome::NeedsApproval(changes)) => {
+                        status = UpdateStatus::NeedsApproval;
+                        added = changes;
                     }
                     Err(e) => {
                         warn!(plugin = %id, error = %e, "auto-update failed");
@@ -403,12 +509,28 @@ impl StoreService {
 
     pub async fn uninstall(&self, id: &str) -> AppResult<()> {
         let _g = self.lock.lock().await;
+        install::validate_id(id)?;
+        let manifests: Vec<_> = [
+            install::live_dir(&self.plugins_dir, id),
+            install::prev_dir(&self.plugins_dir, id),
+        ]
+        .iter()
+        .filter_map(|dir| install::read_manifest_at(dir).ok())
+        .collect();
+        let was_present = install::live_dir(&self.plugins_dir, id).exists();
         install::remove(&self.plugins_dir, id)?;
         let mut map = self.installed()?;
-        map.remove(id);
+        let was_installed = map.remove(id).is_some() || was_present;
         self.save_installed(&map)?;
         let _ = self.db.delete_setting(&format!("{SETTING_AUTO_UPDATE_PREFIX}{id}"));
         self.hot_unload(id);
+        // An old third-party copy of a built-in must not take the built-in's data with it.
+        if was_installed && !install::is_reserved_id(id) {
+            if let Some(oauth) = &self.oauth {
+                oauth.forget(id);
+            }
+            data::purge(&self.db, self.secrets.as_deref(), id, &manifests)?;
+        }
         Ok(())
     }
 

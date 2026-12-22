@@ -3,9 +3,13 @@
 //! # Security model (v1)
 //! * Off by default. The server binds `0.0.0.0` only while enabled and is torn down on disable.
 //! * Transport is plain `ws://` / `http://` on the local network; confidentiality relies on
-//!   the LAN being trusted. Authentication uses a per-device random 256-bit token obtained
-//!   by redeeming a single-use, 2-minute pairing code (shown on the desktop). TLS with
-//!   certificate pinning is planned for v1.1.
+//!   the network being trusted. TLS is not used: no public authority issues certificates for
+//!   LAN addresses, and a self-signed one is rejected by the phone's webview without a custom
+//!   native networking stack. Authentication uses a per-device random 256-bit token obtained
+//!   by redeeming a single-use, 2-minute pairing code (shown on the desktop).
+//! * Only loopback, private, link-local and CGNAT/VPN peers are served, with header and
+//!   request timeouts and connection limits.
+//! * A token expires after [`auth::TOKEN_IDLE_TTL`] without use.
 //! * Tokens are stored hashed (SHA-256), compared in constant time, never logged, and
 //!   revocable (revocation also drops live sockets).
 //! * `/pair` is rate limited per IP with a global lockout; WebSocket messages are capped at

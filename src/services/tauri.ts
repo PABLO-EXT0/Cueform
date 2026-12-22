@@ -859,6 +859,11 @@ export function remoteClientDeleteToken(hostId: string): Promise<void> {
   return tauriInvoke<void>('remote_client_delete_token', { hostId });
 }
 
+/** A song's measured waveform (heights 0..255), or null while it has not been measured. */
+export function getWaveform(pluginId: string, trackId: string): Promise<number[] | null> {
+  return tauriInvoke<number[] | null>('get_waveform', { pluginId, trackId });
+}
+
 /** Subscribes to a Tauri backend event; resolves to an unlisten function (no-op outside Tauri). */
 export async function listenTauriEvent<T>(
   event: string,

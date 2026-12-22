@@ -293,7 +293,6 @@ export interface SettingsStoreState {
   loadCacheStats: () => Promise<CacheStats | null>;
   updateCacheLimits: (songMb: number, imageMb: number) => Promise<void>;
   clearSongCache: () => Promise<void>;
-  clearImageCache: () => Promise<void>;
   blockArtist: (name: string) => Promise<void>;
   unblockArtist: (name: string) => Promise<void>;
   toggleDislikeTrack: (track: Track) => Promise<boolean>;
@@ -793,31 +792,6 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => {
               : null),
         }));
       });
-    },
-
-    clearImageCache: async () => {
-      set({ error: null });
-      try {
-        if (typeof globalThis !== 'undefined' && 'caches' in globalThis) {
-          const cacheStorage = globalThis.caches;
-          const keys = await cacheStorage.keys();
-          await Promise.all(
-            keys
-              .filter((k) => /image|artwork|thumb|img|cover|vesper/i.test(k))
-              .map((k) => cacheStorage.delete(k)),
-          );
-        }
-        set((state) => ({
-          cacheStats: state.cacheStats
-            ? { ...state.cacheStats, imageCacheBytes: 0 }
-            : null,
-        }));
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(new CustomEvent('cueform:image-cache-cleared'));
-        }
-      } catch (err) {
-        set({ error: toErrorMessage(err) });
-      }
     },
 
     blockArtist: async (name) => {

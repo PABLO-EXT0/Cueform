@@ -5,7 +5,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 import { invoke } from '@tauri-apps/api/core';
 import type { StoreEntry } from '../../types';
 import {
-  describePermissions,
+  describeChanges, describePermissions,
   filterEntries,
   usePluginMarketStore,
 } from '../usePluginMarketStore';
@@ -37,6 +37,13 @@ describe('usePluginMarketStore', () => {
     ]);
     expect(filterEntries([entry(), entry({ id: 'b', name: 'Beta', description: 'zzz' })], 'lyric')).toHaveLength(1);
     expect(filterEntries([entry()], '  ')).toHaveLength(1);
+  });
+
+  it('describes update changes', () => {
+    expect(describeChanges(['network:x.com', 'secrets', 'capability:scrobbler', 'oauth.tokenUrl:https://x.com/t'])).toEqual([
+      'Network access: x.com', 'Store its own secrets', 'Receive what you listen to',
+      'Sign-in token server: https://x.com/t',
+    ]);
   });
 
   it('fetches the listing', async () => {
@@ -80,8 +87,8 @@ describe('usePluginMarketStore', () => {
 
   it('update passes approval and auto-update reverts on failure', async () => {
     vi.mocked(invoke).mockResolvedValue(listing);
-    await usePluginMarketStore.getState().update('a', true);
-    expect(invoke).toHaveBeenCalledWith('store_update', { id: 'a', approvePermissions: true });
+    await usePluginMarketStore.getState().update('a', ['capability:lyrics']);
+    expect(invoke).toHaveBeenCalledWith('store_update', { id: 'a', approvedChanges: ['capability:lyrics'] });
 
     usePluginMarketStore.setState({ entries: [entry({ autoUpdate: true })] });
     vi.mocked(invoke).mockRejectedValue(new Error('nope'));

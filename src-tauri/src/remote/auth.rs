@@ -1,7 +1,7 @@
 //! Pairing codes, device tokens, rate limiting and lockout for the remote control server.
 //!
 //! * Pairing codes are single-use, expire after [`PAIRING_TTL`], and are redeemed for a
-//!   long-lived per-device token.
+//!   per-device token that stays valid while it is used (see [`TOKEN_IDLE_TTL`]).
 //! * Only the SHA-256 hash of a token is stored; comparisons are constant-time.
 //! * Tokens and codes are never logged.
 
@@ -21,6 +21,11 @@ use crate::core::{Database, RemoteDevice};
 use crate::error::{AppError, AppResult};
 
 pub const PAIRING_TTL: Duration = Duration::from_secs(120);
+/// A device token unused for this long stops working. Every use restarts the clock.
+pub const TOKEN_IDLE_TTL: Duration = Duration::from_secs(180 * 24 * 60 * 60);
+/// When expiry was introduced on this install, so phones paired (and last seen) before the
+/// update get the full period counted from then. Device-local, never synced.
+const SETTING_EXPIRY_SINCE: &str = "remote_token_expiry_since";
 /// Max `/pair` attempts per client IP per [`RATE_WINDOW`].
 pub const MAX_ATTEMPTS_PER_WINDOW: usize = 5;
 pub const RATE_WINDOW: Duration = Duration::from_secs(60);
@@ -131,6 +136,9 @@ fn ct_eq_str(a: &str, b: &str) -> bool {
 
 impl AuthService {
     pub fn new(db: Arc<Database>) -> Self {
+        if let Ok(None) = db.get_setting(SETTING_EXPIRY_SINCE) {
+            let _ = db.set_setting(SETTING_EXPIRY_SINCE, &Utc::now().timestamp().to_string());
+        }
         Self {
             db,
             guard: Mutex::new(Guard::default()),
@@ -331,12 +339,38 @@ impl AuthService {
             }
         }
         let Some(id) = found else { return Ok(None) };
-        let _ = self.db.touch_remote_device(&id, Utc::now().timestamp());
-        self.db.get_remote_device(&id).map_err(|_| ())
+        let Some(device) = self.db.get_remote_device(&id).map_err(|_| ())? else {
+            return Ok(None);
+        };
+        let now = Utc::now().timestamp();
+        if self.is_expired(&device, now)? {
+            return Ok(None);
+        }
+        let _ = self.db.touch_remote_device(&id, now);
+        Ok(Some(RemoteDevice {
+            last_seen: Some(now),
+            ..device
+        }))
     }
 
+    fn is_expired(&self, device: &RemoteDevice, now: i64) -> Result<bool, ()> {
+        let since = self
+            .db
+            .get_setting(SETTING_EXPIRY_SINCE)
+            .map_err(|_| ())?
+            .and_then(|s| s.parse::<i64>().ok())
+            // Missing (the write in `new` failed): do not expire anything.
+            .unwrap_or(now);
+        let last_used = device.last_seen.unwrap_or(device.created_at).max(since);
+        Ok(now.saturating_sub(last_used) > TOKEN_IDLE_TTL.as_secs() as i64)
+    }
+
+    /// Paired devices whose token still works.
     pub fn list_devices(&self) -> AppResult<Vec<RemoteDevice>> {
-        self.db.list_remote_devices()
+        let now = Utc::now().timestamp();
+        let mut devices = self.db.list_remote_devices()?;
+        devices.retain(|d| !matches!(self.is_expired(d, now), Ok(true)));
+        Ok(devices)
     }
 
     pub fn revoke(&self, id: &str) -> AppResult<bool> {
@@ -421,6 +455,33 @@ mod tests {
         assert!(hashes.iter().all(|(_, h)| h != &p.token));
         assert!(a.revoke(&p.device.id).unwrap());
         assert!(a.validate_token(&p.token).is_none());
+    }
+
+    #[test]
+    fn tokens_expire_only_when_unused_and_old_pairings_survive_the_update() {
+        let db = Arc::new(Database::open_in_memory().unwrap());
+        let now = Utc::now().timestamp();
+        let ttl = TOKEN_IDLE_TTL.as_secs() as i64;
+        // Paired by an older version, long ago, before the expiry setting existed.
+        let old = RemoteDevice {
+            id: "old".into(),
+            name: "Old phone".into(),
+            created_at: now - 3 * ttl,
+            last_seen: Some(now - 2 * ttl),
+        };
+        db.insert_remote_device(&old, &hash_token("old-token")).unwrap();
+        let a = AuthService::new(Arc::clone(&db));
+        assert!(a.validate_token("old-token").is_some());
+        assert_eq!(a.list_devices().unwrap().len(), 1);
+
+        // Use slid the clock forward.
+        db.set_setting(SETTING_EXPIRY_SINCE, &(now - 2 * ttl).to_string()).unwrap();
+        assert!(a.validate_token("old-token").is_some());
+
+        db.touch_remote_device("old", now - ttl - 60).unwrap();
+        assert!(a.validate_token("old-token").is_none());
+        assert!(a.list_devices().unwrap().is_empty());
+        assert_eq!(db.list_remote_devices().unwrap().len(), 1, "row is kept");
     }
 
     #[test]

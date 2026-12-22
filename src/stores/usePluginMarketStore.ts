@@ -23,6 +23,41 @@ export function describePermissions(p: PluginPermissions): string[] {
   return out;
 }
 
+/** Human-readable lines for what an update adds or changes (`store_update_changes`). */
+export function describeChanges(changes: string[]): string[] {
+  const flags: Record<string, keyof PluginPermissions> = {
+    secrets: 'secrets',
+    libraryRead: 'libraryRead',
+    libraryWrite: 'libraryWrite',
+    playlistWrite: 'playlistWrite',
+    playbackControl: 'playbackControl',
+  };
+  const none: PluginPermissions = {
+    network: [], secrets: false, libraryRead: false, libraryWrite: false, playlistWrite: false, playbackControl: false,
+  };
+  const capabilities: Record<string, string> = {
+    catalog: 'Provide search and browsing',
+    stream_resolver: 'Choose where songs are played from',
+    lyrics: 'Provide lyrics',
+    scrobbler: 'Receive what you listen to',
+    playlist_import: 'Import playlists',
+  };
+  const oauth: Record<string, string> = {
+    authorizeUrl: 'Sign-in page',
+    tokenUrl: 'Sign-in token server',
+    scopes: 'Account access requested',
+    clientIdSetting: 'Client ID setting',
+  };
+  return changes.map((c) => {
+    const at = c.indexOf(':');
+    const [kind, value] = at < 0 ? [c, ''] : [c.slice(0, at), c.slice(at + 1)];
+    if (kind === 'network') return describePermissions({ ...none, network: [value] })[0];
+    if (kind === 'capability') return capabilities[value] ?? value;
+    if (kind.startsWith('oauth.')) return `${oauth[kind.slice(6)] ?? kind}: ${value}`;
+    return flags[c] ? describePermissions({ ...none, [flags[c]]: true })[0] : c;
+  });
+}
+
 /** Case-insensitive filter over name, id, description and author. */
 export function filterEntries(entries: StoreEntry[], query: string): StoreEntry[] {
   const q = query.trim().toLowerCase();
@@ -46,7 +81,9 @@ export interface PluginMarketState {
   install: (id: string, repoUrl: string | undefined, approvedPermissions: PluginPermissions) => Promise<boolean>;
   uninstall: (id: string) => Promise<boolean>;
   checkUpdates: () => Promise<void>;
-  update: (id: string, approvePermissions?: boolean) => Promise<boolean>;
+  /** What the pending update adds or changes; `null` if that could not be checked. */
+  updateChanges: (id: string) => Promise<string[] | null>;
+  update: (id: string, approvedChanges?: string[]) => Promise<boolean>;
   setAutoUpdate: (id: string, enabled: boolean) => Promise<void>;
   addRepo: (url: string) => Promise<boolean>;
   removeRepo: (url: string) => Promise<boolean>;
@@ -137,10 +174,22 @@ export const usePluginMarketStore = create<PluginMarketState>((set, get) => {
       }
     },
 
-    update: (id, approvePermissions) =>
+    updateChanges: async (id) => {
+      set({ busyId: id, error: null });
+      try {
+        const changes = await invoke<string[]>('store_update_changes', { id });
+        set({ busyId: null });
+        return changes;
+      } catch (err) {
+        set({ busyId: null, error: toErrorMessage(err) });
+        return null;
+      }
+    },
+
+    update: (id, approvedChanges) =>
       mutate(
         id,
-        () => invoke<StoreInstallResult>('store_update', { id, approvePermissions }),
+        () => invoke<StoreInstallResult>('store_update', { id, approvedChanges }),
         (r) => {
           flagRestart(r);
           set((s) => ({
