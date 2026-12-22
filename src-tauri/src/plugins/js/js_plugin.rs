@@ -11,6 +11,7 @@ use async_trait::async_trait;
 use serde::Deserialize;
 
 use super::sandbox::{run_plugin_call, HostBackend};
+use crate::plugins::url_guard;
 
 const MAX_LYRIC_LINES: usize = 5_000;
 /// Max characters kept per synced lyric line.
@@ -297,6 +298,11 @@ fn clip_url(s: Option<String>) -> Option<String> {
         .filter(|u| u.starts_with("http://") || u.starts_with("https://"))
 }
 
+/// Covers from hosts the plugin has not declared are dropped.
+fn artwork(manifest: &PluginManifest, url: Option<String>) -> Option<String> {
+    clip_url(url).filter(|u| url_guard::allows_artwork(&manifest.permissions, u))
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct JsTrack {
@@ -321,7 +327,7 @@ struct JsTrack {
 }
 
 impl JsTrack {
-    fn into_model(self, plugin_id: &str) -> Option<Track> {
+    fn into_model(self, manifest: &PluginManifest) -> Option<Track> {
         let id = clip(&self.id);
         let title = clip(&self.title);
         if id.is_empty() || title.is_empty() {
@@ -329,7 +335,7 @@ impl JsTrack {
         }
         Some(Track {
             id,
-            plugin_id: plugin_id.to_string(),
+            plugin_id: manifest.id.clone(),
             title,
             artists: self.artists.iter().map(|a| clip(a)).filter(|a| !a.is_empty()).collect(),
             album: self.album.map(|a| clip(&a)).filter(|a| !a.is_empty()),
@@ -339,7 +345,7 @@ impl JsTrack {
                 .filter(|d| d.is_finite() && *d >= 0.0)
                 .map_or(0, |d| d as u64),
             isrc: self.isrc.map(|s| clip(&s)).filter(|s| !s.is_empty()),
-            artwork_url: clip_url(self.artwork_url),
+            artwork_url: artwork(manifest, self.artwork_url),
             explicit: self.explicit,
         })
     }
@@ -363,7 +369,7 @@ struct JsAlbum {
 }
 
 impl JsAlbum {
-    fn into_model(self, plugin_id: &str) -> Option<Album> {
+    fn into_model(self, manifest: &PluginManifest) -> Option<Album> {
         let id = clip(&self.id);
         let title = clip(&self.title);
         if id.is_empty() || title.is_empty() {
@@ -371,10 +377,10 @@ impl JsAlbum {
         }
         Some(Album {
             id,
-            plugin_id: plugin_id.to_string(),
+            plugin_id: manifest.id.clone(),
             title,
             artists: self.artists.iter().map(|a| clip(a)).filter(|a| !a.is_empty()).collect(),
-            artwork_url: clip_url(self.artwork_url),
+            artwork_url: artwork(manifest, self.artwork_url),
             release_year: self.release_year,
             track_count: self.track_count,
         })
@@ -395,7 +401,7 @@ struct JsArtist {
 }
 
 impl JsArtist {
-    fn into_model(self, plugin_id: &str) -> Option<Artist> {
+    fn into_model(self, manifest: &PluginManifest) -> Option<Artist> {
         let id = clip(&self.id);
         let name = clip(&self.name);
         if id.is_empty() || name.is_empty() {
@@ -403,9 +409,9 @@ impl JsArtist {
         }
         Some(Artist {
             id,
-            plugin_id: plugin_id.to_string(),
+            plugin_id: manifest.id.clone(),
             name,
-            artwork_url: clip_url(self.artwork_url),
+            artwork_url: artwork(manifest, self.artwork_url),
             followers: self.followers,
         })
     }
@@ -429,7 +435,7 @@ struct JsPlaylist {
 }
 
 impl JsPlaylist {
-    fn into_model(self, plugin_id: &str) -> Option<Playlist> {
+    fn into_model(self, manifest: &PluginManifest) -> Option<Playlist> {
         let id = clip(&self.id);
         let title = clip(&self.title);
         if id.is_empty() || title.is_empty() {
@@ -437,11 +443,11 @@ impl JsPlaylist {
         }
         Some(Playlist {
             id,
-            plugin_id: plugin_id.to_string(),
+            plugin_id: manifest.id.clone(),
             title,
             description: self.description.map(|s| clip(&s)).filter(|s| !s.is_empty()),
             owner: self.owner.map(|s| clip(&s)).filter(|s| !s.is_empty()),
-            artwork_url: clip_url(self.artwork_url),
+            artwork_url: artwork(manifest, self.artwork_url),
             track_count: self.track_count,
         })
     }
@@ -527,7 +533,7 @@ impl CatalogPlugin for JsPlugin {
         let raw: Option<JsSearchResult> = serde_json::from_str(&json)
             .map_err(|e| PluginError::Internal(format!("invalid search result: {e}")))?;
         let raw = raw.unwrap_or_default();
-        let pid = &self.manifest.id;
+        let pid = &self.manifest;
         Ok(SearchResult {
             tracks: raw.tracks.into_iter().take(MAX_CATALOG_ITEMS).filter_map(|t| t.into_model(pid)).collect(),
             albums: raw.albums.into_iter().take(MAX_CATALOG_ITEMS).filter_map(|a| a.into_model(pid)).collect(),
@@ -544,7 +550,7 @@ impl CatalogPlugin for JsPlugin {
         };
         let raw: Option<Vec<JsFeedSection>> = serde_json::from_str(&json)
             .map_err(|e| PluginError::Internal(format!("invalid getHomeFeed result: {e}")))?;
-        let pid = &self.manifest.id;
+        let pid = &self.manifest;
         Ok(raw
             .unwrap_or_default()
             .into_iter()
@@ -557,7 +563,7 @@ impl CatalogPlugin for JsPlugin {
                 }
                 let id = clip(&s.id);
                 Some(FeedSection {
-                    id: if id.is_empty() { format!("{pid}-feed-{i}") } else { id },
+                    id: if id.is_empty() { format!("{}-feed-{i}", pid.id) } else { id },
                     title,
                     tracks: s.tracks.into_iter().take(MAX_CATALOG_ITEMS).filter_map(|t| t.into_model(pid)).collect(),
                     albums: s.albums.into_iter().take(MAX_CATALOG_ITEMS).filter_map(|a| a.into_model(pid)).collect(),
@@ -575,7 +581,7 @@ impl CatalogPlugin for JsPlugin {
         };
         let raw: Option<Vec<JsPlaylist>> = serde_json::from_str(&json)
             .map_err(|e| PluginError::Internal(format!("invalid getUserPlaylists result: {e}")))?;
-        let pid = &self.manifest.id;
+        let pid = &self.manifest;
         Ok(raw
             .unwrap_or_default()
             .into_iter()
@@ -593,7 +599,7 @@ impl CatalogPlugin for JsPlugin {
         };
         let raw: Option<Vec<JsTrack>> = serde_json::from_str(&json)
             .map_err(|e| PluginError::Internal(format!("invalid getPlaylistTracks result: {e}")))?;
-        let pid = &self.manifest.id;
+        let pid = &self.manifest;
         Ok(raw
             .unwrap_or_default()
             .into_iter()
@@ -609,7 +615,7 @@ impl CatalogPlugin for JsPlugin {
             .ok_or_else(|| PluginError::NotFound(format!("album `{album_id}` not found")))?;
         let raw: JsAlbumDetail = serde_json::from_str(&json)
             .map_err(|e| PluginError::Internal(format!("invalid getAlbum result: {e}")))?;
-        let pid = &self.manifest.id;
+        let pid = &self.manifest;
         let album = raw
             .album
             .into_model(pid)
@@ -632,7 +638,7 @@ impl CatalogPlugin for JsPlugin {
             .ok_or_else(|| PluginError::NotFound(format!("artist `{artist_id}` not found")))?;
         let raw: JsArtistDetail = serde_json::from_str(&json)
             .map_err(|e| PluginError::Internal(format!("invalid getArtist result: {e}")))?;
-        let pid = &self.manifest.id;
+        let pid = &self.manifest;
         let artist = raw
             .artist
             .into_model(pid)
@@ -670,7 +676,7 @@ impl CatalogPlugin for JsPlugin {
         };
         let raw: Option<Vec<JsTrack>> = serde_json::from_str(&json)
             .map_err(|e| PluginError::Internal(format!("invalid getRelatedTracks result: {e}")))?;
-        let pid = &self.manifest.id;
+        let pid = &self.manifest;
         Ok(raw
             .unwrap_or_default()
             .into_iter()
@@ -704,6 +710,15 @@ impl StreamResolverPlugin for JsPlugin {
         let url = clip_url(Some(raw.url)).ok_or_else(|| {
             PluginError::Internal("resolveStream returned non-http(s) url".into())
         })?;
+        let perms = &self.manifest.permissions;
+        if !url_guard::allows_stream(perms, &url) {
+            let host = url::Url::parse(&url).ok().and_then(|u| u.host_str().map(str::to_string));
+            return Err(PluginError::PermissionDenied(format!(
+                "permission denied: stream host `{}` is not in permissions.network",
+                host.unwrap_or_default()
+            )));
+        }
+        url_guard::record_stream(&url, perms);
         Ok(AudioStream {
             url,
             mime_type: raw
@@ -713,7 +728,14 @@ impl StreamResolverPlugin for JsPlugin {
                 .unwrap_or_else(|| "audio/mp4".to_string()),
             bitrate: raw.bitrate.unwrap_or(128),
             expires_at: raw.expires_at,
-            headers: raw.headers.filter(|h| !h.is_empty()),
+            // A `Host` header would send the request somewhere other than the checked URL.
+            headers: raw
+                .headers
+                .map(|mut h| {
+                    h.retain(|k, _| !k.trim().eq_ignore_ascii_case("host"));
+                    h
+                })
+                .filter(|h| !h.is_empty()),
             resolver_plugin_id: self.manifest.id.clone(),
             resolved_track_id: raw.resolved_track_id.map(|id| clip(&id)).filter(|id| !id.is_empty()),
         })

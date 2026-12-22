@@ -128,6 +128,8 @@ export interface ImportSourceSummary {
   duplicates: number;
   unmatchedCount: number;
   unmatched: { title: string; artists: string[] }[];
+  /** Tracks whose search failed (offline, say); not counted as unmatched. */
+  searchFailed: number;
   truncated: boolean;
   error: string | null;
 }

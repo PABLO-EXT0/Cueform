@@ -224,7 +224,8 @@ pub fn run() {
                 Arc::clone(&db),
                 app_data_dir.join("plugins"),
                 env!("CARGO_PKG_VERSION"),
-            )?;
+            )?
+            .with_plugin_secrets(Arc::clone(&secrets), Arc::clone(&oauth));
             if let Some(backend) = js_backend {
                 store_svc = store_svc.with_live_host(Arc::clone(&plugin_host), backend);
             }
@@ -453,6 +454,7 @@ pub fn run() {
             plugins::store::commands::store_install,
             plugins::store::commands::store_uninstall,
             plugins::store::commands::store_check_updates,
+            plugins::store::commands::store_update_changes,
             plugins::store::commands::store_update,
             plugins::store::commands::store_set_auto_update,
             plugins::store::commands::store_add_repo,

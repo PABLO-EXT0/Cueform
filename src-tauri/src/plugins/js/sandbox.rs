@@ -259,6 +259,10 @@ fn map_err(ctx: &Ctx<'_>, err: rquickjs::Error) -> PluginError {
         if msg.starts_with("permission denied") {
             return PluginError::PermissionDenied(msg);
         }
+        // Thrown by `host.fetch` (see the backend) and not handled by the script.
+        if msg.starts_with("network error:") {
+            return PluginError::Network(msg);
+        }
         PluginError::Internal(format!("plugin script error: {msg}"))
     } else {
         PluginError::Internal(format!("plugin runtime error: {err}"))
@@ -328,7 +332,7 @@ pub fn run_plugin_call(
     });
 
     if timed_out.load(Ordering::Relaxed) {
-        return Err(PluginError::Internal("plugin call timed out".into()));
+        return Err(PluginError::Timeout("plugin call timed out".into()));
     }
     result
 }
