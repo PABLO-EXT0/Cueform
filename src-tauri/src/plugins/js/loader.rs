@@ -5,6 +5,7 @@ use std::sync::Arc;
 use agmusic_plugin_api::PluginManifest;
 use tracing::{info, warn};
 
+use crate::plugins::store::install::ensure_not_reserved;
 use crate::plugins::PluginHost;
 
 use super::js_plugin::JsPlugin;
@@ -41,6 +42,7 @@ fn load_one(
     app_version: &str,
     backend: &Arc<dyn HostBackend>,
 ) -> Result<(), String> {
+    ensure_not_reserved(dir_name).map_err(|e| e.to_string())?;
     let manifest_raw = read_limited(&dir.join("plugin.json"), MAX_MANIFEST_BYTES)?;
     let manifest = PluginManifest::from_json_str(&manifest_raw).map_err(|e| e.to_string())?;
     if manifest.id != dir_name {
@@ -75,6 +77,8 @@ pub fn load_single_plugin(
     app_version: &str,
     backend: &Arc<dyn HostBackend>,
 ) -> Result<(), String> {
+    // Checked before the unregister below, which would otherwise drop the built-in.
+    ensure_not_reserved(id).map_err(|e| e.to_string())?;
     let dir = plugins_dir.join(id);
     if !dir.is_dir() {
         return Err(format!("plugin directory `{}` not found", dir.display()));

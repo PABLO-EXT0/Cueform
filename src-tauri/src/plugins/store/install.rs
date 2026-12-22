@@ -27,6 +27,27 @@ pub fn validate_id(id: &str) -> AppResult<()> {
     }
 }
 
+/// Ids owned by the app itself: the registered built-ins (`ytmusic`, `lrclib`), the bundled
+/// `mock` plugin and the `local` library namespace.
+const RESERVED_IDS: [&str; 4] = ["ytmusic", "lrclib", "mock", "local"];
+
+/// Case, surrounding whitespace and trailing dots are ignored: some filesystems treat such
+/// names as the same directory.
+pub fn is_reserved_id(id: &str) -> bool {
+    let norm = id.trim_matches(|c: char| c.is_whitespace() || c == '.').to_lowercase();
+    RESERVED_IDS.contains(&norm.as_str())
+}
+
+/// Refuses to let a third-party package take over a built-in plugin.
+pub fn ensure_not_reserved(id: &str) -> AppResult<()> {
+    if is_reserved_id(id) {
+        return Err(AppError::InvalidInput(format!(
+            "plugin id `{id}` is reserved for a built-in plugin"
+        )));
+    }
+    Ok(())
+}
+
 pub fn live_dir(plugins: &Path, id: &str) -> PathBuf {
     plugins.join(id)
 }
@@ -43,6 +64,7 @@ pub fn stage(
     data: &[u8],
 ) -> AppResult<(PathBuf, PluginManifest)> {
     validate_id(id)?;
+    ensure_not_reserved(id)?;
     fs::create_dir_all(plugins).map_err(io)?;
     let staging = plugins.join(format!(".staging-{id}-{}", uuid::Uuid::new_v4()));
     fs::create_dir_all(&staging).map_err(io)?;

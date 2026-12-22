@@ -28,6 +28,7 @@ pub(crate) fn check_install_allowed(
     entry: &IndexEntry,
     approved: &PluginPermissions,
 ) -> AppResult<()> {
+    install::ensure_not_reserved(&entry.id)?;
     if let Some(rec) = existing {
         if rec.repo_url != repo {
             return Err(AppError::InvalidInput(format!(
@@ -110,6 +111,10 @@ impl StoreService {
     }
 
     fn hot_unload(&self, id: &str) {
+        // Removing an old third-party copy must not unload the built-in of the same id.
+        if install::is_reserved_id(id) {
+            return;
+        }
         if let Some((ref host, _)) = self.live {
             let _ = host.unregister(id);
         }
