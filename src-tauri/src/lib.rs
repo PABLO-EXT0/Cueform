@@ -585,6 +585,7 @@ pub fn run() {
             commands::updater::check_for_update,
             commands::updater::install_update,
             commands::vesper::vesper_migration_status,
+            commands::vesper::import_vesper_again,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

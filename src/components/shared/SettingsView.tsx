@@ -1,4 +1,9 @@
-import { exportTransferArchive, importTransferArchive } from '../../services/vesperMigration';
+import {
+  exportTransferArchive,
+  getVesperMigrationStatus,
+  importTransferArchive,
+  importVesperAgain,
+} from '../../services/vesperMigration';
 import { useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, Eye, EyeOff, Loader2, RefreshCw, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -196,6 +201,7 @@ export function SettingsView() {
   const [showImportPaste, setShowImportPaste] = useState(false);
   const [importJsonInput, setImportJsonInput] = useState('');
   const [transferReport, setTransferReport] = useState('');
+  const [vesperFound, setVesperFound] = useState(false);
   const [backupBusy, setBackupBusy] = useState(false);
   const [importingFolder, setImportingFolder] = useState(false);
   const [eqOpen, setEqOpen] = useState(false);
@@ -205,6 +211,13 @@ export function SettingsView() {
   const [songLimitInput, setSongLimitInput] = useState(String(songCacheLimitMb));
   const [imageLimitInput, setImageLimitInput] = useState(String(imageCacheLimitMb));
   const [discordAppIdInput, setDiscordAppIdInput] = useState(discordAppId);
+
+  useEffect(() => {
+    // Desktop only: the backend reports no Vesper install on Android.
+    void getVesperMigrationStatus().then((status) =>
+      setVesperFound(Boolean(status?.supported && status.vesperFound)),
+    );
+  }, []);
 
   useEffect(() => {
     setSongLimitInput(String(songCacheLimitMb));
@@ -261,6 +274,18 @@ export function SettingsView() {
     try {
       const result = exportArchive ? await exportTransferArchive() : await importTransferArchive();
       setTransferReport(result);
+    } catch (error) {
+      setTransferReport(String(error));
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const handleImportVesperAgain = async () => {
+    setBackupBusy(true);
+    setTransferReport('');
+    try {
+      setTransferReport(await importVesperAgain());
     } catch (error) {
       setTransferReport(String(error));
     } finally {
@@ -1103,6 +1128,22 @@ export function SettingsView() {
               <p role="status" className="whitespace-pre-wrap pb-2 text-sm">
                 {transferReport}
               </p>
+            )}
+
+            {vesperFound && (
+              <SettingRow
+                label="Import from Vesper again"
+                hint="Adds anything from the Vesper app on this computer that is missing here: playlists, likes, history and downloads. Nothing in Cueform is replaced or removed."
+              >
+                <button
+                  type="button"
+                  className="v-btn"
+                  disabled={backupBusy || importingFolder}
+                  onClick={() => void handleImportVesperAgain()}
+                >
+                  Import from Vesper again
+                </button>
+              </SettingRow>
             )}
 
             <SettingRow

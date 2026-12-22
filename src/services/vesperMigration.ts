@@ -108,3 +108,11 @@ export async function getVesperMigrationStatus(): Promise<VesperMigrationStatus 
     return null;
   }
 }
+
+/** Desktop: merges the Vesper library in again (nothing is replaced or removed), then reloads. */
+export async function importVesperAgain(): Promise<string> {
+  const report = await invoke<string>('import_vesper_again');
+  restoreEqBands(await getSetting('desktop_eq_bands'));
+  await useLibraryStore.getState().loadLibrary();
+  return report;
+}
