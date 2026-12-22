@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { EQ_BAND_LABELS } from '../../services/desktopAudio';
 import { useEqualizer } from '../shared/useEqualizer';
-import { bandAt, gainAtY, yForGain } from './eqCurve';
+import { bandAt, gainAtY, yForGain } from './eqMath';
 
 function paint(canvas: HTMLCanvasElement, bands: number[], focused: number): void {
   const w = canvas.clientWidth;
