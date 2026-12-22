@@ -44,7 +44,7 @@ import { classifyArtSwipe } from '../shared/uiMath';
 import { VideoStage } from '../shared/VideoStage';
 import { useCoverColors } from '../tape/coverColors';
 import { TapeStrip } from '../tape/TapeStrip';
-import { UprightTape } from '../tape/UprightTape';
+import { PhoneTape } from '../tape/PhoneTape';
 import { BottomNav } from './BottomNav';
 import './signal.css';
 
@@ -106,7 +106,7 @@ interface VerticalSwipeMeta {
 }
 
 /**
- * Full-screen phone Now Playing: the upright tape (or the video) over the transport,
+ * Full-screen phone Now Playing: the phone tape (or the video) over the transport,
  * with Lyrics and Queue as separate views.
  */
 export function NowPlayingSheet() {
@@ -577,10 +577,10 @@ export function NowPlayingSheet() {
                 <div className="flex min-h-0 flex-1 items-center justify-center px-3 pt-12" {...sheetSwipe}>
                   <VideoStage className="w-full overflow-hidden rounded-md bg-canvas" />
                 </div>
-                <TapeStrip mini />
+                <TapeStrip />
               </div>
             ) : (
-              <UprightTape />
+              <PhoneTape />
             )}
             {collapse('absolute left-2.5 top-2.5 bg-canvas shadow-lg')}
           </div>

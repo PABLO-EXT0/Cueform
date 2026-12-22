@@ -8,7 +8,6 @@ import {
   layoutTape,
   nextAnchor,
   reorderTarget,
-  rulerStep,
   sleepMinutesAt,
   sleepPoint,
   songAt,
@@ -105,13 +104,6 @@ describe('words and marks', () => {
     expect(formatSpan(59.6 * 60_000)).toBe('1 h 0 min');
   });
 
-  it('keeps clock marks more than 84px apart', () => {
-    expect(rulerStep(10)).toBe(15);
-    expect(rulerStep(2)).toBe(60);
-    expect(rulerStep(0.1)).toBe(900);
-    expect(rulerStep(0.001)).toBe(3600);
-  });
-
   it('says what follows the last song', () => {
     expect(afterTheEnd('one', true)).toBe('This song keeps repeating');
     expect(afterTheEnd('all', false)).toBe('Then the queue starts again');
@@ -121,10 +113,15 @@ describe('words and marks', () => {
 });
 
 describe('nextAnchor', () => {
-  it('eases small differences and jumps over big ones', () => {
-    expect(nextAnchor(10_000, 11_000)).toBe(10_150);
-    expect(nextAnchor(10_000, 9_000)).toBe(9_850);
-    expect(nextAnchor(10_000, 20_000)).toBe(20_000);
+  it('eases differences up to 400 ms by 30%', () => {
+    expect(nextAnchor(10_000, 10_200)).toBeCloseTo(10_060);
+    expect(nextAnchor(10_000, 9_700)).toBeCloseTo(9_910);
+    expect(nextAnchor(10_000, 10_400)).toBeCloseTo(10_120);
+  });
+
+  it('follows bigger differences at once', () => {
+    expect(nextAnchor(10_000, 10_500)).toBe(10_500);
+    expect(nextAnchor(10_000, 9_000)).toBe(9_000);
     expect(nextAnchor(10_000, 0)).toBe(0);
   });
 });

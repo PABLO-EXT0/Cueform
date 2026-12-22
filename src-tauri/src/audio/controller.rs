@@ -28,7 +28,8 @@ use crate::plugins::PluginHost;
 pub const STALE_QUEUE_ERR: &str = "stale_queue";
 const PREV_TRACK_RESTART_THRESHOLD_MS: u64 = 3_000;
 const SESSION_SAVE_INTERVAL: Duration = Duration::from_secs(5);
-const BACKEND_SYNC_CACHE_MS: Duration = Duration::from_millis(1_500);
+// Kept short: the UI draws lyrics from this position, so a long cache shows them seconds late.
+const BACKEND_SYNC_CACHE_MS: Duration = Duration::from_millis(100);
 const SETTING_AUTOPLAY: &str = "autoplay";
 const SETTING_CROSSFADE_SECS: &str = "crossfade_secs";
 /// Device-local output volume (not in the syncable settings keys).
@@ -59,14 +60,38 @@ pub struct RecentError {
     pub message: String,
 }
 
-/// A 403 is retried at most once (fresh resolve); repeated 403s mean a PO-token wall, not expiry.
 /// Must exceed the desktop `STREAM_READY_TIMEOUT` (20s) so the backend reports its own failure first.
 #[cfg(not(test))]
 const BACKEND_LOAD_TIMEOUT: Duration = Duration::from_secs(25);
 #[cfg(test)]
 const BACKEND_LOAD_TIMEOUT: Duration = Duration::from_millis(200);
+/// Prefix of the error [`BACKEND_LOAD_TIMEOUT`] produces (a wedged engine, not a bad stream).
+const BACKEND_LOAD_TIMEOUT_MSG: &str = "audio backend did not start playback within";
+/// A 403 gets one fresh resolve (covers expired cached URLs). If the new URL is also refused,
+/// it is retried on the same URL after [`FRESH_URL_403_WAITS`] (see there).
 const PLAYBACK_403_MAX_RETRIES: usize = 1;
 const PLAYBACK_403_RETRY_BACKOFFS_MS: [u64; 1] = [250];
+/// Waits before re-trying the same URL after a fresh one is also refused. YouTube can refuse a
+/// brand-new googlevideo URL for a few seconds (yt-dlp's `available_at`), then accept it.
+#[cfg(not(test))]
+const FRESH_URL_403_WAITS: &[Duration] = &[
+    Duration::from_secs(2),
+    Duration::from_secs(2),
+    Duration::from_secs(3),
+    Duration::from_secs(5),
+];
+#[cfg(test)]
+const FRESH_URL_403_WAITS: &[Duration] = &[
+    Duration::from_millis(10),
+    Duration::from_millis(10),
+    Duration::from_millis(15),
+    Duration::from_millis(20),
+];
+/// Waits before reloading a stalled auth-failed stream on recovery attempts 2 and 3.
+#[cfg(not(test))]
+const AUTH_RECOVERY_WAITS: [Duration; 2] = [Duration::from_secs(3), Duration::from_secs(6)];
+#[cfg(test)]
+const AUTH_RECOVERY_WAITS: [Duration; 2] = [Duration::from_millis(10), Duration::from_millis(20)];
 /// Hard cap on stream resolution so a hung resolver can never leave status stuck on `Loading`.
 /// Must exceed the ytmusic plugin's overall resolve deadline (45s) so the plugin reports first.
 #[cfg(not(test))]
@@ -1987,6 +2012,7 @@ impl PlaybackController {
     async fn handle_stream_failure(&self, track: &Track, message: String) {
         match self.take_stream_recovery_slot(track) {
             Some(attempt) => {
+                let gen = self.play_generation.load(Ordering::SeqCst);
                 let resume_ms = self.get_state().map(|s| s.position_ms).unwrap_or(0);
                 if let Ok(mut rec) = self.stream_recovery.lock() {
                     rec.resume_ms = resume_ms;
@@ -2002,8 +2028,23 @@ impl PlaybackController {
                         track.title
                     ),
                 );
-                self.plugin_host
-                    .invalidate_stream(&track.plugin_id, &track.id);
+                // A stream refused again at the start is probably not expired: keep the cached URL
+                // and give YouTube time to start accepting it instead of minting yet another.
+                let stalled_auth = attempt >= 2
+                    && resume_ms < 1_000
+                    && is_retryable_stream_auth_error(&message);
+                if stalled_auth {
+                    let wait = AUTH_RECOVERY_WAITS[(attempt - 2).min(AUTH_RECOVERY_WAITS.len() - 1)];
+                    tokio::time::sleep(wait).await;
+                    if self.play_generation.load(Ordering::SeqCst) != gen
+                        || self.user_paused.load(Ordering::SeqCst)
+                    {
+                        return;
+                    }
+                } else {
+                    self.plugin_host
+                        .invalidate_stream(&track.plugin_id, &track.id);
+                }
                 if let Err(err) = self.reload_current_track_at_position().await {
                     self.push_recent_error(format!("Stream recovery reload failed: {err}"));
                 }
@@ -2085,8 +2126,9 @@ impl PlaybackController {
     }
 
     /// Synchronizes playback position and duration from the [`AudioBackend`] while playing,
-    /// returning a snapshot of the current [`PlaybackState`] and skipping redundant JNI calls
-    /// when `tick_monitor` synced recently.
+    /// returning a snapshot of the current [`PlaybackState`]. Skips the backend read only when
+    /// it was synced within [`BACKEND_SYNC_CACHE_MS`]. A snapshot read across a play-generation
+    /// change, or one that times out, is discarded and the cached state is returned.
     pub async fn sync_state(&self) -> AppResult<PlaybackState> {
         let is_playing = {
             let guard = self
@@ -2105,7 +2147,15 @@ impl PlaybackController {
                 .is_some_and(|ts| ts.elapsed() < BACKEND_SYNC_CACHE_MS);
 
             if !recently_synced {
-                if let Some(snap) = self.backend.get_snapshot().await {
+                // Same guard as `tick_monitor`: a play request mid-read makes the snapshot stale.
+                let gen_before = self.play_generation.load(Ordering::SeqCst);
+                let snap_opt =
+                    tokio::time::timeout(BACKEND_SNAPSHOT_TIMEOUT, self.backend.get_snapshot())
+                        .await
+                        .ok()
+                        .flatten()
+                        .filter(|_| self.play_generation.load(Ordering::SeqCst) == gen_before);
+                if let Some(snap) = snap_opt {
                     if let Ok(mut sync_guard) = self.last_backend_sync.write() {
                         *sync_guard = Some(Instant::now());
                     }
@@ -2731,7 +2781,9 @@ impl PlaybackController {
         }
 
         let mut auth_attempts = 0usize;
+        let mut fresh_url_waits = 0usize;
         let mut codec_retried = false;
+        let mut other_retried = false;
         loop {
             let load = match tokio::time::timeout(
                 BACKEND_LOAD_TIMEOUT,
@@ -2741,7 +2793,7 @@ impl PlaybackController {
             {
                 Ok(res) => res,
                 Err(_) => Err(AppError::Audio(format!(
-                    "audio backend did not start playback within {}s (stream may be unreachable)",
+                    "{BACKEND_LOAD_TIMEOUT_MSG} {}s (stream may be unreachable)",
                     BACKEND_LOAD_TIMEOUT.as_secs().max(1)
                 ))),
             };
@@ -2783,26 +2835,12 @@ impl PlaybackController {
                         return self.get_state();
                     }
                     stream = match self
-                        .resolve_for_play(&track, effective_quality, my_gen)
+                        .resolve_retry(&track, effective_quality, my_gen)
                         .await
                     {
                         Ok(Some(fresh)) => fresh,
                         Ok(None) => return self.get_state(),
-                        Err(resolve_err) => {
-                            if self.play_generation.load(Ordering::SeqCst) == my_gen {
-                                self.fail_play_and_reset(my_gen, resolve_err.to_string())
-                                    .await;
-                                self.logs.push(
-                                    "error",
-                                    "playback",
-                                    format!(
-                                        "Retry stream resolve failed for '{}': {resolve_err}",
-                                        track.title
-                                    ),
-                                );
-                            }
-                            return self.failed_load(my_gen, resolve_err);
-                        }
+                        Err(resolve_err) => return self.failed_load(my_gen, resolve_err),
                     };
                     if self.play_generation.load(Ordering::SeqCst) != my_gen {
                         return self.get_state();
@@ -2841,26 +2879,83 @@ impl PlaybackController {
                         return self.get_state();
                     }
                     stream = match self
-                        .resolve_for_play(&track, effective_quality, my_gen)
+                        .resolve_retry(&track, effective_quality, my_gen)
                         .await
                     {
                         Ok(Some(fresh)) => fresh,
                         Ok(None) => return self.get_state(),
-                        Err(resolve_err) => {
-                            if self.play_generation.load(Ordering::SeqCst) == my_gen {
-                                self.fail_play_and_reset(my_gen, resolve_err.to_string())
-                                    .await;
-                                self.logs.push(
-                                    "error",
-                                    "playback",
-                                    format!(
-                                        "Retry stream resolve failed for '{}': {resolve_err}",
-                                        track.title
-                                    ),
-                                );
-                            }
-                            return self.failed_load(my_gen, resolve_err);
-                        }
+                        Err(resolve_err) => return self.failed_load(my_gen, resolve_err),
+                    };
+                    if self.play_generation.load(Ordering::SeqCst) != my_gen {
+                        return self.get_state();
+                    }
+                }
+                Err(err)
+                    if !is_offline
+                        && auth_attempts >= PLAYBACK_403_MAX_RETRIES
+                        && fresh_url_waits < FRESH_URL_403_WAITS.len()
+                        && is_retryable_stream_auth_error(&err.to_string()) =>
+                {
+                    // The fresh URL is refused too: wait, then retry the same URL.
+                    if self.play_generation.load(Ordering::SeqCst) != my_gen {
+                        return self.get_state();
+                    }
+                    let wait = FRESH_URL_403_WAITS[fresh_url_waits];
+                    fresh_url_waits += 1;
+                    warn!(
+                        track_id = %track.id,
+                        wait_ms = wait.as_millis() as u64,
+                        error = %err,
+                        "fresh stream URL also rejected; waiting before retrying the same URL"
+                    );
+                    self.logs.push(
+                        "warn",
+                        "retry",
+                        format!(
+                            "Stream still rejected ({}) for '{}'; retrying the same URL in {}ms",
+                            err,
+                            track.title,
+                            wait.as_millis()
+                        ),
+                    );
+                    if !self.wait_unless_superseded(my_gen, wait).await {
+                        return self.get_state();
+                    }
+                }
+                Err(err)
+                    if !is_offline
+                        && !other_retried
+                        && !is_retryable_stream_auth_error(&err.to_string())
+                        && !is_backend_load_timeout(&err.to_string())
+                        && !is_retryable_unsupported_codec_error(&err.to_string()) =>
+                {
+                    // Any other failure of a fresh-looking stream: one retry with a new URL.
+                    other_retried = true;
+                    if self.play_generation.load(Ordering::SeqCst) != my_gen {
+                        return self.get_state();
+                    }
+                    warn!(
+                        track_id = %track.id,
+                        error = %err,
+                        "audio stream failed to load; retrying once with a fresh URL"
+                    );
+                    self.logs.push(
+                        "warn",
+                        "retry",
+                        format!(
+                            "Stream failed to load ({}) for '{}'; retrying with a fresh URL",
+                            err, track.title
+                        ),
+                    );
+                    self.plugin_host
+                        .invalidate_stream(&track.plugin_id, &track.id);
+                    stream = match self
+                        .resolve_retry(&track, effective_quality, my_gen)
+                        .await
+                    {
+                        Ok(Some(fresh)) => fresh,
+                        Ok(None) => return self.get_state(),
+                        Err(resolve_err) => return self.failed_load(my_gen, resolve_err),
                     };
                     if self.play_generation.load(Ordering::SeqCst) != my_gen {
                         return self.get_state();
@@ -3141,6 +3236,53 @@ impl PlaybackController {
                         continue;
                     }
                     return Err(err);
+                }
+            }
+        }
+    }
+
+    /// Re-resolves the stream for a load retry. A failed resolve is recorded (unless superseded)
+    /// and returned for the caller to fail the load with; `Ok(None)` means a newer request won.
+    async fn resolve_retry(
+        &self,
+        track: &Track,
+        quality: StreamQuality,
+        my_gen: u64,
+    ) -> AppResult<Option<AudioStream>> {
+        match self.resolve_for_play(track, quality, my_gen).await {
+            Ok(stream) => Ok(stream),
+            Err(resolve_err) => {
+                if self.play_generation.load(Ordering::SeqCst) == my_gen {
+                    self.fail_play_and_reset(my_gen, resolve_err.to_string())
+                        .await;
+                    self.logs.push(
+                        "error",
+                        "playback",
+                        format!(
+                            "Retry stream resolve failed for '{}': {resolve_err}",
+                            track.title
+                        ),
+                    );
+                }
+                Err(resolve_err)
+            }
+        }
+    }
+
+    /// Sleeps for `wait`, returning `false` early if a newer play request supersedes `my_gen`.
+    async fn wait_unless_superseded(&self, my_gen: u64, wait: Duration) -> bool {
+        let sleep = tokio::time::sleep(wait);
+        tokio::pin!(sleep);
+        let mut tick = tokio::time::interval(RESOLVE_SUPERSEDE_POLL);
+        loop {
+            tokio::select! {
+                _ = &mut sleep => {
+                    return self.play_generation.load(Ordering::SeqCst) == my_gen;
+                }
+                _ = tick.tick() => {
+                    if self.play_generation.load(Ordering::SeqCst) != my_gen {
+                        return false;
+                    }
                 }
             }
         }
@@ -3442,6 +3584,10 @@ fn is_retryable_stream_auth_error(err: &str) -> bool {
         || lower.contains("401")
         || lower.contains("410")
         || lower.contains("forbidden")
+}
+
+fn is_backend_load_timeout(err: &str) -> bool {
+    err.contains(BACKEND_LOAD_TIMEOUT_MSG)
 }
 
 fn is_retryable_unsupported_codec_error(err: &str) -> bool {
@@ -3977,7 +4123,8 @@ mod tests {
             if *self.bad.lock().unwrap() != track.id {
                 return Ok(());
             }
-            if self.hold.load(Ordering::SeqCst) {
+            // Held once: the retry of a failed load must not block again.
+            if self.hold.swap(false, Ordering::SeqCst) {
                 self.started.notify_one();
                 self.release.notified().await;
             }
@@ -4227,6 +4374,78 @@ mod tests {
 
         let synced = ctrl.sync_state().await.unwrap();
         assert_eq!(synced.position_ms, 10_000);
+    }
+
+    #[tokio::test]
+    async fn sync_state_reports_backend_progress_shortly_after_tick() {
+        let db = Arc::new(Database::open_in_memory().unwrap());
+        let host = Arc::new(PluginHost::new(Arc::clone(&db)));
+        host.register(Arc::new(DummyResolver {
+            manifest: dummy_manifest(),
+            related: Vec::new(),
+        }))
+        .unwrap();
+
+        let playing = |position_ms| BackendPlaybackSnapshot {
+            position_ms,
+            duration_ms: 100_000,
+            is_playing: true,
+            ..Default::default()
+        };
+        let backend = Arc::new(SnapshotReportingBackend::new(playing(2_000)));
+        let ctrl = PlaybackController::new(host, backend.clone(), db);
+        ctrl.play_track(sample_track("1", 100_000), None, None)
+            .await
+            .unwrap();
+        ctrl.tick_monitor().await;
+
+        backend.set_snapshot(playing(3_000));
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        let synced = ctrl.sync_state().await.unwrap();
+        assert_eq!(synced.position_ms, 3_000);
+    }
+
+    #[tokio::test]
+    async fn sync_state_discards_snapshot_when_generation_changes_mid_read() {
+        let db = Arc::new(Database::open_in_memory().unwrap());
+        let host = Arc::new(PluginHost::new(Arc::clone(&db)));
+        host.register(Arc::new(DummyResolver {
+            manifest: dummy_manifest(),
+            related: Vec::new(),
+        }))
+        .unwrap();
+
+        let backend = Arc::new(GatedSnapshotBackend {
+            snapshot: BackendPlaybackSnapshot {
+                position_ms: 5_000,
+                duration_ms: 100_000,
+                is_playing: true,
+                ..Default::default()
+            },
+            loads: std::sync::atomic::AtomicUsize::new(0),
+            armed: std::sync::atomic::AtomicBool::new(false),
+            entered: tokio::sync::Notify::new(),
+            release: tokio::sync::Notify::new(),
+        });
+        let ctrl = PlaybackController::new(host, backend.clone(), db);
+        ctrl.play_track(sample_track("1", 100_000), None, None)
+            .await
+            .unwrap();
+        let before = ctrl.get_state().unwrap().position_ms;
+
+        backend
+            .armed
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let bump = async {
+            backend.entered.notified().await;
+            // A newer play request starts while the sync's snapshot is in flight.
+            ctrl.play_generation.fetch_add(1, Ordering::SeqCst);
+            backend.release.notify_one();
+        };
+        let (synced, ()) = tokio::join!(ctrl.sync_state(), bump);
+
+        assert_eq!(synced.unwrap().position_ms, before);
+        assert!(ctrl.last_backend_sync.read().unwrap().is_none());
     }
 
     #[tokio::test]
@@ -4821,20 +5040,16 @@ mod tests {
             }
         }
 
-        struct Fail403TwiceBackend {
+        struct Always403Backend {
             loads: AtomicUsize,
         }
         #[async_trait]
-        impl AudioBackend for Fail403TwiceBackend {
-            async fn load_and_play(&self, _track: &Track, stream: &AudioStream) -> AppResult<()> {
-                let n = self.loads.fetch_add(1, Ordering::SeqCst);
-                if n < 2 {
-                    return Err(AppError::Audio(
-                        "HTTP stream returned status 403 Forbidden".into(),
-                    ));
-                }
-                assert!(stream.url.ends_with("attempt-3.m4a"));
-                Ok(())
+        impl AudioBackend for Always403Backend {
+            async fn load_and_play(&self, _track: &Track, _stream: &AudioStream) -> AppResult<()> {
+                self.loads.fetch_add(1, Ordering::SeqCst);
+                Err(AppError::Audio(
+                    "HTTP stream returned status 403 Forbidden".into(),
+                ))
             }
             async fn pause(&self) -> AppResult<()> {
                 Ok(())
@@ -4862,7 +5077,7 @@ mod tests {
         });
         host.register(resolver.clone()).unwrap();
 
-        let backend = Arc::new(Fail403TwiceBackend {
+        let backend = Arc::new(Always403Backend {
             loads: AtomicUsize::new(0),
         });
         let ctrl = PlaybackController::new(host, backend.clone(), db);
@@ -4873,10 +5088,261 @@ mod tests {
             .unwrap_err();
         assert!(err.to_string().contains("403"));
         assert_eq!(ctrl.get_state().unwrap().status, PlaybackStatus::Error);
-        // One initial resolve + exactly one re-resolve after the first 403.
+        // One initial resolve + exactly one re-resolve after the first 403. A 403 on that fresh
+        // URL is retried on the same URL, not re-resolved, over the waits.
         assert_eq!(resolver.calls.load(Ordering::SeqCst), 2);
         assert_eq!(resolver.rejections.load(Ordering::SeqCst), 1);
-        assert_eq!(backend.loads.load(Ordering::SeqCst), 2);
+        assert_eq!(
+            backend.loads.load(Ordering::SeqCst),
+            2 + FRESH_URL_403_WAITS.len()
+        );
+    }
+
+    /// Decides one load from (track id, url, loads of that url so far, first load of that url).
+    type LoadRule = Box<dyn Fn(&str, &str, usize, Instant) -> AppResult<()> + Send + Sync>;
+
+    /// Mints a new URL on every resolve, like the real resolver does for YouTube.
+    struct UniqueUrlResolver {
+        manifest: PluginManifest,
+        resolved: std::sync::Mutex<Vec<String>>,
+    }
+    impl Plugin for UniqueUrlResolver {
+        fn manifest(&self) -> &PluginManifest {
+            &self.manifest
+        }
+        fn as_catalog(&self) -> Option<&dyn CatalogPlugin> {
+            None
+        }
+        fn as_stream_resolver(&self) -> Option<&dyn StreamResolverPlugin> {
+            Some(self)
+        }
+    }
+    #[async_trait]
+    impl StreamResolverPlugin for UniqueUrlResolver {
+        async fn resolve_stream(
+            &self,
+            track: &Track,
+            _quality: StreamQuality,
+        ) -> PluginResult<AudioStream> {
+            let n = {
+                let mut resolved = self.resolved.lock().unwrap();
+                resolved.push(track.id.clone());
+                resolved.len()
+            };
+            Ok(AudioStream {
+                url: format!("https://stream.invalid/{}/{n}.m4a", track.id),
+                mime_type: "audio/mp4".into(),
+                bitrate: 128,
+                expires_at: None,
+                headers: None,
+                resolver_plugin_id: self.manifest.id.clone(),
+                resolved_track_id: Some(track.id.clone()),
+            })
+        }
+    }
+
+    /// Records every load as (track id, url) and fails or passes it according to `rule`.
+    #[derive(Default)]
+    struct UrlRuleBackend {
+        rule: Option<LoadRule>,
+        loads: std::sync::Mutex<Vec<(String, String)>>,
+        seen: std::sync::Mutex<std::collections::HashMap<String, (Instant, usize)>>,
+    }
+    impl UrlRuleBackend {
+        fn with_rule(rule: LoadRule) -> Self {
+            Self {
+                rule: Some(rule),
+                ..Default::default()
+            }
+        }
+        fn loads_of(&self, track_id: &str) -> Vec<String> {
+            self.loads
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|(t, _)| t == track_id)
+                .map(|(_, url)| url.clone())
+                .collect()
+        }
+    }
+    #[async_trait]
+    impl AudioBackend for UrlRuleBackend {
+        async fn load_and_play(&self, track: &Track, stream: &AudioStream) -> AppResult<()> {
+            let (first, tries) = {
+                let mut seen = self.seen.lock().unwrap();
+                let entry = seen
+                    .entry(stream.url.clone())
+                    .or_insert((Instant::now(), 0));
+                entry.1 += 1;
+                *entry
+            };
+            self.loads
+                .lock()
+                .unwrap()
+                .push((track.id.clone(), stream.url.clone()));
+            match &self.rule {
+                Some(rule) => rule(&track.id, &stream.url, tries, first),
+                None => Ok(()),
+            }
+        }
+        async fn pause(&self) -> AppResult<()> {
+            Ok(())
+        }
+        async fn resume(&self) -> AppResult<()> {
+            Ok(())
+        }
+        async fn seek(&self, _position_ms: u64) -> AppResult<()> {
+            Ok(())
+        }
+        async fn set_volume(&self, _volume: f32) -> AppResult<()> {
+            Ok(())
+        }
+        async fn stop(&self) -> AppResult<()> {
+            Ok(())
+        }
+    }
+
+    fn url_rule_controller(
+        backend: UrlRuleBackend,
+    ) -> (
+        Arc<PlaybackController>,
+        Arc<UniqueUrlResolver>,
+        Arc<UrlRuleBackend>,
+    ) {
+        let db = Arc::new(Database::open_in_memory().unwrap());
+        let host = Arc::new(PluginHost::new(Arc::clone(&db)));
+        let resolver = Arc::new(UniqueUrlResolver {
+            manifest: dummy_manifest(),
+            resolved: std::sync::Mutex::new(Vec::new()),
+        });
+        host.register(resolver.clone()).unwrap();
+        let backend = Arc::new(backend);
+        let ctrl = Arc::new(PlaybackController::new(host, backend.clone(), db));
+        (ctrl, resolver, backend)
+    }
+
+    fn refused() -> AppResult<()> {
+        Err(AppError::Audio("HTTP stream returned status 403 Forbidden".into()))
+    }
+
+    #[tokio::test]
+    async fn freshly_picked_song_survives_a_brief_refusal_of_its_new_url() {
+        // YouTube refuses a new URL for a few seconds, then accepts it.
+        let (ctrl, resolver, backend) = url_rule_controller(UrlRuleBackend::with_rule(Box::new(
+            |track, _url, tries, first| {
+                if track == "picked" && tries <= 3 && first.elapsed() < Duration::from_millis(40)
+                {
+                    refused()
+                } else {
+                    Ok(())
+                }
+            },
+        )));
+        let picked = sample_track("picked", 180_000);
+        let st = ctrl
+            .play_track(picked.clone(), Some(vec![picked, sample_track("next", 180_000)]), None)
+            .await
+            .unwrap();
+        assert_eq!(st.status, PlaybackStatus::Playing);
+        assert_eq!(st.current_track.unwrap().id, "picked");
+        assert_eq!(resolver.resolved.lock().unwrap().iter().filter(|t| *t == "picked").count(), 2);
+        assert!(backend.loads_of("next").is_empty());
+    }
+
+    #[tokio::test]
+    async fn permanently_refused_song_still_auto_skips_to_the_next_one() {
+        let (ctrl, _resolver, backend) = url_rule_controller(UrlRuleBackend::with_rule(Box::new(
+            |track, _url, _tries, _first| {
+                if track == "picked" {
+                    refused()
+                } else {
+                    Ok(())
+                }
+            },
+        )));
+        let picked = sample_track("picked", 180_000);
+        let st = ctrl
+            .play_track(picked.clone(), Some(vec![picked, sample_track("next", 180_000)]), None)
+            .await
+            .unwrap();
+        assert_eq!(st.status, PlaybackStatus::Playing);
+        assert_eq!(current_id(&ctrl), "next");
+        // The first URL, then the fresh URL plus one load per wait.
+        assert_eq!(backend.loads_of("picked").len(), 2 + FRESH_URL_403_WAITS.len());
+    }
+
+    #[tokio::test]
+    async fn picking_another_song_during_the_refusal_wait_wins_without_a_skip() {
+        let (ctrl, _resolver, backend) = url_rule_controller(UrlRuleBackend::with_rule(Box::new(
+            |track, _url, _tries, _first| {
+                if track == "picked" {
+                    refused()
+                } else {
+                    Ok(())
+                }
+            },
+        )));
+        let picked = sample_track("picked", 180_000);
+        let queue = vec![picked.clone(), sample_track("next", 180_000)];
+        let old = tokio::spawn({
+            let ctrl = Arc::clone(&ctrl);
+            async move { ctrl.play_track(picked, Some(queue), None).await }
+        });
+        // Wait until the fresh URL has been refused, so the old request is in its wait.
+        while backend.loads_of("picked").len() < 2 {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        let newer = ctrl.play_at_index(1, None).await.unwrap();
+        assert_eq!(newer.current_track.unwrap().id, "next");
+        let old_state = old.await.unwrap().expect("superseded request must not error");
+        assert_eq!(old_state.current_track.unwrap().id, "next");
+        assert_eq!(current_id(&ctrl), "next");
+        assert_eq!(ctrl.get_state().unwrap().status, PlaybackStatus::Playing);
+        // Only the newer pick loaded "next": the old request did not auto-skip into it.
+        assert_eq!(backend.loads_of("next").len(), 1);
+    }
+
+    #[tokio::test]
+    async fn one_non_auth_load_failure_is_retried_with_a_fresh_url() {
+        let (ctrl, resolver, backend) = url_rule_controller(UrlRuleBackend::with_rule(Box::new(
+            |track, url, _tries, _first| {
+                if track == "picked" && url.ends_with("/1.m4a") {
+                    Err(AppError::Audio("timed out waiting for audio stream data".into()))
+                } else {
+                    Ok(())
+                }
+            },
+        )));
+        let picked = sample_track("picked", 180_000);
+        let st = ctrl
+            .play_track(picked.clone(), Some(vec![picked]), None)
+            .await
+            .unwrap();
+        assert_eq!(st.status, PlaybackStatus::Playing);
+        assert_eq!(resolver.resolved.lock().unwrap().len(), 2);
+        let urls = backend.loads_of("picked");
+        assert_eq!(urls.len(), 2);
+        assert_ne!(urls[0], urls[1]);
+    }
+
+    #[tokio::test]
+    async fn second_auth_recovery_attempt_keeps_the_cached_stream() {
+        let (ctrl, resolver, _backend) = url_rule_controller(UrlRuleBackend::default());
+        let picked = sample_track("picked", 180_000);
+        ctrl.play_track(picked.clone(), Some(vec![picked.clone()]), None)
+            .await
+            .unwrap();
+        assert_eq!(resolver.resolved.lock().unwrap().len(), 1);
+        let auth = "HTTP stream returned status 403 Forbidden";
+
+        // Attempt 1 evicts the cached URL and resolves again.
+        ctrl.handle_stream_failure(&picked, auth.into()).await;
+        assert_eq!(resolver.resolved.lock().unwrap().len(), 2);
+
+        // Attempt 2 reloads the same cached URL: no new resolve.
+        ctrl.handle_stream_failure(&picked, auth.into()).await;
+        assert_eq!(resolver.resolved.lock().unwrap().len(), 2);
+        assert_eq!(ctrl.get_state().unwrap().status, PlaybackStatus::Playing);
     }
 
     #[tokio::test]

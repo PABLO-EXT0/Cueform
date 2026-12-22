@@ -2,6 +2,12 @@ import { Film, Loader2, RefreshCw } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { usePlayerStore } from '../../stores/usePlayerStore';
 import { useSettingsStore } from '../../stores/useSettingsStore';
+import {
+  isPlaybackSeek,
+  withMultipartFormat,
+  withStartMs,
+  type PlaybackSyncSample,
+} from './videoSync';
 
 interface VideoStageProps {
   className?: string;
@@ -22,10 +28,14 @@ export function VideoStage({ className = '' }: VideoStageProps) {
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const lastSyncSampleRef = useRef<{ posMs: number; atMs: number }>({
+  const lastSyncSampleRef = useRef<PlaybackSyncSample & { sourceKey: string }>({
     posMs: 0,
     atMs: 0,
+    playing: false,
+    sourceKey: '',
   });
+  // Bumped when the playback position jumps (a seek); restarts the MJPEG stream at the new position.
+  const [mjpegRestartCount, setMjpegRestartCount] = useState(0);
   const [streamError, setStreamError] = useState<string | null>(null);
 
   const track = playback.currentTrack;
@@ -37,11 +47,24 @@ export function VideoStage({ className = '' }: VideoStageProps) {
   }, [videoInfo?.url]);
 
   useEffect(() => {
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const sourceKey = `${track?.id ?? ''}\n${videoInfo?.url ?? ''}`;
+    const prev = lastSyncSampleRef.current;
+    // Compare against the previous sample before overwriting it. A track or URL change is not a seek.
+    if (
+      videoInfo?.mode === 'mjpeg' &&
+      prev.sourceKey === sourceKey &&
+      isPlaybackSeek(prev, playback.positionMs, nowMs, playbackSpeed)
+    ) {
+      setMjpegRestartCount((count) => count + 1);
+    }
     lastSyncSampleRef.current = {
       posMs: playback.positionMs,
-      atMs: typeof performance !== 'undefined' ? performance.now() : Date.now(),
+      atMs: nowMs,
+      playing: isPlaying,
+      sourceKey,
     };
-  }, [playback.positionMs, playback.status]);
+  }, [playback.positionMs, playback.status, track?.id, videoInfo?.url]);
 
   // Linux WebKitGTK: decode MJPEG multipart stream via fetch() + ReadableStream onto <canvas>.
   useEffect(() => {
@@ -50,17 +73,7 @@ export function VideoStage({ className = '' }: VideoStageProps) {
     }
 
     const controller = new AbortController();
-    let streamUrl = videoInfo.url;
-    try {
-      const parsed = new URL(videoInfo.url);
-      parsed.searchParams.set(
-        'start_ms',
-        String(Math.max(0, Math.round(lastSyncSampleRef.current.posMs))),
-      );
-      streamUrl = parsed.toString();
-    } catch {
-      // Keep original URL if relative or malformed.
-    }
+    const streamUrl = withStartMs(videoInfo.url, lastSyncSampleRef.current.posMs);
 
     let cancelled = false;
     void (async () => {
@@ -154,7 +167,7 @@ export function VideoStage({ className = '' }: VideoStageProps) {
       cancelled = true;
       controller.abort();
     };
-  }, [videoInfo?.mode, videoInfo?.url, canDecodeCanvas, isPlaying]);
+  }, [videoInfo?.mode, videoInfo?.url, canDecodeCanvas, isPlaying, mjpegRestartCount]);
 
   // Synchronize <video> play/pause, rate, and extrapolated timecode without 1s seek thrashing.
   useEffect(() => {
@@ -271,7 +284,7 @@ export function VideoStage({ className = '' }: VideoStageProps) {
           />
         ) : (
           <img
-            src={videoInfo.url}
+            src={withMultipartFormat(videoInfo.url)}
             alt={`${track.title} video`}
             onError={() => setStreamError('Video feed disconnected')}
             className="h-full w-full object-contain"
