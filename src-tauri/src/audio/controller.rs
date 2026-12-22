@@ -4159,6 +4159,32 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn resume_check_leaves_a_pending_skip_queued() {
+        let db = Arc::new(Database::open_in_memory().unwrap());
+        let host = Arc::new(PluginHost::new(Arc::clone(&db)));
+        host.register(Arc::new(DummyResolver {
+            manifest: dummy_manifest(),
+            related: Vec::new(),
+        }))
+        .unwrap();
+        let backend = Arc::new(SnapshotReportingBackend::new(BackendPlaybackSnapshot {
+            pending_action: Some("next".into()),
+            ..Default::default()
+        }));
+        let ctrl = PlaybackController::new(host, Arc::clone(&backend) as Arc<dyn AudioBackend>, db);
+        ctrl.play_track(sample_track("1", 10_000), None, None)
+            .await
+            .unwrap();
+        ctrl.state.write().unwrap().status = PlaybackStatus::Paused;
+        ctrl.user_paused.store(true, Ordering::SeqCst);
+
+        ctrl.toggle_play_pause().await.unwrap();
+
+        let pending = backend.snapshot.read().unwrap().pending_action.clone();
+        assert_eq!(pending.as_deref(), Some("next"));
+    }
+
+    #[tokio::test]
     async fn simulated_backend_and_sync_state_update_position() {
         let backend = SimulatedAudioBackend::default();
         let track = sample_track("1", 10_000);
