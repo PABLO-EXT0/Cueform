@@ -38,6 +38,8 @@ struct Manifest {
     settings: HashMap<String, SyncedSetting>,
     history: Vec<(Track, i64, i64)>,
     searches: Vec<(String, i64)>,
+    #[serde(default)]
+    listens: Vec<(String, String, i64, i64)>,
     albums: Vec<agmusic_plugin_api::Album>,
     artists: Vec<agmusic_plugin_api::Artist>,
     offline_playlists: Vec<OfflinePlaylist>,
@@ -86,6 +88,7 @@ fn export(db: &Database, file: File, downloads: &Path, eq: Option<[f64; 5]>) -> 
             .collect(),
         history: db.transfer_history()?,
         searches: db.transfer_searches()?,
+        listens: db.transfer_listens()?,
         albums: db.list_saved_albums()?,
         artists: db.list_saved_artists()?,
         offline_playlists: db.list_offline_playlists()?,
@@ -250,7 +253,12 @@ fn import(db: &Database, file: File, downloads: &Path) -> Result<String> {
         }
     }
     let summary = db.import_library_backup(&manifest.library)?;
-    db.merge_transfer_extras(&manifest.history, &manifest.albums, &manifest.artists)?;
+    db.merge_transfer_extras(
+        &manifest.history,
+        &manifest.listens,
+        &manifest.albums,
+        &manifest.artists,
+    )?;
     let existing: std::collections::HashSet<_> = db
         .list_offline_playlists()?
         .into_iter()

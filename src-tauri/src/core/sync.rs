@@ -87,10 +87,21 @@ pub struct MergeOutcome {
     pub merged: CloudSyncPayload,
     pub playlists_to_upsert_locally: Vec<SyncedPlaylist>,
     pub playlists_to_delete_locally: Vec<(String, i64)>,
+    pub playlists_to_adopt_locally: Vec<PlaylistAdoption>,
     pub likes_to_add_locally: Vec<SyncedLikedTrack>,
     pub likes_to_remove_locally: Vec<DeletedLikeEntry>,
     pub missing_local_downloads: Vec<Track>,
     pub settings_to_apply_locally: HashMap<String, SyncedSetting>,
+}
+
+/// A local playlist taking over the ID of its same-named twin made on another device.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlaylistAdoption {
+    pub local: SyncedPlaylist,
+    pub remote: SyncedPlaylist,
+    pub merged: SyncedPlaylist,
+    /// Tombstone time of the local ID.
+    pub replaced_at: i64,
 }
 
 /// Synchronizes playlists, liked tracks, and cross-device downloads via the user's private GitHub Gist.
@@ -315,6 +326,7 @@ impl CloudSyncManager {
                 merged: local.clone(),
                 playlists_to_upsert_locally: Vec::new(),
                 playlists_to_delete_locally: Vec::new(),
+                playlists_to_adopt_locally: Vec::new(),
                 likes_to_add_locally: Vec::new(),
                 likes_to_remove_locally: Vec::new(),
                 missing_local_downloads: Vec::new(),
@@ -374,24 +386,17 @@ impl CloudSyncManager {
                 playlists_updated = playlists_updated.saturating_add(1);
             }
         }
-        // Playlists also match by title, so a remote twin must not bring back one just deleted.
-        let tombstones = self.db.list_deleted_playlist_tombstones()?;
-        let removed_titles: HashMap<String, i64> = local
-            .playlists
-            .iter()
-            .filter_map(|p| {
-                let t = tombstones.iter().find(|t| t.id == p.id)?;
-                Some((p.title.trim().to_ascii_lowercase(), t.deleted_at))
-            })
-            .collect();
-        for pl in &outcome.playlists_to_upsert_locally {
-            let twin_removed = removed_titles
-                .get(&pl.title.trim().to_ascii_lowercase())
-                .is_some_and(|&deleted_at| deleted_at >= pl.updated_at);
-            if twin_removed && !local.playlists.iter().any(|p| p.id == pl.id) {
-                self.db.record_deleted_playlist_tombstone(&pl.id)?;
-                continue;
+        for adoption in &outcome.playlists_to_adopt_locally {
+            if self.db.adopt_synced_playlist(
+                &adoption.local,
+                &adoption.remote,
+                &adoption.merged,
+                adoption.replaced_at,
+            )? {
+                playlists_updated = playlists_updated.saturating_add(1);
             }
+        }
+        for pl in &outcome.playlists_to_upsert_locally {
             if self.db.upsert_synced_playlist(pl)? {
                 playlists_updated = playlists_updated.saturating_add(1);
             }
@@ -436,7 +441,12 @@ impl CloudSyncManager {
                     && e.track_id == track.id
                     && e.deleted_at >= wanted_at
             });
-            if removed {
+            // A download paused here is the user's choice, not a missing one.
+            let paused = self
+                .db
+                .get_download(&track.plugin_id, &track.id)?
+                .is_some_and(|d| d.status == "paused");
+            if removed || paused {
                 continue;
             }
             match self.downloads.download_track(track.clone(), None).await {
@@ -785,44 +795,104 @@ pub fn merge_sync_payloads(
             .or_insert(entry.deleted_at);
     }
 
-    // 2. Merge playlists by ID (falling back to case-insensitive title match).
+    // 2. Merge playlists by ID, pairing same-named playlists made separately on two devices.
+    let title_of = |p: &SyncedPlaylist| p.title.trim().to_ascii_lowercase();
+    let live = |p: &SyncedPlaylist, tombstones: &HashMap<String, i64>| {
+        !tombstones.get(&p.id).is_some_and(|&at| at > p.updated_at)
+    };
+    let local_ids: HashSet<&str> = local.playlists.iter().map(|p| p.id.as_str()).collect();
+    let remote_ids: HashSet<&str> = remote.playlists.iter().map(|p| p.id.as_str()).collect();
     let mut merged_playlists: Vec<SyncedPlaylist> = local.playlists.clone();
+    let mut adoptions: Vec<PlaylistAdoption> = Vec::new();
     for r_pl in &remote.playlists {
-        let r_norm = r_pl.title.trim().to_ascii_lowercase();
-        let existing_idx = merged_playlists
-            .iter()
-            .position(|l| l.id == r_pl.id)
-            .or_else(|| {
-                merged_playlists
+        if let Some(idx) = merged_playlists.iter().position(|l| l.id == r_pl.id) {
+            let l_pl = &mut merged_playlists[idx];
+            if r_pl.updated_at > l_pl.updated_at {
+                *l_pl = r_pl.clone();
+            } else if r_pl.updated_at == l_pl.updated_at {
+                let mut seen: HashSet<(String, String)> = l_pl
+                    .tracks
                     .iter()
-                    .position(|l| l.title.trim().to_ascii_lowercase() == r_norm)
-            });
-
-        match existing_idx {
-            Some(idx) => {
-                let l_pl = &mut merged_playlists[idx];
-                if r_pl.updated_at > l_pl.updated_at {
-                    *l_pl = r_pl.clone();
-                } else if r_pl.updated_at == l_pl.updated_at {
-                    let mut seen: HashSet<(String, String)> = l_pl
-                        .tracks
-                        .iter()
-                        .map(|t| (t.plugin_id.clone(), t.id.clone()))
-                        .collect();
-                    for t in &r_pl.tracks {
-                        if seen.insert((t.plugin_id.clone(), t.id.clone())) {
-                            l_pl.tracks.push(t.clone());
-                        }
+                    .map(|t| (t.plugin_id.clone(), t.id.clone()))
+                    .collect();
+                for t in &r_pl.tracks {
+                    if seen.insert((t.plugin_id.clone(), t.id.clone())) {
+                        l_pl.tracks.push(t.clone());
                     }
                 }
             }
-            None => merged_playlists.push(r_pl.clone()),
+            continue;
         }
+
+        // Only an unambiguous pair: one playlist of that name on each side, and neither side has
+        // seen the other's. Anything else is two playlists the user keeps on purpose.
+        let title = title_of(r_pl);
+        let named = |list: &[SyncedPlaylist]| {
+            list.iter()
+                .filter(|p| live(p, &playlist_tombstones) && title_of(p) == title)
+                .count()
+        };
+        let twin = (!title.is_empty()
+            && !local_ids.contains(r_pl.id.as_str())
+            && live(r_pl, &playlist_tombstones)
+            && named(&local.playlists) == 1
+            && named(&remote.playlists) == 1)
+            .then(|| {
+                merged_playlists.iter().position(|l| {
+                    title_of(l) == title
+                        && live(l, &playlist_tombstones)
+                        && local_ids.contains(l.id.as_str())
+                        && !remote_ids.contains(l.id.as_str())
+                })
+            })
+            .flatten();
+        let Some(idx) = twin else {
+            merged_playlists.push(r_pl.clone());
+            continue;
+        };
+
+        // The gist's ID wins, and both sets of songs are kept.
+        let l_pl = merged_playlists[idx].clone();
+        let (newer, older) = if r_pl.updated_at >= l_pl.updated_at {
+            (r_pl, &l_pl)
+        } else {
+            (&l_pl, r_pl)
+        };
+        let mut merged = newer.clone();
+        let have: HashSet<(String, String)> = merged
+            .tracks
+            .iter()
+            .map(|t| (t.plugin_id.clone(), t.id.clone()))
+            .collect();
+        merged.tracks.extend(
+            older
+                .tracks
+                .iter()
+                .filter(|t| !have.contains(&(t.plugin_id.clone(), t.id.clone())))
+                .cloned(),
+        );
+        merged.id = r_pl.id.clone();
+        merged.description = merged.description.or_else(|| older.description.clone());
+        merged.artwork_url = merged.artwork_url.or_else(|| older.artwork_url.clone());
+        // Newer than the old ID's removal, which older versions compare by title.
+        let replaced_at = now_ts.max(l_pl.updated_at + 1);
+        merged.updated_at = (replaced_at + 1).max(r_pl.updated_at + 1);
+        merged_playlists[idx] = merged.clone();
+        adoptions.push(PlaylistAdoption {
+            local: l_pl,
+            remote: r_pl.clone(),
+            merged,
+            replaced_at,
+        });
     }
 
     let mut playlists_to_delete_locally = Vec::new();
     for (&ref del_id, &del_at) in &playlist_tombstones {
         playlists_to_delete_locally.push((del_id.clone(), del_at));
+    }
+    for adoption in &adoptions {
+        playlist_tombstones.insert(adoption.local.id.clone(), adoption.replaced_at);
+        playlists_to_delete_locally.retain(|(id, _)| id != &adoption.local.id);
     }
 
     merged_playlists.retain(|pl| {
@@ -840,10 +910,11 @@ pub fn merge_sync_payloads(
     let playlists_to_upsert_locally: Vec<SyncedPlaylist> = merged_playlists
         .iter()
         .filter(|pl| {
-            local_playlist_map
-                .get(pl.id.as_str())
-                .map(|l| *l != *pl)
-                .unwrap_or(true)
+            !adoptions.iter().any(|a| a.merged.id == pl.id)
+                && local_playlist_map
+                    .get(pl.id.as_str())
+                    .map(|l| *l != *pl)
+                    .unwrap_or(true)
         })
         .cloned()
         .collect();
@@ -1055,6 +1126,7 @@ pub fn merge_sync_payloads(
         },
         playlists_to_upsert_locally,
         playlists_to_delete_locally,
+        playlists_to_adopt_locally: adoptions,
         likes_to_add_locally,
         likes_to_remove_locally,
         missing_local_downloads,
@@ -1352,6 +1424,108 @@ mod tests {
         fn has_secret(&self, _key: &str) -> AppResult<bool> {
             Ok(false)
         }
+    }
+
+    fn playlist(id: &str, title: &str, songs: &[&str], updated_at: i64) -> SyncedPlaylist {
+        SyncedPlaylist {
+            id: id.into(),
+            title: title.into(),
+            description: None,
+            artwork_url: None,
+            updated_at,
+            tracks: songs.iter().map(|s| track(s)).collect(),
+        }
+    }
+
+    fn payload(playlists: Vec<SyncedPlaylist>) -> CloudSyncPayload {
+        serde_json::from_value(serde_json::json!({
+            "version": 1, "updatedAt": 0, "deviceId": "d",
+            "playlists": playlists,
+        }))
+        .unwrap()
+    }
+
+    fn song_ids(p: &SyncedPlaylist) -> Vec<&str> {
+        let mut ids: Vec<&str> = p.tracks.iter().map(|t| t.id.as_str()).collect();
+        ids.sort_unstable();
+        ids
+    }
+
+    #[test]
+    fn same_named_playlists_from_two_devices_become_one_with_every_song() {
+        let now = Utc::now().timestamp();
+        let local = payload(vec![playlist("mine", "Gym", &["a", "b"], now - 100)]);
+        let remote = payload(vec![playlist("theirs", "gym ", &["b", "c"], now - 50)]);
+
+        let out = merge_sync_payloads(&local, &remote, now);
+
+        assert_eq!(out.merged.playlists.len(), 1);
+        assert_eq!(out.merged.playlists[0].id, "theirs");
+        assert_eq!(song_ids(&out.merged.playlists[0]), ["a", "b", "c"]);
+        assert!(out.merged.deleted_playlist_ids.iter().any(|e| e.id == "mine"));
+
+        // This device ends up with exactly that, and the next pass changes nothing.
+        let db = Arc::new(Database::open_in_memory().unwrap());
+        db.upsert_synced_playlist(&local.playlists[0]).unwrap();
+        for a in &out.playlists_to_adopt_locally {
+            assert!(db
+                .adopt_synced_playlist(&a.local, &a.remote, &a.merged, a.replaced_at)
+                .unwrap());
+        }
+        assert_eq!(db.export_sync_playlists().unwrap(), out.merged.playlists);
+        let again = merge_sync_payloads(&out.merged, &out.merged, now + 1);
+        assert!(again.playlists_to_adopt_locally.is_empty());
+        assert!(again.playlists_to_upsert_locally.is_empty());
+    }
+
+    #[test]
+    fn playlists_kept_apart_on_one_device_are_not_merged() {
+        let now = Utc::now().timestamp();
+        let two = vec![
+            playlist("one", "Mix", &["a"], now - 100),
+            playlist("two", "Mix", &["b"], now - 90),
+        ];
+        for (local, remote) in [
+            (payload(two.clone()), payload(vec![playlist("three", "Mix", &["c"], now - 50)])),
+            (payload(vec![playlist("three", "Mix", &["c"], now - 50)]), payload(two.clone())),
+        ] {
+            let out = merge_sync_payloads(&local, &remote, now);
+            assert!(out.playlists_to_adopt_locally.is_empty());
+            assert_eq!(out.merged.playlists.len(), 3);
+        }
+        // Both already known to both sides: two playlists, not one.
+        let out = merge_sync_payloads(&payload(two.clone()), &payload(two), now);
+        assert_eq!(out.merged.playlists.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn sync_leaves_a_paused_download_paused() {
+        let dir = std::env::temp_dir().join(format!("cueform-sync-paused-{}", Uuid::new_v4()));
+        let db = Arc::new(Database::open_in_memory().unwrap());
+        let host = Arc::new(crate::plugins::PluginHost::new(Arc::clone(&db)));
+        let downloads =
+            Arc::new(DownloadManager::new(Arc::clone(&db), host, dir.clone()).unwrap());
+        let manager =
+            CloudSyncManager::new(Arc::clone(&db), Arc::new(NoSecrets), downloads).unwrap();
+        let song = track("dl");
+        db.upsert_track(&song).unwrap();
+        db.upsert_download(&song, "", "", 0, 10, 100, "paused", None)
+            .unwrap();
+
+        let local = manager.build_local_payload().unwrap();
+        let mut remote = local.clone();
+        remote.desired_downloads = vec![SyncedDownload {
+            track: song.clone(),
+            updated_at: Utc::now().timestamp(),
+        }];
+        let outcome = merge_sync_payloads(&local, &remote, Utc::now().timestamp());
+
+        assert_eq!(manager.queue_synced_downloads(&outcome).await.unwrap(), 0);
+        assert_eq!(
+            db.get_download("ytmusic", "dl").unwrap().unwrap().status,
+            "paused"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
