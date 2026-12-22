@@ -188,14 +188,24 @@ impl HostBackend for AppHostBackend {
 
     fn get_secret(&self, plugin_id: &str, key: &str) -> Result<Option<String>, String> {
         match &self.secrets {
-            Some(s) => s.get_secret(&Self::secret_key(plugin_id, key)).map_err(|e| e.to_string()),
+            Some(s) => {
+                let value = s.get_secret(&Self::secret_key(plugin_id, key)).map_err(|e| e.to_string())?;
+                if value.is_some() {
+                    crate::plugins::data::note_secret_key(&self.db, plugin_id, key);
+                }
+                Ok(value)
+            }
             None => Ok(None),
         }
     }
 
     fn set_secret(&self, plugin_id: &str, key: &str, value: &str) -> Result<(), String> {
         match &self.secrets {
-            Some(s) => s.set_secret(&Self::secret_key(plugin_id, key), value).map_err(|e| e.to_string()),
+            Some(s) => {
+                // Recorded first, so a stored secret is never one uninstall cannot find.
+                crate::plugins::data::note_secret_key(&self.db, plugin_id, key);
+                s.set_secret(&Self::secret_key(plugin_id, key), value).map_err(|e| e.to_string())
+            }
             None => Err("no secret store available".into()),
         }
     }

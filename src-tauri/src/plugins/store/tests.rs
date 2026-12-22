@@ -235,3 +235,45 @@ async fn installed_copy_of_a_builtin_leaves_the_builtin_registered() {
     assert!(!root.join("mock").exists());
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// Secrets, settings and tokens go on uninstall, and only then.
+#[tokio::test]
+async fn uninstall_removes_the_plugins_data_and_nothing_else() {
+    use crate::core::{Database, MemorySecretStore, SecretStore};
+    use crate::plugins::js::{AppHostBackend, HostBackend};
+    use std::sync::Arc;
+
+    let root = tmp("purge");
+    let db = Arc::new(Database::open_in_memory().unwrap());
+    let secrets: Arc<dyn SecretStore> = Arc::new(MemorySecretStore::new());
+    let backend = AppHostBackend::new(db.clone(), Some(secrets.clone()), tokio::runtime::Handle::current()).unwrap();
+    let oauth = Arc::new(crate::plugins::oauth::OAuthManager::new(db.clone(), secrets.clone()).unwrap());
+
+    let (staging, _) = install::stage(&root, "p", "1.0.0", &plugin_zip("p", "1.0.0")).unwrap();
+    install::swap_in(&root, "p", &staging).unwrap();
+    for id in ["p", "p.other"] {
+        backend.set_secret(id, "token", "t").unwrap();
+        db.set_setting(&format!("plugin:{id}:clientId"), "c").unwrap();
+        secrets.set_secret(&format!("oauth:{id}:refresh_token"), "r").unwrap();
+    }
+    secrets.set_secret("ytmusic_cookie", "y").unwrap();
+
+    // An update swaps the directory and keeps everything.
+    let (staging, _) = install::stage(&root, "p", "2.0.0", &plugin_zip("p", "2.0.0")).unwrap();
+    install::swap_in(&root, "p", &staging).unwrap();
+    assert!(secrets.has_secret("plugin:p:token").unwrap());
+
+    let svc = super::StoreService::new(db.clone(), root.clone(), "0.1.0")
+        .unwrap()
+        .with_plugin_secrets(secrets.clone(), oauth);
+    svc.uninstall("p").await.unwrap();
+
+    assert!(!secrets.has_secret("plugin:p:token").unwrap());
+    assert!(!secrets.has_secret("oauth:p:refresh_token").unwrap());
+    assert_eq!(db.get_setting("plugin:p:clientId").unwrap(), None);
+    assert!(secrets.has_secret("plugin:p.other:token").unwrap());
+    assert!(secrets.has_secret("oauth:p.other:refresh_token").unwrap());
+    assert!(secrets.has_secret("ytmusic_cookie").unwrap());
+    assert_eq!(db.get_setting("plugin:p.other:clientId").unwrap().as_deref(), Some("c"));
+    let _ = std::fs::remove_dir_all(&root);
+}

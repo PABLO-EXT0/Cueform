@@ -17,8 +17,10 @@ use super::{
     DEFAULT_REGISTRY_URL, SETTING_AUTO_UPDATE_PREFIX, SETTING_INSTALLED, SETTING_REPOS,
     UPDATE_CHECK_INTERVAL_SECS,
 };
-use crate::core::Database;
+use crate::core::{Database, SecretStore};
 use crate::error::{AppError, AppResult};
+use crate::plugins::data;
+use crate::plugins::oauth::OAuthManager;
 
 /// Install-time policy: the caller must have approved exactly the permissions the registry
 /// entry declares, and an id installed from one repo cannot be replaced from another.
@@ -52,6 +54,8 @@ pub struct StoreService {
     client: Client,
     /// Optional live host + JS backend for hot-reloading plugins without restart.
     live: Option<(Arc<crate::plugins::PluginHost>, Arc<dyn crate::plugins::js::HostBackend>)>,
+    secrets: Option<Arc<dyn SecretStore>>,
+    oauth: Option<Arc<OAuthManager>>,
     /// Serializes install/update/rollback/uninstall.
     lock: tokio::sync::Mutex<()>,
 }
@@ -74,6 +78,8 @@ impl StoreService {
             app_version: app_version.to_string(),
             client,
             live: None,
+            secrets: None,
+            oauth: None,
             lock: tokio::sync::Mutex::new(()),
         })
     }
@@ -85,6 +91,17 @@ impl StoreService {
         backend: Arc<dyn crate::plugins::js::HostBackend>,
     ) -> Self {
         self.live = Some((host, backend));
+        self
+    }
+
+    /// Where uninstall finds the plugin's secrets and sign-in.
+    pub fn with_plugin_secrets(
+        mut self,
+        secrets: Arc<dyn SecretStore>,
+        oauth: Arc<OAuthManager>,
+    ) -> Self {
+        self.secrets = Some(secrets);
+        self.oauth = Some(oauth);
         self
     }
 
@@ -412,12 +429,28 @@ impl StoreService {
 
     pub async fn uninstall(&self, id: &str) -> AppResult<()> {
         let _g = self.lock.lock().await;
+        install::validate_id(id)?;
+        let manifests: Vec<_> = [
+            install::live_dir(&self.plugins_dir, id),
+            install::prev_dir(&self.plugins_dir, id),
+        ]
+        .iter()
+        .filter_map(|dir| install::read_manifest_at(dir).ok())
+        .collect();
+        let was_present = install::live_dir(&self.plugins_dir, id).exists();
         install::remove(&self.plugins_dir, id)?;
         let mut map = self.installed()?;
-        map.remove(id);
+        let was_installed = map.remove(id).is_some() || was_present;
         self.save_installed(&map)?;
         let _ = self.db.delete_setting(&format!("{SETTING_AUTO_UPDATE_PREFIX}{id}"));
         self.hot_unload(id);
+        // An old third-party copy of a built-in must not take the built-in's data with it.
+        if was_installed && !install::is_reserved_id(id) {
+            if let Some(oauth) = &self.oauth {
+                oauth.forget(id);
+            }
+            data::purge(&self.db, self.secrets.as_deref(), id, &manifests)?;
+        }
         Ok(())
     }
 

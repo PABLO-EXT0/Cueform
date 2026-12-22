@@ -701,6 +701,16 @@ impl Database {
         Ok(())
     }
 
+    /// Deletes every setting whose key starts with `prefix` (used when a plugin is uninstalled).
+    pub fn delete_settings_with_prefix(&self, prefix: &str) -> AppResult<()> {
+        let conn = self.lock_conn()?;
+        conn.execute(
+            "DELETE FROM settings WHERE substr(key, 1, length(?1)) = ?1",
+            params![prefix],
+        )?;
+        Ok(())
+    }
+
     /// Returns all syncable user settings with timestamps (excluding local/per-device `cloud_sync_*` keys).
     pub fn list_syncable_settings(&self) -> AppResult<HashMap<String, SyncedSetting>> {
         let conn = self.lock_conn()?;

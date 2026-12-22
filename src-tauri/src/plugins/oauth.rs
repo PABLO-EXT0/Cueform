@@ -289,6 +289,14 @@ impl OAuthManager {
         }
     }
 
+    /// Signs out and drops the plugin's configuration; for uninstall.
+    pub fn forget(&self, plugin_id: &str) {
+        self.sign_out(plugin_id);
+        if let Ok(mut g) = self.configs.write() {
+            g.remove(plugin_id);
+        }
+    }
+
     fn cancel_pending(&self, plugin_id: &str) {
         if let Some(p) = self.pending.lock().ok().and_then(|mut g| g.remove(plugin_id)) {
             if let Some(t) = p.task {
