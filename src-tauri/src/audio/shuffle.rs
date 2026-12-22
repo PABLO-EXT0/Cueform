@@ -46,6 +46,18 @@ pub(super) fn removed(order: &mut Vec<u32>, at: usize) {
     }
 }
 
+/// Gives the song at queue index `at`, so far last in the original order, the place `rank`.
+pub(super) fn restore_rank(order: &mut [u32], at: usize, rank: u32) {
+    let last = order.len().saturating_sub(1) as u32;
+    if order.get(at) != Some(&last) || rank > last {
+        return;
+    }
+    for r in order.iter_mut().filter(|r| **r >= rank) {
+        *r += 1;
+    }
+    order[at] = rank;
+}
+
 /// Records a manual move; the song keeps its place in the original order.
 pub(super) fn moved(order: &mut Vec<u32>, from: usize, to: usize) {
     if from < order.len() && to < order.len() {
