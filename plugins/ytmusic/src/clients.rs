@@ -1,7 +1,7 @@
 //! InnerTube `/player` client profiles: built-in table plus an optional remote
 //! `yt-clients.json` override that can be updated without shipping a new app build.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
@@ -53,6 +53,7 @@ struct ClientsFile {
     clients: Vec<PlayerClientProfile>,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn builtin(
     client_id: &str,
     name: &str,
