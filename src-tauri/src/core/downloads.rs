@@ -246,7 +246,7 @@ impl DownloadManager {
                 let final_path = PathBuf::from(&existing.file_path);
                 let part_path = part_path_for(&final_path);
                 // Only a completed row owns its final name; otherwise it may be another song's file.
-                if existing.status == "completed" {
+                if existing.status == "completed" && !self.newer_row_owns(&existing)? {
                     let _ = tokio::fs::remove_file(&final_path).await;
                 }
                 let _ = tokio::fs::remove_file(&part_path).await;
@@ -280,6 +280,17 @@ impl DownloadManager {
             true,
         );
         Ok(())
+    }
+
+    /// Whether the file under `item`'s path now belongs to another song: one that took the name
+    /// after this file was removed outside the app.
+    fn newer_row_owns(&self, item: &DownloadItem) -> AppResult<bool> {
+        Ok(self.db.list_downloads()?.iter().any(|other| {
+            (&other.track.plugin_id, &other.track.id) != (&item.track.plugin_id, &item.track.id)
+                && other.status == "completed"
+                && other.file_path == item.file_path
+                && other.downloaded_at >= item.downloaded_at
+        }))
     }
 
     /// Pauses all queued or active downloads while preserving `.part` files for later resume.
@@ -840,8 +851,9 @@ async fn run_download_task(
             // The readable name is chosen only once the file is complete. Until then the row and
             // the partial file use a name that belongs to this song alone.
             let staging_path = ctx.downloads_dir.join(format!(
-                "{}.{ext}",
-                staging_stem(&track.plugin_id, &track.id)
+                "{}.{}.{ext}",
+                staging_stem(&track.plugin_id, &track.id),
+                encode_tag(&stream)
             ));
             let part_path = part_path_for(&staging_path);
 
@@ -1603,9 +1615,38 @@ fn part_path_for(final_path: &Path) -> PathBuf {
 /// Stem of a song's in-progress file, unique per plugin id and track id. Partial files named after
 /// the readable title (older versions) are never resumed: they may hold another song's bytes.
 fn staging_stem(plugin_id: &str, track_id: &str) -> String {
-    let digest = Sha256::digest(format!("{plugin_id}\0{track_id}").as_bytes());
-    let hex: String = digest.iter().take(16).map(|b| format!("{b:02x}")).collect();
-    format!("dl-{hex}")
+    format!("dl-{}", short_hash(&format!("{plugin_id}\0{track_id}")))
+}
+
+fn short_hash(input: &str) -> String {
+    let digest = Sha256::digest(input.as_bytes());
+    digest.iter().take(16).map(|b| format!("{b:02x}")).collect()
+}
+
+/// Tells encodes of one song apart, so a partial file is only continued with the same bytes.
+/// Only what stays the same when a URL is re-resolved goes in.
+fn encode_tag(stream: &AudioStream) -> String {
+    let googlevideo = Url::parse(&stream.url)
+        .ok()
+        .filter(|url| url.host_str().is_some_and(|h| h.contains("googlevideo.com")));
+    if let Some(url) = googlevideo {
+        let param = |name: &str| {
+            url.query_pairs()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| value.into_owned())
+        };
+        if let (Some(itag), Some(clen)) = (param("itag"), param("clen")) {
+            let lmt = param("lmt").unwrap_or_default();
+            return short_hash(&format!("{itag}\0{clen}\0{lmt}"));
+        }
+    }
+    short_hash(&format!(
+        "{}\0{}\0{}\0{}",
+        stream.mime_type,
+        stream.bitrate,
+        stream.resolver_plugin_id,
+        stream.resolved_track_id.as_deref().unwrap_or("")
+    ))
 }
 
 /// Held while a readable name is picked and taken, so two songs cannot pick the same one.
@@ -2670,5 +2711,162 @@ ERROR: network error: HTTP 500 Internal Server Error";
 
         assert!(shared.exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn encode_tag_follows_the_encode_not_the_url() {
+        let stream = |url: &str, bitrate| AudioStream {
+            url: url.into(),
+            mime_type: "audio/webm".into(),
+            bitrate,
+            expires_at: None,
+            headers: None,
+            resolver_plugin_id: "ytmusic".into(),
+            resolved_track_id: None,
+        };
+        let gv = "https://a.googlevideo.com/v?itag=251&clen=10&lmt=1&sig=x";
+        let again = "https://b.googlevideo.com/v?itag=251&clen=10&lmt=1&sig=y";
+        assert_eq!(encode_tag(&stream(gv, 160)), encode_tag(&stream(again, 128)));
+        for other in ["itag=250&clen=10&lmt=1", "itag=251&clen=11&lmt=1", "itag=251&clen=10&lmt=2"] {
+            let url = format!("https://a.googlevideo.com/v?{other}");
+            assert_ne!(encode_tag(&stream(gv, 160)), encode_tag(&stream(&url, 160)), "{other}");
+        }
+        let plain = "https://cdn.example.com/a";
+        assert_eq!(encode_tag(&stream(plain, 128)), encode_tag(&stream(plain, 128)));
+        assert_ne!(encode_tag(&stream(plain, 128)), encode_tag(&stream(plain, 256)));
+    }
+
+    #[tokio::test]
+    async fn part_file_is_resumed_only_for_the_same_encode() {
+        struct QualityPlugin {
+            manifest: PluginManifest,
+            addr: std::net::SocketAddr,
+        }
+
+        #[async_trait]
+        impl Plugin for QualityPlugin {
+            fn manifest(&self) -> &PluginManifest {
+                &self.manifest
+            }
+
+            fn as_stream_resolver(&self) -> Option<&dyn StreamResolverPlugin> {
+                Some(self)
+            }
+        }
+
+        #[async_trait]
+        impl StreamResolverPlugin for QualityPlugin {
+            async fn resolve_stream(
+                &self,
+                _track: &Track,
+                quality: StreamQuality,
+            ) -> PluginResult<AudioStream> {
+                Ok(quality_stream(self.addr, quality))
+            }
+        }
+
+        fn quality_stream(addr: std::net::SocketAddr, quality: StreamQuality) -> AudioStream {
+            AudioStream {
+                url: format!("http://{addr}/track"),
+                mime_type: "audio/mp4".into(),
+                bitrate: if quality == StreamQuality::Low { 64 } else { 256 },
+                expires_at: None,
+                headers: None,
+                resolver_plugin_id: "test".into(),
+                resolved_track_id: None,
+            }
+        }
+
+        // Serves eight `N`s, honouring a resume from byte 4.
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let mut buf = [0u8; 1024];
+                let n = socket.read(&mut buf).await.unwrap_or(0);
+                let request = String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase();
+                let reply = if request.contains("range: bytes=4-") {
+                    "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 4-7/8\r\nContent-Length: 4\r\nConnection: close\r\n\r\nNNNN"
+                } else {
+                    "HTTP/1.1 200 OK\r\nContent-Length: 8\r\nConnection: close\r\n\r\nNNNNNNNN"
+                };
+                let _ = socket.write_all(reply.as_bytes()).await;
+            }
+        });
+
+        // A partial file left by a High download, then a retry in each quality.
+        for (retry, expected) in [
+            (StreamQuality::Low, "NNNNNNNN"),
+            (StreamQuality::High, "OOOONNNN"),
+        ] {
+            let dir = std::env::temp_dir().join(format!("yt-encode-{}", uuid::Uuid::new_v4()));
+            let db = Arc::new(Database::open_in_memory().unwrap());
+            let host = Arc::new(PluginHost::new(Arc::clone(&db)));
+            host.register(Arc::new(QualityPlugin {
+                manifest: test_manifest(),
+                addr,
+            }))
+            .unwrap();
+            let mgr = DownloadManager::new(Arc::clone(&db), host, dir.clone()).unwrap();
+            let part = dir.join(format!(
+                "{}.{}.m4a.part",
+                staging_stem("test", "enc"),
+                encode_tag(&quality_stream(addr, StreamQuality::High))
+            ));
+            std::fs::write(&part, b"OOOO").unwrap();
+
+            mgr.download_track(sample_track("enc"), Some(retry)).await.unwrap();
+            let mut done = None;
+            for _ in 0..200 {
+                done = db.get_completed_download("test", "enc").unwrap();
+                if done.is_some() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+            let content = std::fs::read(done.expect("completed").file_path).unwrap();
+            // Tags may be appended, so only the start is compared.
+            assert!(content.starts_with(expected.as_bytes()), "{retry:?}: {content:?}");
+            let _ = std::fs::remove_dir_all(dir);
+        }
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn delete_keeps_a_file_that_another_song_has_since_taken() {
+        let dir = std::env::temp_dir().join(format!("yt-reuse-{}", uuid::Uuid::new_v4()));
+        let db = Arc::new(Database::open_in_memory().unwrap());
+        let host = Arc::new(PluginHost::new(Arc::clone(&db)));
+        let mgr = DownloadManager::new(Arc::clone(&db), host, dir.clone()).unwrap();
+        let path = dir.join("Artist - Song.m4a");
+        let complete = |id: &str| {
+            db.upsert_download(
+                &sample_track(id),
+                &path.to_string_lossy(),
+                "audio/mp4",
+                128,
+                1,
+                1,
+                "completed",
+                None,
+            )
+            .unwrap();
+        };
+        // "old" lost its file outside the app, then "new" was saved under the same name.
+        complete("old");
+        tokio::time::sleep(Duration::from_millis(1100)).await;
+        complete("new");
+        std::fs::write(&path, b"new song").unwrap();
+
+        mgr.delete_download("test", "old").await.unwrap();
+        assert!(path.exists());
+
+        // The stale row must not keep the owner's file alive.
+        complete("old-again");
+        tokio::time::sleep(Duration::from_millis(1100)).await;
+        complete("new");
+        mgr.delete_download("test", "new").await.unwrap();
+        assert!(!path.exists());
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

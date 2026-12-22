@@ -181,6 +181,10 @@ pub fn run() {
             // Desktop only: import a Vesper install into cueform.db before the database is opened.
             let _vesper_outcome = crate::core::vesper_migration::migrate_if_needed(&app_data_dir);
             let db = Arc::new(Database::open(&app_data_dir.join(installation::DATABASE_FILENAME))?);
+            let data_dir = app_data_dir.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                agmusic_plugin_ytmusic::PrivateCookieFile::sweep_stale(&data_dir);
+            });
 
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             let secrets: Arc<dyn SecretStore> = Arc::new(HybridSecretStore::new(

@@ -1705,6 +1705,88 @@ impl PrivateCookieFile {
     pub fn path(&self) -> &std::path::Path {
         &self.path
     }
+
+    /// Removes cookie files a crash (or an older version) left in the temp directory.
+    /// `owned_by_user` is any path this user owns, such as the app data directory.
+    pub fn sweep_stale(owned_by_user: &std::path::Path) {
+        #[cfg(unix)]
+        let uid = {
+            use std::os::unix::fs::MetadataExt;
+            // Without a known owner, nothing is touched.
+            let Ok(meta) = std::fs::metadata(owned_by_user) else {
+                return;
+            };
+            Some(meta.uid())
+        };
+        // The Windows temp directory is already per user.
+        #[cfg(not(unix))]
+        let uid = {
+            let _ = owned_by_user;
+            None
+        };
+        sweep_cookie_leftovers(&std::env::temp_dir(), uid, std::time::SystemTime::now());
+    }
+}
+
+/// Long enough that no running instance is still using the entry.
+const COOKIE_LEFTOVER_AGE: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+
+/// `Some(true)` for our cookie directory name, `Some(false)` for an older cookie file name.
+fn cookie_leftover_is_dir(name: &str) -> Option<bool> {
+    let hex = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_hexdigit());
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    if let Some(rest) = name.strip_prefix("cueform-yt-") {
+        return (rest.len() == 32 && hex(rest)).then_some(true);
+    }
+    let stem = name.strip_suffix(".txt")?;
+    if let Some(rest) = stem.strip_prefix("agmusic_ytdlp_") {
+        let (pid, nanos) = rest.split_once('_')?;
+        return (digits(pid) && digits(nanos)).then_some(false);
+    }
+    let uuid = stem.strip_prefix("agmusic-cookies-")?;
+    let groups: Vec<&str> = uuid.split('-').collect();
+    (groups.iter().map(|g| g.len()).eq([8, 4, 4, 4, 12]) && groups.iter().all(|g| hex(g)))
+        .then_some(false)
+}
+
+fn sweep_cookie_leftovers(temp: &std::path::Path, uid: Option<u32>, now: std::time::SystemTime) {
+    let Ok(entries) = std::fs::read_dir(temp) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let Some(is_dir) = entry.file_name().to_str().and_then(cookie_leftover_is_dir) else {
+            continue;
+        };
+        let path = entry.path();
+        // Does not follow links, so a link is neither a file nor a directory here.
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
+        #[cfg(unix)]
+        if uid != Some(std::os::unix::fs::MetadataExt::uid(&meta)) {
+            continue;
+        }
+        #[cfg(not(unix))]
+        let _ = uid;
+        let old = meta
+            .modified()
+            .ok()
+            .and_then(|at| now.duration_since(at).ok())
+            .is_some_and(|age| age > COOKIE_LEFTOVER_AGE);
+        if !old {
+            continue;
+        }
+        let removed = if is_dir && meta.is_dir() {
+            std::fs::remove_dir_all(&path)
+        } else if !is_dir && meta.is_file() {
+            std::fs::remove_file(&path)
+        } else {
+            continue;
+        };
+        if let Err(err) = removed {
+            warn!(error = %err, "could not remove a leftover cookie file");
+        }
+    }
 }
 
 impl Drop for PrivateCookieFile {
@@ -4043,6 +4125,49 @@ mod cookie_file_tests {
         assert_eq!(mode(&parent), 0o700);
         drop(a);
         assert!(!parent.exists());
+    }
+
+    #[test]
+    fn sweep_removes_only_old_entries_that_are_ours() {
+        use std::os::unix::fs::MetadataExt;
+        use std::time::{Duration, SystemTime};
+
+        let root = std::env::temp_dir().join(format!("yt-sweep-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let uid = std::fs::metadata(&root).unwrap().uid();
+
+        let dir = "cueform-yt-0123456789abcdef0123456789abcdef";
+        let ours = [
+            "agmusic_ytdlp_12_345.txt",
+            "agmusic-cookies-01234567-89ab-cdef-0123-456789abcdef.txt",
+        ];
+        let others = [
+            "agmusic_ytdlp_worker.py",
+            "agmusic_ytdlp_12_345.txt.bak",
+            "agmusic_ytdlp_notes.txt",
+            "agmusic-cookies-mine.txt",
+            "cueform-yt-short",
+        ];
+        for name in ours.iter().chain(&others) {
+            std::fs::write(root.join(name), "x").unwrap();
+        }
+        std::fs::create_dir(root.join(dir)).unwrap();
+        std::fs::write(root.join(dir).join("cookies.txt"), "x").unwrap();
+        let link = "agmusic_ytdlp_1_1.txt";
+        std::os::unix::fs::symlink(root.join(others[0]), root.join(link)).unwrap();
+
+        let exists = |name: &str| std::fs::symlink_metadata(root.join(name)).is_ok();
+        let later = SystemTime::now() + Duration::from_secs(2 * 60 * 60);
+        // Fresh entries and another user's entries stay.
+        sweep_cookie_leftovers(&root, Some(uid), SystemTime::now());
+        sweep_cookie_leftovers(&root, Some(uid + 1), later);
+        assert!(ours.iter().chain([&dir]).all(|n| exists(n)));
+
+        sweep_cookie_leftovers(&root, Some(uid), later);
+        assert!(!ours.iter().chain([&dir]).any(|n| exists(n)));
+        assert!(others.iter().chain([&link]).all(|n| exists(n)));
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]

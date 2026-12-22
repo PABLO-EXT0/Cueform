@@ -8,6 +8,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::fmt::Display;
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -36,6 +37,8 @@ const FAILED_MARKER_FILENAME: &str = ".vesper-import-failed";
 const KEYRING_MARKER_FILENAME: &str = ".vesper-keyring-migrated";
 const STAGING_DB_FILENAME: &str = "cueform.db.vesper-staging";
 const SCRATCH_DB_FILENAME: &str = "vesper-import-scratch.db";
+/// Name a file is copied under before it is renamed into place.
+const COPY_TEMP_FILENAME: &str = ".vesper-import-copying";
 const COPIED_DIRS: [&str; 2] = ["plugins", "downloads"];
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 const OAUTH_SECRET_NAMES: [&str; 4] = ["access_token", "refresh_token", "expires_at", "token_host"];
@@ -233,6 +236,9 @@ fn may_retry(app_data_dir: &Path) -> bool {
 }
 
 /// Whether a Cueform database holds anything the person made or set up. Errors mean "unknown".
+///
+/// Every setting counts except the ones the app writes by itself: the sync device id and the
+/// default resolver picked at startup. Built-in plugins also get an enabled row on their own.
 fn holds_user_data(conn: &Connection) -> Result<bool, String> {
     conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM liked_tracks)
@@ -246,9 +252,11 @@ fn holds_user_data(conn: &Connection) -> Result<bool, String> {
              OR EXISTS(SELECT 1 FROM saved_artists)
              OR EXISTS(SELECT 1 FROM search_history)
              OR EXISTS(SELECT 1 FROM remote_devices)
-             OR EXISTS(SELECT 1 FROM settings WHERE key IN (
-                    'cloud_sync_gist_id', 'cloud_sync_github_user', 'cloud_sync_deleted_playlists',
-                    'cloud_sync_deleted_downloads', 'cloud_sync_unliked_tracks'))",
+             OR EXISTS(SELECT 1 FROM stream_matches)
+             OR EXISTS(SELECT 1 FROM plugin_states WHERE enabled = 0)
+             OR EXISTS(SELECT 1 FROM settings
+                    WHERE key <> 'cloud_sync_device_id'
+                      AND NOT (key = 'default_resolver_id' AND value = 'ytmusic'))",
         [],
         |row| row.get(0),
     )
@@ -395,7 +403,8 @@ fn rewrite_path(file_path: &str, legacy: &Path, app_data_dir: &Path) -> Option<S
     Some(app_data_dir.join(rest).to_string_lossy().into_owned())
 }
 
-/// Recursively copies regular files from `src` to `dst`, never overwriting existing files.
+/// Recursively copies regular files from `src` to `dst`. An existing file is only replaced when it
+/// is a cut-off copy of its source, left by an import that ran out of disk or was killed.
 fn copy_missing(src: &Path, dst: &Path, copied: &mut u64, skipped: &mut u64) -> Result<(), String> {
     fs::create_dir_all(dst).map_err(err)?;
     for entry in fs::read_dir(src).map_err(err)? {
@@ -406,10 +415,10 @@ fn copy_missing(src: &Path, dst: &Path, copied: &mut u64, skipped: &mut u64) -> 
         if file_type.is_dir() {
             copy_missing(&from, &to, copied, skipped)?;
         } else if file_type.is_file() {
-            if to.exists() {
+            if to.exists() && !is_truncated_copy(&from, &to).map_err(err)? {
                 *skipped += 1;
             } else {
-                fs::copy(&from, &to).map_err(|e| {
+                copy_whole(&from, &to).map_err(|e| {
                     format!(
                         "failed to copy {}: {e}",
                         entry.file_name().to_string_lossy()
@@ -423,6 +432,38 @@ fn copy_missing(src: &Path, dst: &Path, copied: &mut u64, skipped: &mut u64) -> 
     Ok(())
 }
 
+/// Copies through a temporary name, so `to` never holds part of a file.
+fn copy_whole(from: &Path, to: &Path) -> std::io::Result<()> {
+    let temp = to.with_file_name(COPY_TEMP_FILENAME);
+    let result = fs::copy(from, &temp).and_then(|_| fs::rename(&temp, to));
+    if result.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    result
+}
+
+/// Whether `to` is shorter than `from` and holds nothing but its beginning, so replacing it loses
+/// nothing. A file the person made or changed does not match.
+fn is_truncated_copy(from: &Path, to: &Path) -> std::io::Result<bool> {
+    let meta = fs::symlink_metadata(to)?;
+    if !meta.is_file() || meta.len() >= fs::metadata(from)?.len() {
+        return Ok(false);
+    }
+    let mut source = fs::File::open(from)?.take(meta.len());
+    let mut copy = fs::File::open(to)?;
+    let (mut a, mut b) = ([0u8; 8192], [0u8; 8192]);
+    loop {
+        let n = copy.read(&mut a)?;
+        if n == 0 {
+            return Ok(true);
+        }
+        source.read_exact(&mut b[..n])?;
+        if a[..n] != b[..n] {
+            return Ok(false);
+        }
+    }
+}
+
 /// Copies `.secrets.json` into Cueform, or adds entries missing from an existing file.
 /// Existing Cueform values always win. Returns whether the destination file changed.
 fn merge_secrets(legacy: &Path, app_data_dir: &Path) -> Result<bool, String> {
@@ -431,8 +472,8 @@ fn merge_secrets(legacy: &Path, app_data_dir: &Path) -> Result<bool, String> {
         return Ok(false);
     }
     let dst = app_data_dir.join(SECRETS_FILENAME);
-    if !dst.exists() {
-        fs::copy(&src, &dst).map_err(err)?;
+    if !dst.exists() || is_truncated_copy(&src, &dst).map_err(err)? {
+        copy_whole(&src, &dst).map_err(err)?;
         return Ok(true);
     }
 
@@ -928,5 +969,78 @@ mod tests {
         fs::write(&db, b"damaged, but maybe recoverable").unwrap();
         assert!(matches!(migrate_if_needed(&app), MigrationOutcome::Skipped(_)));
         assert_eq!(fs::read(&db).unwrap(), b"damaged, but maybe recoverable");
+    }
+
+    #[test]
+    fn vesper_retry_finishes_a_partly_copied_file_and_keeps_other_files() {
+        if !is_supported_build() {
+            return;
+        }
+        let root = TempRoot::new();
+        let app = failed_then_fresh(root.path());
+        let downloads = app.join("downloads");
+        fs::create_dir_all(&downloads).unwrap();
+        // What a full disk left behind, next to files of the person's own.
+        fs::write(downloads.join("t1.m4a"), b"audio-").unwrap();
+        let legacy_downloads = root.path().join(LEGACY_IDENTIFIER).join("downloads");
+        for (name, own) in [("short.m4a", "mine"), ("long.m4a", "audio-bytes and more")] {
+            fs::write(legacy_downloads.join(name), b"audio-bytes").unwrap();
+            fs::write(downloads.join(name), own).unwrap();
+        }
+
+        let outcome = migrate_if_needed(&app);
+
+        assert!(matches!(outcome, MigrationOutcome::Migrated(_)), "got {outcome:?}");
+        assert_eq!(fs::read(downloads.join("t1.m4a")).unwrap(), b"audio-bytes");
+        assert_eq!(fs::read(downloads.join("short.m4a")).unwrap(), b"mine");
+        assert_eq!(
+            fs::read(downloads.join("long.m4a")).unwrap(),
+            b"audio-bytes and more"
+        );
+        assert!(!downloads.join(COPY_TEMP_FILENAME).exists());
+    }
+
+    #[test]
+    fn vesper_retry_is_refused_after_only_settings_plugin_or_match_changes() {
+        if !is_supported_build() {
+            return;
+        }
+        let changes = [
+            "INSERT INTO settings (key, value, updated_at) VALUES ('autoplay', 'false', 1)",
+            "INSERT INTO settings (key, value, updated_at) VALUES ('plugin:p:clientId', 'c', 1)",
+            "INSERT INTO settings (key, value, updated_at) VALUES ('default_resolver_id', 'other', 1)",
+            "INSERT INTO plugin_states (plugin_id, enabled, updated_at) VALUES ('lrclib', 0, 1)",
+            "INSERT INTO stream_matches VALUES ('spotify', 's', 'ytmusic', 'y', 1.0, 1)",
+        ];
+        for change in changes {
+            let root = TempRoot::new();
+            let app = failed_then_fresh(root.path());
+            let db = app.join(TARGET_DB_FILENAME);
+            Connection::open(&db).unwrap().execute_batch(change).unwrap();
+
+            let outcome = migrate_if_needed(&app);
+
+            assert!(matches!(outcome, MigrationOutcome::Skipped(_)), "{change}: {outcome:?}");
+            assert!(!app.join(FAILED_MARKER_FILENAME).exists(), "{change}");
+        }
+    }
+
+    #[test]
+    fn vesper_retry_ignores_what_the_app_writes_at_startup() {
+        if !is_supported_build() {
+            return;
+        }
+        let root = TempRoot::new();
+        let app = failed_then_fresh(root.path());
+        let db = Database::open(&app.join(TARGET_DB_FILENAME)).unwrap();
+        db.set_setting("default_resolver_id", "ytmusic").unwrap();
+        db.set_setting("cloud_sync_device_id", "device").unwrap();
+        db.set_plugin_enabled("ytmusic", true).unwrap();
+        db.set_plugin_enabled("lrclib", true).unwrap();
+        drop(db);
+
+        let outcome = migrate_if_needed(&app);
+
+        assert!(matches!(outcome, MigrationOutcome::Migrated(_)), "got {outcome:?}");
     }
 }
