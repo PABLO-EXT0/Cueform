@@ -810,9 +810,11 @@ class PlaybackService : MediaSessionService() {
                     TAG,
                     "playWhenReady changed: $playWhenReady, reason=${playWhenReadyReasonName(reason)}"
                 )
-                // Headphones unplugged: the user effectively paused, so do not auto-retry into playback.
+                // Headphones unplugged or focus taken for good: the user effectively paused, so do
+                // not auto-retry into playback.
                 if (!playWhenReady &&
-                    reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY
+                    (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY ||
+                        reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS)
                 ) {
                     PlaybackBridgeState.userWantsPlay.set(false)
                 }

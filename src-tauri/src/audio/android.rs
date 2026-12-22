@@ -87,6 +87,12 @@ impl AudioBackend for AndroidAudioBackend {
         self.run_blocking(|app| app.android_audio().stop()).await
     }
 
+    /// `stop` would drop the media item and with it the notification; pausing keeps both and
+    /// still cancels the player's own retries.
+    async fn park(&self) -> AppResult<()> {
+        self.pause().await
+    }
+
     async fn get_snapshot(&self) -> Option<BackendPlaybackSnapshot> {
         match self
             .run_blocking(|app| app.android_audio().get_position())
@@ -102,6 +108,7 @@ impl AudioBackend for AndroidAudioBackend {
                     is_playing: p.is_playing,
                     ended: p.ended,
                     on_hold: p.on_hold,
+                    wants_play: p.play_when_ready,
                     pending_action: p.pending_action,
                     error: p.error,
                 })

@@ -20,7 +20,7 @@ use symphonia::core::codecs::registry::CodecRegistry;
 use symphonia::core::common::Tier;
 use symphonia::core::errors::Error as SymphError;
 use symphonia::core::formats::probe::Hint;
-use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo, TrackType};
+use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo, SeekedTo, TrackType};
 use symphonia::core::io::{MediaSource, MediaSourceStream};
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::units::Time;
@@ -1012,6 +1012,8 @@ fn build_snapshot(actor: &AudioActorState) -> BackendPlaybackSnapshot {
         is_playing,
         ended,
         on_hold: false,
+        // Only the controller pauses this player.
+        wants_play: None,
         pending_action: None,
         error,
     }
@@ -1403,6 +1405,43 @@ impl SymphoniaSource {
         })
     }
 
+    /// The format lands on a packet boundary before `target_ns`: decode up to the target so the
+    /// reported position is the sound being heard.
+    fn skip_to(&mut self, target_ns: u64, seeked: &SeekedTo) {
+        let time_base = self
+            .format
+            .tracks()
+            .iter()
+            .find(|t| t.id == self.track_id)
+            .and_then(|t| t.time_base);
+        let ns = |ts| {
+            time_base
+                .and_then(|tb| tb.calc_time(ts))
+                .map(|t| t.as_nanos())
+        };
+        let lead_ns = match (ns(seeked.required_ts), ns(seeked.actual_ts)) {
+            (Some(required), Some(actual)) => required - actual,
+            _ => 0,
+        };
+        self.buffer_start_ns = (i128::from(target_ns) - lead_ns).max(0) as u64;
+        while self.decode_next_packet() {
+            let skip_ns = target_ns.saturating_sub(self.buffer_start_ns);
+            if skip_ns < self.buffered_ns(self.buffer.len()) {
+                let rate = u64::from(Source::sample_rate(self));
+                let frames = (skip_ns * rate + 500_000_000) / 1_000_000_000;
+                let channels = usize::from(Source::channels(self));
+                self.offset = (frames as usize * channels).min(self.buffer.len());
+                break;
+            }
+            // Spent: it must not replay if nothing follows.
+            self.offset = self.buffer.len();
+        }
+        self.position_ns.store(
+            self.buffer_start_ns + self.buffered_ns(self.offset),
+            Ordering::Relaxed,
+        );
+    }
+
     /// Decodes the next packet into `buffer`. Returns false when the source must end; the reason is
     /// recorded in `stream_error` unless it was a clean end of stream.
     fn decode_next_packet(&mut self) -> bool {
@@ -1494,7 +1533,8 @@ impl Source for SymphoniaSource {
 
     fn try_seek(&mut self, pos: Duration) -> Result<(), SeekError> {
         let time = Time::from_millis_u64(pos.as_millis() as u64);
-        self.format
+        let seeked = self
+            .format
             .seek(
                 SeekMode::Accurate,
                 SeekTo::Time {
@@ -1508,9 +1548,7 @@ impl Source for SymphoniaSource {
         self.decoder.reset();
         self.buffer.clear();
         self.offset = 0;
-        self.buffer_start_ns = pos.as_nanos() as u64;
-        self.position_ns
-            .store(self.buffer_start_ns, Ordering::Relaxed);
+        self.skip_to(pos.as_nanos() as u64, &seeked);
         Ok(())
     }
 }
@@ -3232,6 +3270,20 @@ mod tests {
         // Expect ~250ms (2000 samples) + ~200ms*2 loud = ~5200 samples, far less than 13200
         assert!(out.len() < total_input - 7000, "got {} samples", out.len());
         assert!(out.iter().filter(|&&s| s.abs() > 0.2).count() >= 3000);
+    }
+
+    #[test]
+    fn seek_reports_the_sound_it_lands_on() {
+        // A ramp, so each sample says which frame it is. WAV seeks to packets of 1152 frames.
+        let ramp: Vec<i16> = (0..16_000).map(|i| i as i16).collect();
+        let wav = build_test_wav_bytes(8_000, &ramp);
+        let mut source =
+            SymphoniaSource::new(Box::new(std::io::Cursor::new(wav)), Some("wav")).unwrap();
+
+        source.try_seek(Duration::from_millis(1_000)).unwrap();
+        assert_eq!(source.position_ns.load(Ordering::Relaxed), 1_000_000_000);
+        let frame = (source.next().unwrap() * 32_768.0).round() as i32;
+        assert_eq!(frame, 8_000);
     }
 
     /// Pulls `ms` of listening time from an idle sink playing 8 kHz mono at `speed`.

@@ -97,6 +97,10 @@ pub struct BackendPlaybackSnapshot {
     /// The system is holding playback for something else (a call, a navigation prompt). The
     /// position stands still, but the player is not stuck and resumes by itself.
     pub on_hold: bool,
+    /// Whether the player still means to play, for players the listener can pause without going
+    /// through the controller (notification, headset, focus loss). `true` while not sounding is
+    /// a buffer or retry wait, not a pause. `None` when the backend cannot say.
+    pub wants_play: Option<bool>,
     pub pending_action: Option<String>,
     /// Set by the backend when the stream or player failed mid-track (network read error,
     /// HTTP 403, truncated stream, ExoPlayer error).
@@ -154,6 +158,11 @@ pub trait AudioBackend: Send + Sync {
     async fn seek(&self, position_ms: u64) -> AppResult<()>;
     async fn set_volume(&self, volume: f32) -> AppResult<()>;
     async fn stop(&self) -> AppResult<()>;
+
+    /// Lets go of a dead stream that will only be loaded again when play is pressed.
+    async fn park(&self) -> AppResult<()> {
+        self.stop().await
+    }
 
     async fn get_snapshot(&self) -> Option<BackendPlaybackSnapshot> {
         None
@@ -535,7 +544,8 @@ pub struct PlaybackController {
     /// Original queue order while shuffled (see [`shuffle`]); only locked under the `state` lock.
     shuffle_order: std::sync::Mutex<Vec<u32>>,
     scrobble_tracker: std::sync::Mutex<crate::plugins::scrobble::ScrobbleTracker>,
-    /// `true` when the user (toggle/sleep timer) paused playback; `false` for backend/monitor pauses.
+    /// The listener's intent: `true` once they paused (app, sleep timer, the player's own
+    /// controls, a restored session), however the status looks meanwhile.
     user_paused: AtomicBool,
     /// `(play generation, position, instant the position last changed)` for the stall watchdog.
     stall_tracker: std::sync::Mutex<Option<(u64, u64, Instant)>>,
@@ -1663,6 +1673,7 @@ impl PlaybackController {
         guard.current_track = current_track;
         guard.current_stream = None;
         guard.status = PlaybackStatus::Paused;
+        self.user_paused.store(true, Ordering::SeqCst);
         guard.position_ms = if duration_ms > 0 {
             session.position_ms.min(duration_ms)
         } else {
@@ -1733,7 +1744,7 @@ impl PlaybackController {
                     };
                     if let Some(track) = track {
                         if status != PlaybackStatus::Error {
-                            self.recover_stream_error(&track, err, status).await;
+                            self.recover_stream_error(&track, err).await;
                         }
                         return Some(self.get_state());
                     }
@@ -1746,10 +1757,17 @@ impl PlaybackController {
         }
     }
 
+    /// Records a pause or play that happened on the player itself.
+    fn note_player_intent(&self, snap: &BackendPlaybackSnapshot) {
+        if let Some(wants_play) = snap.wants_play {
+            self.user_paused.store(!wants_play, Ordering::SeqCst);
+        }
+    }
+
     /// Routes a mid-track failure: stay (or become) paused when nothing should start sounding,
     /// otherwise reload.
-    async fn recover_stream_error(&self, track: &Track, message: String, status: PlaybackStatus) {
-        if status == PlaybackStatus::Paused || message == OUTPUT_DEVICE_LOST_ERROR {
+    async fn recover_stream_error(&self, track: &Track, message: String) {
+        if self.user_paused.load(Ordering::SeqCst) || message == OUTPUT_DEVICE_LOST_ERROR {
             self.park_stream(track, message).await;
         } else {
             self.handle_stream_failure(track, message).await;
@@ -1770,7 +1788,7 @@ impl PlaybackController {
         );
         self.plugin_host
             .invalidate_stream(&track.plugin_id, &track.id);
-        let _ = tokio::time::timeout(BACKEND_STOP_TIMEOUT, self.backend.stop()).await;
+        let _ = tokio::time::timeout(BACKEND_STOP_TIMEOUT, self.backend.park()).await;
         let snapshot = {
             let Ok(mut guard) = self.state.write() else {
                 return;
@@ -1965,6 +1983,7 @@ impl PlaybackController {
                     if let Ok(mut sync_guard) = self.last_backend_sync.write() {
                         *sync_guard = Some(Instant::now());
                     }
+                    self.note_player_intent(&snap);
                     if let Some(res) = self.handle_pending_action(&snap).await {
                         return res.or_else(|_| self.get_state());
                     }
@@ -2062,18 +2081,12 @@ impl PlaybackController {
             if let Ok(mut sync_guard) = self.last_backend_sync.write() {
                 *sync_guard = Some(Instant::now());
             }
+            self.note_player_intent(&snap);
             if self.handle_pending_action(&snap).await.is_some() {
                 return;
             }
 
-            let (
-                active_track,
-                active_pos_ms,
-                active_dur_ms,
-                is_playing_now,
-                status_before,
-                persist_duration,
-            ) = {
+            let (active_track, active_pos_ms, active_dur_ms, is_playing_now, persist_duration) = {
                 let Ok(mut guard) = self.state.write() else {
                     return;
                 };
@@ -2088,7 +2101,6 @@ impl PlaybackController {
                 {
                     return;
                 }
-                let status_before = guard.status;
                 let mut persist_duration = None;
                 if snap.duration_ms > 0 {
                     guard.duration_ms = snap.duration_ms;
@@ -2109,7 +2121,9 @@ impl PlaybackController {
                 if !snap.ended && !snap.on_hold && snap.error.is_none() {
                     if snap.is_playing {
                         guard.status = PlaybackStatus::Playing;
-                    } else if guard.status == PlaybackStatus::Playing {
+                    } else if snap.wants_play != Some(true)
+                        && guard.status == PlaybackStatus::Playing
+                    {
                         guard.status = PlaybackStatus::Paused;
                     }
                 }
@@ -2118,7 +2132,6 @@ impl PlaybackController {
                     guard.position_ms,
                     guard.duration_ms,
                     guard.status == PlaybackStatus::Playing,
-                    status_before,
                     persist_duration,
                 )
             };
@@ -2146,8 +2159,7 @@ impl PlaybackController {
                     return;
                 }
                 if let Some(track) = active_track.as_ref() {
-                    self.recover_stream_error(track, err_msg, status_before)
-                        .await;
+                    self.recover_stream_error(track, err_msg).await;
                 }
                 return;
             }
@@ -3760,6 +3772,9 @@ mod tests {
         snapshot: RwLock<BackendPlaybackSnapshot>,
         loads: std::sync::atomic::AtomicUsize,
         no_overlap: AtomicBool,
+        parks: std::sync::atomic::AtomicUsize,
+        /// When set, a device switch drops the track and lets the monitor tick, as desktop can.
+        on_switch: std::sync::Mutex<Option<std::sync::Weak<PlaybackController>>>,
     }
 
     impl SnapshotReportingBackend {
@@ -3768,6 +3783,8 @@ mod tests {
                 snapshot: RwLock::new(snapshot),
                 loads: std::sync::atomic::AtomicUsize::new(0),
                 no_overlap: AtomicBool::new(false),
+                parks: Default::default(),
+                on_switch: Default::default(),
             }
         }
 
@@ -3802,6 +3819,18 @@ mod tests {
         }
         async fn stop(&self) -> AppResult<()> {
             self.snapshot.write().unwrap().is_playing = false;
+            Ok(())
+        }
+        async fn park(&self) -> AppResult<()> {
+            self.parks.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+        async fn set_output_device(&self, _device_id: Option<String>) -> AppResult<()> {
+            let ctrl = self.on_switch.lock().unwrap().clone();
+            if let Some(ctrl) = ctrl.and_then(|c| c.upgrade()) {
+                self.set_snapshot(BackendPlaybackSnapshot::default());
+                ctrl.tick_monitor().await;
+            }
             Ok(())
         }
         async fn get_snapshot(&self) -> Option<BackendPlaybackSnapshot> {
@@ -3843,6 +3872,7 @@ mod tests {
                 is_playing: true,
                 ended: false,
                 on_hold: false,
+                wants_play: None,
                 pending_action: None,
                 error: None,
             })),
@@ -3870,6 +3900,7 @@ mod tests {
             is_playing: true,
             ended: false,
             on_hold: false,
+            wants_play: None,
             pending_action: Some("next".into()),
             error: None,
         }));
@@ -3894,6 +3925,7 @@ mod tests {
             is_playing: true,
             ended: false,
             on_hold: false,
+            wants_play: None,
             pending_action: Some("prev".into()),
             error: None,
         });
@@ -3910,6 +3942,7 @@ mod tests {
             is_playing: true,
             ended: false,
             on_hold: false,
+            wants_play: None,
             pending_action: Some("reload".into()),
             error: None,
         });
@@ -3946,6 +3979,7 @@ mod tests {
             is_playing: true,
             ended: false,
             on_hold: false,
+            wants_play: None,
             pending_action: None,
             error: Some("HTTP 403".into()),
         }));
@@ -4035,6 +4069,7 @@ mod tests {
                 is_playing: true,
                 ended: false,
                 on_hold: false,
+                wants_play: None,
                 pending_action: None,
                 error: Some("HTTP 403".into()),
             },
@@ -4283,6 +4318,7 @@ mod tests {
             is_playing: true,
             ended: false,
             on_hold: false,
+            wants_play: None,
             pending_action: None,
             error: None,
         }));
@@ -4300,6 +4336,7 @@ mod tests {
             is_playing: false,
             ended: true,
             on_hold: false,
+            wants_play: None,
             pending_action: None,
             error: None,
         });
@@ -4315,6 +4352,7 @@ mod tests {
             is_playing: false,
             ended: true,
             on_hold: false,
+            wants_play: None,
             pending_action: None,
             error: None,
         });
@@ -4341,6 +4379,7 @@ mod tests {
             is_playing: true,
             ended: false,
             on_hold: false,
+            wants_play: None,
             pending_action: None,
             error: None,
         }));
@@ -4357,6 +4396,7 @@ mod tests {
             is_playing: false,
             ended: true,
             on_hold: false,
+            wants_play: None,
             pending_action: None,
             error: None,
         });
@@ -5102,6 +5142,7 @@ mod tests {
             is_playing: true,
             ended: false,
             on_hold: false,
+            wants_play: None,
             pending_action: None,
             error: None,
         }));
@@ -5138,6 +5179,7 @@ mod tests {
             is_playing: true,
             ended: false,
             on_hold: false,
+            wants_play: None,
             pending_action: None,
             error: None,
         });
@@ -5417,8 +5459,10 @@ mod tests {
     #[tokio::test]
     async fn choosing_another_output_device_keeps_playing() {
         let (ctrl, backend) = two_track_setup().await;
+        let ctrl = Arc::new(ctrl);
         backend.set_snapshot(playing_at(50_000));
         ctrl.tick_monitor().await;
+        *backend.on_switch.lock().unwrap() = Some(Arc::downgrade(&ctrl));
         ctrl.set_audio_output_device(Some("other".into()))
             .await
             .unwrap();
@@ -5426,6 +5470,113 @@ mod tests {
         assert_eq!(state.status, PlaybackStatus::Playing);
         assert_eq!(state.position_ms, 50_000);
         assert_eq!(loads(&backend), 2);
+    }
+
+    #[tokio::test]
+    async fn choosing_another_output_device_while_paused_stays_paused() {
+        let (ctrl, backend) = two_track_setup().await;
+        let ctrl = Arc::new(ctrl);
+        backend.set_snapshot(playing_at(50_000));
+        ctrl.tick_monitor().await;
+        ctrl.toggle_play_pause().await.unwrap();
+        *backend.on_switch.lock().unwrap() = Some(Arc::downgrade(&ctrl));
+        ctrl.set_audio_output_device(Some("other".into()))
+            .await
+            .unwrap();
+
+        let state = ctrl.get_state().unwrap();
+        assert_eq!(state.status, PlaybackStatus::Paused);
+        assert_eq!(state.position_ms, 50_000);
+        assert_eq!(loads(&backend), 1);
+        // The old sink is gone, so play has to load again at the same place.
+        let resumed = ctrl.toggle_play_pause().await.unwrap();
+        assert_eq!(resumed.status, PlaybackStatus::Playing);
+        assert_eq!(resumed.position_ms, 50_000);
+        assert_eq!(loads(&backend), 2);
+    }
+
+    /// What Android reports while it waits to retry, or after a pause on the player itself.
+    fn silent_at(position_ms: u64, wants_play: bool) -> BackendPlaybackSnapshot {
+        BackendPlaybackSnapshot {
+            is_playing: false,
+            wants_play: Some(wants_play),
+            ..playing_at(position_ms)
+        }
+    }
+
+    fn gave_up_at(position_ms: u64, wants_play: bool) -> BackendPlaybackSnapshot {
+        BackendPlaybackSnapshot {
+            pending_action: Some("reload".into()),
+            error: Some("network read failed".into()),
+            ..silent_at(position_ms, wants_play)
+        }
+    }
+
+    #[tokio::test]
+    async fn retry_wait_is_not_a_pause_and_the_song_recovers() {
+        let (ctrl, backend) = two_track_setup().await;
+        backend.set_snapshot(silent_at(100_000, true));
+        ctrl.tick_monitor().await;
+        assert_eq!(ctrl.get_state().unwrap().status, PlaybackStatus::Playing);
+
+        backend.set_snapshot(gave_up_at(100_000, true));
+        ctrl.tick_monitor().await;
+        let state = ctrl.get_state().unwrap();
+        assert_eq!(state.status, PlaybackStatus::Playing);
+        assert_eq!(state.position_ms, 100_000);
+        assert_eq!(loads(&backend), 2);
+        assert_eq!(backend.parks.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn pause_on_the_player_itself_survives_a_later_failure() {
+        let (ctrl, backend) = two_track_setup().await;
+        backend.set_snapshot(silent_at(100_000, false));
+        ctrl.tick_monitor().await;
+        assert_eq!(ctrl.get_state().unwrap().status, PlaybackStatus::Paused);
+
+        backend.set_snapshot(gave_up_at(100_000, false));
+        ctrl.tick_monitor().await;
+        let state = ctrl.get_state().unwrap();
+        assert_eq!(state.status, PlaybackStatus::Paused);
+        assert_eq!(state.position_ms, 100_000);
+        assert_eq!(loads(&backend), 1);
+        // Parked without a stop, which on Android would drop the notification.
+        assert_eq!(backend.parks.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn playing_again_from_the_player_ends_the_pause() {
+        let (ctrl, backend) = two_track_setup().await;
+        ctrl.toggle_play_pause().await.unwrap();
+        backend.set_snapshot(BackendPlaybackSnapshot {
+            wants_play: Some(true),
+            ..playing_at(100_000)
+        });
+        ctrl.tick_monitor().await;
+        backend.set_snapshot(gave_up_at(100_000, true));
+        ctrl.tick_monitor().await;
+        assert_eq!(ctrl.get_state().unwrap().status, PlaybackStatus::Playing);
+        assert_eq!(loads(&backend), 2);
+    }
+
+    #[tokio::test]
+    async fn restored_session_stays_paused_through_a_failure() {
+        let (ctrl, backend) = two_track_setup().await;
+        backend.set_snapshot(playing_at(100_000));
+        ctrl.tick_monitor().await;
+        ctrl.toggle_play_pause().await.unwrap();
+
+        let restarted =
+            PlaybackController::new(ctrl.plugin_host.clone(), backend.clone(), ctrl.db.clone());
+        restarted.restore_session().unwrap();
+        backend.set_snapshot(failed_at(100_000));
+        restarted.tick_monitor().await;
+        assert_eq!(
+            restarted.get_state().unwrap().status,
+            PlaybackStatus::Paused
+        );
+        assert_eq!(loads(&backend), 1);
     }
 
     #[tokio::test]

@@ -292,7 +292,7 @@ export function useTapeCanvas(ref: RefObject<HTMLCanvasElement | null>, { axis, 
       if ((e as PointerEvent).pointerType === 'touch') return;
       const s = a.scene();
       const hit = songAt(s.layout, a.msAt(e.clientX, e.clientY));
-      if (hit) useNavigationStore.getState().openContextMenu(s.playback.queue[hit.index]);
+      if (hit) useNavigationStore.getState().openContextMenu(s.playback.queue[hit.index], hit.index);
     };
     const wheel = (e: WheelEvent) => {
       e.preventDefault();

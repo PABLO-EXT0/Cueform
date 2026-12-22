@@ -25,10 +25,24 @@ import { ActionSheet, ActionSheetHeader, ActionSheetItem } from './ActionSheet';
 import { formatDurationMs } from './format';
 import { LocalPlaylistPicker } from './LocalPlaylistPicker';
 import { TrackArt } from './TrackArt';
+import type { Track } from '../../types';
+
+/** "Play now": the queue place the menu was opened on, so the second copy of a duplicate plays. */
+export function playFromMenu(track: Track, queueIndex: number | null) {
+  const player = usePlayerStore.getState();
+  // The queue may have changed while the menu was open.
+  const queued = queueIndex === null ? undefined : player.playback.queue[queueIndex];
+  if (queued && mediaKey(queued.pluginId, queued.id) === mediaKey(track.pluginId, track.id)) {
+    void player.playIndex(queueIndex!);
+  } else {
+    void player.play(track);
+  }
+}
 
 /** Mobile bottom-sheet / desktop modal context menu for track actions. */
 export function TrackContextMenu() {
   const contextTrack = useNavigationStore((s) => s.contextTrack);
+  const contextQueueIndex = useNavigationStore((s) => s.contextQueueIndex);
   const closeContextMenu = useNavigationStore((s) => s.closeContextMenu);
   const openAlbum = useNavigationStore((s) => s.openAlbum);
   const setActiveTab = useNavigationStore((s) => s.setActiveTab);
@@ -155,7 +169,7 @@ export function TrackContextMenu() {
           icon={<Play className="h-5 w-5" strokeWidth={1.6} fill="currentColor" />}
           label="Play now"
           onClick={() => {
-            void player.play(track);
+            playFromMenu(track, contextQueueIndex);
             closeContextMenu();
           }}
         />
