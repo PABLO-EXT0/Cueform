@@ -209,6 +209,14 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
     private var isDestroyed: Boolean = false
 
     init {
+        // The app is here to act on button presses from now on. Ones taken while only the service
+        // was running are old news.
+        if (!PlaybackBridgeState.appAttached.getAndSet(true)) {
+            PlaybackBridgeState.pendingAction.set(null)
+            PlaybackBridgeState.lastError.set(null)
+        }
+        ResumeStore.cancelNotification(activity.applicationContext)
+
         backgroundWorkerPool.offer(YtDlpWorker(activity.applicationContext, "bg-1"))
         backgroundWorkerPool.offer(YtDlpWorker(activity.applicationContext, "bg-2"))
         backgroundWorkerPool.offer(YtDlpWorker(activity.applicationContext, "bg-3"))
@@ -355,15 +363,23 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
-    private fun ensurePlaybackServiceStarted() {
+    /**
+     * [foreground] only when a new item is about to play. A foreground start must be followed by a
+     * foreground notification within seconds, which a resume that first has to fetch a fresh URL
+     * (or a player with nothing loaded) cannot promise; Media3 goes foreground by itself once
+     * playback starts.
+     */
+    private fun ensurePlaybackServiceStarted(foreground: Boolean = false) {
         runCatching {
             val appContext = activity.applicationContext
-            ContextCompat.startForegroundService(
-                appContext,
-                Intent(appContext, PlaybackService::class.java)
-            )
+            val intent = Intent(appContext, PlaybackService::class.java)
+            if (foreground) {
+                ContextCompat.startForegroundService(appContext, intent)
+            } else {
+                appContext.startService(intent)
+            }
         }.onFailure { err ->
-            Log.w("AudioPlugin", "Failed to start PlaybackService in foreground: ${err.message}")
+            Log.w("AudioPlugin", "Failed to start PlaybackService: ${err.message}")
         }
     }
 
@@ -436,7 +452,7 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
         PlaybackBridgeState.lastPositionMs = 0L
         PlaybackBridgeState.lastLoadedAtMs = System.currentTimeMillis()
 
-        ensurePlaybackServiceStarted()
+        ensurePlaybackServiceStarted(foreground = true)
         withController(invoke) { controller ->
             try {
                 controller.setMediaItem(mediaItem)

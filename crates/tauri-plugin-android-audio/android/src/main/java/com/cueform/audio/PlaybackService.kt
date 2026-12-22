@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.IntentFilter
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
@@ -18,6 +19,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.Process
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.core.content.ContextCompat
@@ -55,6 +57,8 @@ private const val STREAM_MAX_AGE_MS = 30L * 60L * 1000L
 private const val NETWORK_WAIT_TIMEOUT_MS = 60_000L
 private val RETRY_DELAYS_MS = longArrayOf(1_000L, 2_000L, 4_000L, 8_000L, 15_000L)
 private val EXPIRED_STREAM_HTTP_CODES = setOf(401, 403, 404, 410)
+private const val RESUME_SAVE_INTERVAL_MS = 10_000L
+private const val ANDROID_AUTO_PACKAGE = "com.google.android.projection.gearhead"
 
 /**
  * Thread-safe store holding custom HTTP request headers for the active media stream.
@@ -84,6 +88,9 @@ object PlaybackBridgeState {
     val pendingAction = AtomicReference<String?>(null)
     val lastError = AtomicReference<String?>(null)
     val autoRetryCount = AtomicInteger(0)
+
+    /** True once the app (and with it the Rust player) is running in this process. */
+    val appAttached = AtomicBoolean(false)
     val normalizationEnabled = AtomicBoolean(false)
     val skipSilenceEnabled = AtomicBoolean(false)
 
@@ -480,6 +487,61 @@ class PlaybackService : MediaSessionService() {
     private var networkWaitCallback: ConnectivityManager.NetworkCallback? = null
     private var networkWaitResume: Runnable? = null
 
+    private val resumeSaveTick = object : Runnable {
+        override fun run() {
+            saveResumeState()
+            if (exoPlayer?.isPlaying == true) {
+                mainHandler.postDelayed(this, RESUME_SAVE_INTERVAL_MS)
+            }
+        }
+    }
+
+    /** Writes what is loaded to disk, for a Play press after the process has been killed. */
+    private fun saveResumeState() {
+        val p = exoPlayer ?: return
+        if (p.mediaItemCount == 0) return
+        val item = p.currentMediaItem ?: return
+        val position = if (p.playbackState == Player.STATE_ENDED) 0L else p.currentPosition
+        ResumeStore.save(this, item, position.coerceAtLeast(0L), PlaybackBridgeState.userVolume)
+    }
+
+    /** In a fresh process, brings back the last downloaded song. Streams need the app. */
+    private fun restoreResumeState() {
+        if (PlaybackBridgeState.lastMediaItem != null) return
+        val saved = ResumeStore.load(this) ?: return
+        val item = saved.item ?: return
+        PlaybackBridgeState.lastMediaItem = item
+        PlaybackBridgeState.lastPositionMs = saved.positionMs
+        if (!PlaybackBridgeState.appAttached.get()) {
+            PlaybackBridgeState.userVolume = saved.volume
+        }
+    }
+
+    /**
+     * The service is exported so the system can reach it. Our own app gets everything; the system,
+     * Bluetooth, Android Auto and apps the user allowed to control media get the transport
+     * controls; any other app is turned away.
+     */
+    @OptIn(UnstableApi::class)
+    private fun isAllowedController(controller: MediaSession.ControllerInfo): Boolean {
+        val uid = controller.uid
+        val legacy =
+            controller.controllerVersion == MediaSession.ControllerInfo.LEGACY_CONTROLLER_VERSION
+        // Before Android 9 the platform does not say who pressed a lock screen or headset button.
+        if (uid < 0) return legacy
+        if (uid % 100_000 < Process.FIRST_APPLICATION_UID) return true
+        // A platform-session caller we cannot even see already holds the session token; apps that
+        // bind to the service are always visible to us.
+        val packages = packageManager.getPackagesForUid(uid) ?: return legacy || controller.isTrusted
+        // The package name is the caller's own claim, so it must belong to the calling uid.
+        if (controller.packageName !in packages) return false
+        if (controller.isTrusted || controller.packageName == ANDROID_AUTO_PACKAGE) return true
+        return runCatching {
+            val info = packageManager.getApplicationInfo(controller.packageName, 0)
+            info.flags and ApplicationInfo.FLAG_SYSTEM != 0
+        }.getOrDefault(false)
+    }
+
     /**
      * Schedules the next in-place retry after [RETRY_DELAYS_MS] [attempt], tagged with the current
      * retry generation so a later loadAndPlay silently invalidates it.
@@ -710,6 +772,8 @@ class PlaybackService : MediaSessionService() {
             .setBufferDurationsMs(30_000, 120_000, 250, 1_500)
             .build()
 
+        restoreResumeState()
+
         val player = ExoPlayer.Builder(this)
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
@@ -792,6 +856,12 @@ class PlaybackService : MediaSessionService() {
                 if (player.volume != PlaybackBridgeState.userVolume) {
                     player.volume = PlaybackBridgeState.userVolume
                 }
+                // The queue was cleared: a later Play press must not bring the song back.
+                if (mediaItem == null && player.mediaItemCount == 0) {
+                    ResumeStore.clear(this@PlaybackService)
+                } else {
+                    saveResumeState()
+                }
                 val activeItem = mediaItem ?: player.currentMediaItem
                 if (activeItem != null) {
                     PlaybackBridgeState.lastMediaItem = activeItem
@@ -801,6 +871,8 @@ class PlaybackService : MediaSessionService() {
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 Log.i(TAG, "isPlaying changed: $isPlaying, state=${player.playbackState}")
+                mainHandler.removeCallbacks(resumeSaveTick)
+                resumeSaveTick.run()
                 if (player.mediaItemCount > 0) {
                     PlaybackBridgeState.lastPositionMs = player.currentPosition.coerceAtLeast(0L)
                     player.currentMediaItem?.let { PlaybackBridgeState.lastMediaItem = it }
@@ -820,6 +892,14 @@ class PlaybackService : MediaSessionService() {
                 ) {
                     PlaybackBridgeState.userWantsPlay.set(false)
                 }
+            }
+
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int
+            ) {
+                saveResumeState()
             }
 
             @OptIn(UnstableApi::class)
@@ -961,7 +1041,19 @@ class PlaybackService : MediaSessionService() {
                 session: MediaSession,
                 controller: MediaSession.ControllerInfo
             ): MediaSession.ConnectionResult {
-                return super.onConnect(session, controller)
+                val result = super.onConnect(session, controller)
+                if (controller.uid == Process.myUid()) return result
+                if (!isAllowedController(controller)) {
+                    Log.w(TAG, "Rejected media controller ${controller.packageName}")
+                    return MediaSession.ConnectionResult.reject()
+                }
+                // Outside apps may control playback, not choose what gets loaded.
+                return MediaSession.ConnectionResult.accept(
+                    result.availableSessionCommands,
+                    result.availablePlayerCommands.buildUpon()
+                        .removeAll(Player.COMMAND_SET_MEDIA_ITEM, Player.COMMAND_CHANGE_MEDIA_ITEMS)
+                        .build()
+                )
             }
 
             @OptIn(UnstableApi::class)
