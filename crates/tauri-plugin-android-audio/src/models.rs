@@ -22,6 +22,13 @@ pub struct SeekRequest {
     pub position_ms: u64,
 }
 
+/// Payload for reading the position without consuming the pending action or error.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PeekPositionRequest {
+    pub peek: bool,
+}
+
 /// Payload for setting player output volume (`0.0`..=`1.0`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

@@ -74,6 +74,11 @@ internal class LoadTrackArgs {
 }
 
 @InvokeArg
+internal class GetPositionArgs {
+    var peek: Boolean = false
+}
+
+@InvokeArg
 internal class SeekArgs {
     var positionMs: Long = 0L
 }
@@ -842,6 +847,9 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
 
     @Command
     fun getPosition(invoke: Invoke) {
+        // Diagnostics only peeks, so it cannot swallow a next/prev press or an error meant for the
+        // playback monitor. The normal poll sends no arguments.
+        val peek = runCatching { invoke.parseArgs(GetPositionArgs::class.java).peek }.getOrDefault(false)
         withController(invoke) { controller ->
             val positionMs = controller.currentPosition.coerceAtLeast(0L)
             val rawDuration = controller.duration
@@ -851,14 +859,23 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
             // Buffering is not a pause: intent to play plus a loaded/buffering player counts as playing.
             val isPlaying = playWhenReady &&
                 (playbackState == Player.STATE_READY || playbackState == Player.STATE_BUFFERING)
-            val pendingAction = PlaybackBridgeState.pendingAction.getAndSet(null)
-            val playerError = PlaybackBridgeState.lastError.getAndSet(null)
+            // Media3 keeps playWhenReady through a short focus loss (call, navigation prompt) and
+            // resumes by itself, so the standing position is not a stall.
+            val onHold = isPlaying && controller.playbackSuppressionReason ==
+                Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS
+            val pendingAction = PlaybackBridgeState.pendingAction.let {
+                if (peek) it.get() else it.getAndSet(null)
+            }
+            val playerError = PlaybackBridgeState.lastError.let {
+                if (peek) it.get() else it.getAndSet(null)
+            }
 
             val result = JSObject()
             result.put("positionMs", positionMs)
             result.put("durationMs", durationMs)
             result.put("isPlaying", isPlaying)
             result.put("playWhenReady", playWhenReady)
+            result.put("onHold", onHold)
             result.put("ended", playbackState == Player.STATE_ENDED)
             result.put("playbackState", playbackState)
             result.put("pendingAction", pendingAction ?: JSONObject.NULL)

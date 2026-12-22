@@ -159,7 +159,14 @@ impl AudioBackend for AndroidAudioBackend {
 
     async fn output_diagnostics(&self) -> AudioOutputDiagnostics {
         let started = std::time::Instant::now();
-        let responsive = self.get_snapshot().await.is_some();
+        // Peek: `get_snapshot` would consume a next/prev press that nobody here acts on.
+        let probe = self
+            .run_blocking(|app| app.android_audio().peek_position())
+            .await;
+        let responsive = probe.is_ok();
+        if let Some(device) = probe.ok().and_then(|p| p.output_device) {
+            self.cache_output_device(device);
+        }
         let response_ms = started.elapsed().as_millis() as u64;
 
         // Prefer the device Media3 last reported; otherwise ask the plugin for the active entry.

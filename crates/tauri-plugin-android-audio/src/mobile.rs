@@ -8,7 +8,7 @@ use crate::{
     DownloadNotificationRequest, ImportLocalFolderRequest, ImportLocalFolderResponse,
     InstallApkRequest, InstallApkResponse, ListAudioDevicesResponse, LoadTrackRequest,
     AppOpenedResponse, NormalizationRequest, OpenUrlRequest, PackageInstalledResponse,
-    PackageNameRequest, PauseOnMuteRequest, PositionResponse, Result,
+    PackageNameRequest, PauseOnMuteRequest, PeekPositionRequest, PositionResponse, Result,
     ResumeOnBluetoothRequest, SeekRequest, SetAudioDeviceRequest, SkipSilenceRequest, SpeedRequest,
     VolumeRequest, YouTubeSignInResponse, YtDlpResolveRequest, YtDlpStreamResponse,
     YtDlpUpdateResponse,
@@ -159,6 +159,14 @@ impl<R: Runtime> AndroidAudio<R> {
     pub fn get_position(&self) -> Result<PositionResponse> {
         self.0
             .run_mobile_plugin("getPosition", ())
+            .map_err(Into::into)
+    }
+
+    /// Like [`Self::get_position`], but leaves the pending action and error for the playback
+    /// monitor to consume.
+    pub fn peek_position(&self) -> Result<PositionResponse> {
+        self.0
+            .run_mobile_plugin("getPosition", PeekPositionRequest { peek: true })
             .map_err(Into::into)
     }
 
