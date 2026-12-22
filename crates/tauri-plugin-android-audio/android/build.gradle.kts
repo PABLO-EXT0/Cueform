@@ -23,6 +23,10 @@ android {
 
 dependencies {
     implementation(project(":tauri-android"))
+    // Plugin.jsonMapper() exposes Jackson; compile against it without bundling a second copy.
+    compileOnly("com.fasterxml.jackson.core:jackson-databind:2.15.3")
+    // PluginManager.activity is typed AppCompatActivity; the app already ships appcompat at runtime.
+    compileOnly("androidx.appcompat:appcompat:1.7.1")
     implementation("androidx.activity:activity-ktx:1.10.1")
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.media3:media3-exoplayer:1.5.1")
