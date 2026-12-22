@@ -25,3 +25,13 @@ describe('crossfade setting', () => {
     expect(html).not.toMatch(/crossfade/i);
   });
 });
+
+describe('cache settings', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('offers no image cache control, since the app keeps no image cache', () => {
+    const html = render('Mozilla/5.0 (X11; Linux x86_64)');
+    expect(html).toContain('Song cache limit (MB)');
+    expect(html).not.toMatch(/image cache/i);
+  });
+});
