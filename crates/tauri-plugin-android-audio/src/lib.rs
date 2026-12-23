@@ -5,11 +5,16 @@ use tauri::{
 
 pub use models::*;
 
+#[cfg(target_os = "android")]
+mod background;
 #[cfg(not(target_os = "android"))]
 mod desktop;
 #[cfg(target_os = "android")]
 mod mobile;
 mod models;
+
+#[cfg(target_os = "android")]
+pub use background::set_ui_gone;
 
 #[cfg(not(target_os = "android"))]
 pub use desktop::AndroidAudio;
@@ -31,6 +36,10 @@ pub enum Error {
     Json(#[from] serde_json::Error),
     #[error("operation is only supported on Android")]
     Unsupported,
+    /// Failure from the native background bridge; carries the plugin's reject message when present.
+    #[cfg(target_os = "android")]
+    #[error("{0}")]
+    Background(String),
 }
 
 impl serde::Serialize for Error {

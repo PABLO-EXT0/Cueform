@@ -1,6 +1,7 @@
 package com.cueform.audio
 
 import android.app.PendingIntent
+import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -21,6 +22,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.Process
 import android.util.Log
+import android.view.KeyEvent
 import androidx.annotation.OptIn
 import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
@@ -58,6 +60,11 @@ private const val NETWORK_WAIT_TIMEOUT_MS = 60_000L
 private val RETRY_DELAYS_MS = longArrayOf(1_000L, 2_000L, 4_000L, 8_000L, 15_000L)
 private val EXPIRED_STREAM_HTTP_CODES = setOf(401, 403, 404, 410)
 private const val RESUME_SAVE_INTERVAL_MS = 10_000L
+// Media3 1.5.1 leaves the foreground at once on pause; this keeps the process alive for a Play press.
+private const val PAUSE_GRACE_MS = 10L * 60L * 1000L
+private const val IDLE_NOTIFICATION_WATCHDOG_MS = 60_000L
+private const val FOCUS_RETRY_DELAY_MS = 1_000L
+private const val FOCUS_RETRY_LIMIT = 10
 private const val ANDROID_AUTO_PACKAGE = "com.google.android.projection.gearhead"
 
 /**
@@ -487,6 +494,14 @@ class PlaybackService : MediaSessionService() {
     private var exoPlayer: ExoPlayer? = null
     private var networkWaitCallback: ConnectivityManager.NetworkCallback? = null
     private var networkWaitResume: Runnable? = null
+    private var pauseGraceRunnable: Runnable? = null
+    /** Whether the service was in the foreground when the current pause began. */
+    private var pauseGraceForeground = false
+    private var idleWatchdogRunnable: Runnable? = null
+    /** Whether the last notification update asked to run in the foreground. */
+    private var inForeground = false
+    /** Set while our own play() runs, so an audio focus refusal it causes is not a user pause. */
+    private var requestingFocus = false
 
     private val resumeSaveTick = object : Runnable {
         override fun run() {
@@ -703,32 +718,109 @@ class PlaybackService : MediaSessionService() {
     private fun handlePlayOrRecover(p: ExoPlayer) {
         val cachedItem = PlaybackBridgeState.lastMediaItem
         val isLocal = cachedItem?.localConfiguration?.uri?.scheme == "file"
-        // Error paths that need a fresh URL set reloadRequired; playerError alone is not checked so a
-        // freshly loaded item (setMediaItem + prepare from loadAndPlay) never loops into a reload.
-        val needsFreshUrl = p.mediaItemCount == 0 ||
-            PlaybackBridgeState.reloadRequired.get() ||
-            isStreamStale(cachedItem) ||
-            (p.playbackState == Player.STATE_IDLE && !isLocal)
+        val onHold = p.playWhenReady &&
+            p.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS
+        val action = decidePlayPress(
+            hasItem = p.mediaItemCount > 0,
+            isLocal = isLocal,
+            reloadRequired = PlaybackBridgeState.reloadRequired.get(),
+            isIdle = p.playbackState == Player.STATE_IDLE,
+            onHold = onHold,
+            inCall = (audioManager?.mode ?: AudioManager.MODE_NORMAL) != AudioManager.MODE_NORMAL,
+        )
 
-        if (needsFreshUrl) {
-            if (p.mediaItemCount > 0) {
-                PlaybackBridgeState.lastPositionMs = p.currentPosition.coerceAtLeast(0L)
+        when (action) {
+            PlayPressAction.WAIT -> return
+            PlayPressAction.RELOAD_ONLY -> {
+                cancelRetriesForReload()
+                PlaybackBridgeState.reloadRequired.set(true)
+                PlaybackBridgeState.pendingAction.set("reload")
+                acquireTransitionWakeLock()
             }
-            cancelRetriesForReload()
-            PlaybackBridgeState.reloadRequired.set(true)
-            PlaybackBridgeState.pendingAction.set("reload")
-            acquireTransitionWakeLock()
+            PlayPressAction.PLAY, PlayPressAction.PLAY_AND_RELOAD -> {
+                val reload = action == PlayPressAction.PLAY_AND_RELOAD
+                if (reload) {
+                    // Play first so the service goes foreground with audio focus; Rust swaps the URL after.
+                    PlaybackBridgeState.lastPositionMs = p.currentPosition.coerceAtLeast(0L)
+                    cancelRetriesForReload()
+                    PlaybackBridgeState.reloadRequired.set(true)
+                }
+                PlaybackBridgeState.autoRetryCount.set(0)
+                // prepare() with playWhenReady already true requests audio focus too, so cover it.
+                val wasRequestingFocus = requestingFocus
+                requestingFocus = true
+                try {
+                    if (p.playbackState == Player.STATE_IDLE) {
+                        p.seekTo(p.currentPosition.coerceAtLeast(0L))
+                        p.prepare()
+                    } else if (p.playbackState == Player.STATE_ENDED) {
+                        p.seekTo(0L)
+                    }
+                    playWithFocusRetry(p)
+                } finally {
+                    requestingFocus = wasRequestingFocus
+                }
+                if (reload) {
+                    PlaybackBridgeState.pendingAction.set("reload")
+                    acquireTransitionWakeLock()
+                }
+            }
+        }
+    }
+
+    /**
+     * Calls play() and, if audio focus is refused (common right after a call), retries once a second
+     * while the user still wants audio. Retries are cancelled like other retries (pause, stop, new item).
+     */
+    private fun playWithFocusRetry(p: ExoPlayer, attempt: Int = 0) {
+        val generation = PlaybackBridgeState.retryGeneration.get()
+        val wasRequestingFocus = requestingFocus
+        requestingFocus = true
+        try {
+            p.play()
+        } finally {
+            requestingFocus = wasRequestingFocus
+        }
+        if (p.playWhenReady) return
+        if (attempt >= FOCUS_RETRY_LIMIT) {
+            // The last retry was refused too: the player is really paused now, so stop auto-retrying.
+            PlaybackBridgeState.userWantsPlay.set(false)
             return
         }
-
-        PlaybackBridgeState.autoRetryCount.set(0)
-        if (p.playbackState == Player.STATE_IDLE) {
-            p.seekTo(p.currentPosition.coerceAtLeast(0L))
-            p.prepare()
-        } else if (p.playbackState == Player.STATE_ENDED) {
-            p.seekTo(0L)
+        val runnable = Runnable {
+            PlaybackBridgeState.pendingRetryRunnable = null
+            if (isRetryCurrent(generation)) playWithFocusRetry(p, attempt + 1)
         }
-        p.play()
+        PlaybackBridgeState.pendingRetryRunnable = runnable
+        mainHandler.postDelayed(runnable, FOCUS_RETRY_DELAY_MS)
+    }
+
+    /**
+     * Keeps the service in the foreground for a while after a pause, so a Play press from the
+     * notification still reaches a live process (e.g. after a call).
+     */
+    private fun startPauseGrace(p: ExoPlayer) {
+        val session = mediaSession ?: return
+        val loaded = p.playbackState == Player.STATE_READY || p.playbackState == Player.STATE_BUFFERING
+        if (p.mediaItemCount == 0 || !loaded) return
+        endPauseGrace()
+        pauseGraceForeground = inForeground
+        val expiry = Runnable {
+            pauseGraceRunnable = null
+            onUpdateNotification(session, false)
+        }
+        pauseGraceRunnable = expiry
+        mainHandler.postDelayed(expiry, PAUSE_GRACE_MS)
+    }
+
+    private fun endPauseGrace() {
+        pauseGraceRunnable?.let { mainHandler.removeCallbacks(it) }
+        pauseGraceRunnable = null
+    }
+
+    private fun cancelIdleWatchdog() {
+        idleWatchdogRunnable?.let { mainHandler.removeCallbacks(it) }
+        idleWatchdogRunnable = null
     }
 
     private fun cancelRetriesForReload() {
@@ -886,12 +978,18 @@ class PlaybackService : MediaSessionService() {
                     "playWhenReady changed: $playWhenReady, reason=${playWhenReadyReasonName(reason)}"
                 )
                 // Headphones unplugged or focus taken for good: the user effectively paused, so do
-                // not auto-retry into playback.
-                if (!playWhenReady &&
+                // not auto-retry into playback. Our own refused play() is not a pause.
+                if (!playWhenReady && !requestingFocus &&
                     (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY ||
                         reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS)
                 ) {
                     PlaybackBridgeState.userWantsPlay.set(false)
+                }
+                if (playWhenReady) {
+                    endPauseGrace()
+                } else {
+                    // Also while focus is refused for our own play(): the service must stay foreground.
+                    startPauseGrace(player)
                 }
             }
 
@@ -946,6 +1044,8 @@ class PlaybackService : MediaSessionService() {
                     PlaybackBridgeState.autoRetryCount.set(0)
                     PlaybackBridgeState.lastError.set(null)
                     PlaybackBridgeState.reloadRequired.set(false)
+                    // The URL works after all, so a reload Rust has not taken yet is not needed.
+                    PlaybackBridgeState.pendingAction.compareAndSet("reload", null)
                     releaseTransitionWakeLock()
                 } else if (playbackState == Player.STATE_ENDED) {
                     acquireTransitionWakeLock()
@@ -1038,6 +1138,27 @@ class PlaybackService : MediaSessionService() {
 
         val sessionBuilder = MediaSession.Builder(this, forwardingPlayer)
         sessionBuilder.setCallback(object : MediaSession.Callback {
+            @Suppress("DEPRECATION") // Intent.getParcelableExtra(String) is the overload that works on minSdk 24.
+            @OptIn(UnstableApi::class)
+            override fun onMediaButtonEvent(
+                session: MediaSession,
+                controllerInfo: MediaSession.ControllerInfo,
+                intent: Intent
+            ): Boolean {
+                // While a call holds focus, playWhenReady stays true, so the default toggle would pause
+                // when the notification shows Play. Turn that press into a play request instead.
+                val keyCode = intent.getParcelableExtra<KeyEvent>(Intent.EXTRA_KEY_EVENT)?.keyCode
+                if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE &&
+                    session.isMediaNotificationController(controllerInfo) &&
+                    player.playWhenReady &&
+                    player.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE
+                ) {
+                    forwardingPlayer.play()
+                    return true
+                }
+                return super.onMediaButtonEvent(session, controllerInfo, intent)
+            }
+
             override fun onConnect(
                 session: MediaSession,
                 controller: MediaSession.ControllerInfo
@@ -1100,6 +1221,49 @@ class PlaybackService : MediaSessionService() {
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
         return mediaSession
+    }
+
+    override fun onUpdateNotification(session: MediaSession, startInForegroundRequired: Boolean) {
+        val p = exoPlayer
+        if (p == null || p.mediaItemCount == 0) {
+            // Nothing left to show: Media3 must remove the notification and leave the foreground.
+            endPauseGrace()
+            cancelIdleWatchdog()
+            super.onUpdateNotification(session, startInForegroundRequired)
+            inForeground = false
+            return
+        }
+        if (p.playbackState == Player.STATE_IDLE) {
+            // A failed stream. Removing the notification now would drop the Play button while a
+            // retry or reload is pending, and the Play press needs that process alive.
+            endPauseGrace()
+            if (PlaybackBridgeState.userWantsPlay.get()) {
+                if (idleWatchdogRunnable == null) {
+                    // Bounded: if nothing recovers in time, only leave the foreground. The notification
+                    // stays (with its Play button); calling super here would remove it.
+                    val watchdog = Runnable {
+                        idleWatchdogRunnable = null
+                        if (exoPlayer?.playbackState == Player.STATE_IDLE) {
+                            stopForeground(Service.STOP_FOREGROUND_DETACH)
+                            inForeground = false
+                        }
+                    }
+                    idleWatchdogRunnable = watchdog
+                    mainHandler.postDelayed(watchdog, IDLE_NOTIFICATION_WATCHDOG_MS)
+                }
+                return
+            }
+            cancelIdleWatchdog()
+            // Not wanted: keep the notification for a later Play press but release the foreground.
+            stopForeground(Service.STOP_FOREGROUND_DETACH)
+            inForeground = false
+            return
+        }
+        cancelIdleWatchdog()
+        val inGrace = pauseGraceRunnable != null
+        val foreground = startInForegroundRequired || (inGrace && pauseGraceForeground)
+        super.onUpdateNotification(session, foreground)
+        inForeground = foreground
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {

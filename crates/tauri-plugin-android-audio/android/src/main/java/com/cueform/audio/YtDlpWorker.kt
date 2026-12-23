@@ -45,18 +45,12 @@ internal class YtDlpWorker(
     private var stdinWriter: BufferedWriter? = null
     private var stdoutReader: BufferedReader? = null
 
-    @Volatile
-    private var isShutdown = false
-
     /**
      * Pre-boots the Python + QuickJS daemon so the first stream resolution has no cold-start delay.
      */
     fun warmUp() {
-        if (isShutdown) return
         synchronized(processLock) {
-            if (!isShutdown) {
-                ensureStartedLocked()
-            }
+            ensureStartedLocked()
         }
     }
 
@@ -84,10 +78,6 @@ internal class YtDlpWorker(
         cookie: String?,
         timeoutMs: Long = DEFAULT_RESOLVE_TIMEOUT_MS,
     ): JSONObject {
-        if (isShutdown) {
-            throw IOException("YtDlpWorker[$name] is shut down")
-        }
-
         val generation = abortGeneration.get()
         val startedAt = System.nanoTime()
         try {
@@ -155,15 +145,6 @@ internal class YtDlpWorker(
      */
     fun restart() {
         destroyProcess()
-    }
-
-    /**
-     * Permanently shuts down the worker and its child processes.
-     */
-    fun shutdown() {
-        isShutdown = true
-        destroyProcess()
-        ioExecutor.shutdownNow()
     }
 
     private fun ensureStartedLocked() {

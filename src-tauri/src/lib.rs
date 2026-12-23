@@ -616,6 +616,73 @@ pub fn run() {
             commands::vesper::vesper_migration_status,
             commands::vesper::import_vesper_again,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            #[cfg(target_os = "android")]
+            handle_android_run_event(app, event);
+            #[cfg(not(target_os = "android"))]
+            let _ = (app, event);
+        });
+}
+
+/// Android: swiping the app away destroys the activity, and Tauri then asks to exit. Exiting ends
+/// the process, which also ends the media service, so keep the process while music plays. Relaunch
+/// with the process still alive arrives as `ActivityRequested`, which needs a new window.
+#[cfg(target_os = "android")]
+fn handle_android_run_event(app: &tauri::AppHandle, event: tauri::RunEvent) {
+    match event {
+        tauri::RunEvent::ExitRequested { code: None, api, .. } => {
+            let playing = app
+                .try_state::<AppState>()
+                .and_then(|state| state.playback.get_state().ok())
+                .is_some_and(|state| keeps_app_alive(state.status));
+            if playing {
+                tauri_plugin_android_audio::set_ui_gone(true);
+                api.prevent_exit();
+            }
+        }
+        tauri::RunEvent::ActivityRequested { activity_id, .. } => {
+            tauri_plugin_android_audio::set_ui_gone(false);
+            // The scanner keeps the closed activity and its web view, so it must be rebuilt first.
+            app.remove_plugin("barcode-scanner");
+            if let Err(err) = app.plugin(tauri_plugin_barcode_scanner::init()) {
+                warn!(error = %err, "failed to re-register barcode scanner plugin");
+            }
+            let Some(config) = app.config().app.windows.first() else {
+                warn!("no window configured; cannot build window for new activity");
+                return;
+            };
+            let window = tauri::WebviewWindowBuilder::from_config(app, config)
+                .and_then(|builder| builder.activity_id(activity_id).build());
+            if let Err(err) = window {
+                warn!(error = %err, "failed to build window for new activity");
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Whether the process must stay alive for playback after the UI is gone.
+#[cfg(any(target_os = "android", test))]
+fn keeps_app_alive(status: agmusic_plugin_api::PlaybackStatus) -> bool {
+    matches!(
+        status,
+        agmusic_plugin_api::PlaybackStatus::Playing | agmusic_plugin_api::PlaybackStatus::Loading
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::keeps_app_alive;
+    use agmusic_plugin_api::PlaybackStatus;
+
+    #[test]
+    fn keeps_app_alive_only_while_playing_or_loading() {
+        assert!(keeps_app_alive(PlaybackStatus::Playing));
+        assert!(keeps_app_alive(PlaybackStatus::Loading));
+        assert!(!keeps_app_alive(PlaybackStatus::Idle));
+        assert!(!keeps_app_alive(PlaybackStatus::Paused));
+        assert!(!keeps_app_alive(PlaybackStatus::Error));
+    }
 }

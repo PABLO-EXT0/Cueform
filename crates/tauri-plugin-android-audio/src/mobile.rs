@@ -1,10 +1,11 @@
-use serde::de::DeserializeOwned;
+use serde::{de::DeserializeOwned, Serialize};
 use tauri::{
     plugin::{PluginApi, PluginHandle},
     AppHandle, Runtime,
 };
 
 use crate::{
+    background,
     DownloadNotificationRequest, HeardFrames, HeardFramesRequest, ImportLocalFolderRequest,
     ImportLocalFolderResponse, InstallApkRequest, InstallApkResponse, ListAudioDevicesResponse, LoadTrackRequest,
     AppOpenedResponse, NormalizationRequest, OpenUrlRequest, PackageInstalledResponse,
@@ -27,155 +28,130 @@ pub fn init<R: Runtime, C: DeserializeOwned>(
 pub struct AndroidAudio<R: Runtime>(PluginHandle<R>);
 
 impl<R: Runtime> AndroidAudio<R> {
+    /// Runs a plugin command. Once the Activity is gone, goes through the native background bridge.
+    fn call<T: DeserializeOwned>(&self, command: &str, payload: impl Serialize) -> Result<T> {
+        if background::ui_gone() {
+            background::run(command, payload)
+        } else {
+            self.0
+                .run_mobile_plugin(command, payload)
+                .map_err(Into::into)
+        }
+    }
+
     #[cfg(target_os = "android")]
     pub fn transfer_document(&self, writing: bool) -> Result<i32> {
         #[derive(serde::Deserialize)]
         struct Descriptor { fd: i32 }
-        let result: Descriptor = self.0.run_mobile_plugin("transferDocument", serde_json::json!({ "writing": writing }))?;
+        let result: Descriptor = self.call("transferDocument", serde_json::json!({ "writing": writing }))?;
         Ok(result.fd)
     }
 
     /// Loads the provided audio stream and metadata and starts playback immediately.
     pub fn load_and_play(&self, payload: LoadTrackRequest) -> Result<()> {
-        self.0
-            .run_mobile_plugin("loadAndPlay", payload)
-            .map_err(Into::into)
+        self.call("loadAndPlay", payload)
     }
 
     /// Pauses current playback.
     pub fn pause(&self) -> Result<()> {
-        self.0.run_mobile_plugin("pause", ()).map_err(Into::into)
+        self.call("pause", ())
     }
 
     /// Resumes playback if paused.
     pub fn resume(&self) -> Result<()> {
-        self.0.run_mobile_plugin("resume", ()).map_err(Into::into)
+        self.call("resume", ())
     }
 
     /// Seeks to `position_ms` in the active media item.
     pub fn seek(&self, position_ms: u64) -> Result<()> {
-        self.0
-            .run_mobile_plugin("seek", SeekRequest { position_ms })
-            .map_err(Into::into)
+        self.call("seek", SeekRequest { position_ms })
     }
 
     /// Sets playback volume (`0.0` to `1.0`).
     pub fn set_volume(&self, volume: f32) -> Result<()> {
-        self.0
-            .run_mobile_plugin("setVolume", VolumeRequest { volume })
-            .map_err(Into::into)
+        self.call("setVolume", VolumeRequest { volume })
     }
 
     /// Sets playback speed (`0.5` to `2.0`).
     pub fn set_playback_speed(&self, speed: f32) -> Result<()> {
-        self.0
-            .run_mobile_plugin("setPlaybackSpeed", SpeedRequest { speed })
-            .map_err(Into::into)
+        self.call("setPlaybackSpeed", SpeedRequest { speed })
     }
 
     /// Enables or disables loudness normalization on the active audio session.
     pub fn set_normalization(&self, enabled: bool) -> Result<()> {
-        self.0
-            .run_mobile_plugin("setNormalization", NormalizationRequest { enabled })
-            .map_err(Into::into)
+        self.call("setNormalization", NormalizationRequest { enabled })
     }
 
     /// Enables or disables skipping silence during playback.
     pub fn set_skip_silence(&self, enabled: bool) -> Result<()> {
-        self.0
-            .run_mobile_plugin("setSkipSilence", SkipSilenceRequest { enabled })
-            .map_err(Into::into)
+        self.call("setSkipSilence", SkipSilenceRequest { enabled })
     }
 
     /// Enables or disables automatic pause when media volume is muted.
     pub fn set_pause_on_mute(&self, enabled: bool) -> Result<()> {
-        self.0
-            .run_mobile_plugin("setPauseOnMute", PauseOnMuteRequest { enabled })
-            .map_err(Into::into)
+        self.call("setPauseOnMute", PauseOnMuteRequest { enabled })
     }
 
     /// Enables or disables automatic playback resume when a Bluetooth audio device connects.
     pub fn set_resume_on_bluetooth(&self, enabled: bool) -> Result<()> {
-        self.0
-            .run_mobile_plugin("setResumeOnBluetooth", ResumeOnBluetoothRequest { enabled })
-            .map_err(Into::into)
+        self.call("setResumeOnBluetooth", ResumeOnBluetoothRequest { enabled })
     }
 
     /// Lists available Android audio output devices, including system default.
     pub fn list_audio_devices(&self) -> Result<ListAudioDevicesResponse> {
-        self.0
-            .run_mobile_plugin("listAudioDevices", ())
-            .map_err(Into::into)
+        self.call("listAudioDevices", ())
     }
 
     /// Selects a preferred Android audio output device (`None` resets to system default).
     pub fn set_audio_device(&self, device_id: Option<String>) -> Result<()> {
-        self.0
-            .run_mobile_plugin("setAudioDevice", SetAudioDeviceRequest { device_id })
-            .map_err(Into::into)
+        self.call("setAudioDevice", SetAudioDeviceRequest { device_id })
     }
 
     /// Opens the Android system audio equalizer panel for the active session.
     pub fn open_equalizer(&self) -> Result<()> {
-        self.0
-            .run_mobile_plugin("openEqualizer", ())
-            .map_err(Into::into)
+        self.call("openEqualizer", ())
     }
 
     /// Opens Android battery optimization settings for this app.
     pub fn open_battery_optimization_settings(&self) -> Result<()> {
-        self.0
-            .run_mobile_plugin("openBatteryOptimizationSettings", ())
-            .map_err(Into::into)
+        self.call("openBatteryOptimizationSettings", ())
     }
 
     /// Opens an external `https://` URL in Android's default browser via `ACTION_VIEW`.
     pub fn open_external_url(&self, url: String) -> Result<()> {
-        self.0
-            .run_mobile_plugin("openExternalUrl", OpenUrlRequest { url })
-            .map_err(Into::into)
+        self.call("openExternalUrl", OpenUrlRequest { url })
     }
 
     /// Returns whether the legacy Vesper package (`com.agmusic.app`) is installed.
     pub fn is_package_installed(&self, package_name: String) -> Result<PackageInstalledResponse> {
-        self.0
-            .run_mobile_plugin("isPackageInstalled", PackageNameRequest { package_name })
-            .map_err(Into::into)
+        self.call("isPackageInstalled", PackageNameRequest { package_name })
     }
 
     /// Launches the legacy Vesper package (`com.agmusic.app`) if it is installed.
     pub fn open_app(&self, package_name: String) -> Result<AppOpenedResponse> {
-        self.0
-            .run_mobile_plugin("openApp", PackageNameRequest { package_name })
-            .map_err(Into::into)
+        self.call("openApp", PackageNameRequest { package_name })
     }
 
     /// Stops playback and clears the active media item.
     pub fn stop(&self) -> Result<()> {
-        self.0.run_mobile_plugin("stop", ()).map_err(Into::into)
+        self.call("stop", ())
     }
 
     /// Returns the current playback position, duration, playing state, and pending action.
     pub fn get_position(&self) -> Result<PositionResponse> {
-        self.0
-            .run_mobile_plugin("getPosition", ())
-            .map_err(Into::into)
+        self.call("getPosition", ())
     }
 
     /// Like [`Self::get_position`], but leaves the pending action and error for the playback
     /// monitor to consume.
     pub fn peek_position(&self) -> Result<PositionResponse> {
-        self.0
-            .run_mobile_plugin("getPosition", PeekPositionRequest { peek: true })
-            .map_err(Into::into)
+        self.call("getPosition", PeekPositionRequest { peek: true })
     }
 
     /// Returns how loud the playing song was, for every frame heard after `after`. Android only
     /// listens while this is called at least every 15 seconds.
     pub fn heard_frames(&self, after: u64) -> Result<HeardFrames> {
-        self.0
-            .run_mobile_plugin("heardFrames", HeardFramesRequest { after })
-            .map_err(Into::into)
+        self.call("heardFrames", HeardFramesRequest { after })
     }
 
     /// Resolves a media URL using the embedded `yt-dlp` runtime.
@@ -185,8 +161,7 @@ impl<R: Runtime> AndroidAudio<R> {
         cookie: Option<String>,
         priority: Option<String>,
     ) -> Result<YtDlpStreamResponse> {
-        self.0
-            .run_mobile_plugin(
+        self.call(
                 "resolveViaYtDlp",
                 YtDlpResolveRequest {
                     url,
@@ -194,52 +169,39 @@ impl<R: Runtime> AndroidAudio<R> {
                     priority,
                 },
             )
-            .map_err(Into::into)
     }
 
     /// Launches in-app YouTube Music WebView sign-in and returns captured cookies.
     pub fn sign_in_ytmusic(&self) -> Result<YouTubeSignInResponse> {
-        self.0
-            .run_mobile_plugin("signInYouTubeMusic", ())
-            .map_err(Into::into)
+        self.call("signInYouTubeMusic", ())
     }
 
     /// Clears WebView cookies stored by in-app YouTube Music sign-in.
     pub fn clear_ytmusic_cookies(&self) -> Result<()> {
-        self.0
-            .run_mobile_plugin("clearYouTubeCookies", ())
-            .map_err(Into::into)
+        self.call("clearYouTubeCookies", ())
     }
 
     /// Updates the embedded `yt-dlp` binary on the stable channel.
     pub fn update_ytdlp(&self) -> Result<YtDlpUpdateResponse> {
-        self.0
-            .run_mobile_plugin("updateYtDlp", ())
-            .map_err(Into::into)
+        self.call("updateYtDlp", ())
     }
 
     /// Updates or dismisses the native Android download progress notification.
     pub fn update_download_notification(&self, payload: DownloadNotificationRequest) -> Result<()> {
-        self.0
-            .run_mobile_plugin("updateDownloadNotification", payload)
-            .map_err(Into::into)
+        self.call("updateDownloadNotification", payload)
     }
 
     /// Opens the Android folder picker, copies supported audio files into `downloads_dir`,
     /// and returns extracted track metadata.
     pub fn import_local_folder(&self, downloads_dir: String) -> Result<ImportLocalFolderResponse> {
-        self.0
-            .run_mobile_plugin(
+        self.call(
                 "importLocalFolder",
                 ImportLocalFolderRequest { downloads_dir },
             )
-            .map_err(Into::into)
     }
 
     /// Prompts unknown-apps permission if needed or launches Android's APK installer for `apk_path`.
     pub fn install_apk(&self, apk_path: String) -> Result<InstallApkResponse> {
-        self.0
-            .run_mobile_plugin("installApk", InstallApkRequest { apk_path })
-            .map_err(Into::into)
+        self.call("installApk", InstallApkRequest { apk_path })
     }
 }

@@ -44,6 +44,7 @@ import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
+import app.tauri.plugin.PluginManager
 import com.google.common.util.concurrent.ListenableFuture
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
@@ -164,7 +165,10 @@ private const val VESPER_PACKAGE_NAME = "com.agmusic.app"
  * [PlaybackService] and the embedded `youtubedl-android` runtime.
  */
 @TauriPlugin
-class AudioPlugin(private val activity: Activity) : Plugin(activity) {
+class AudioPlugin(private val initialActivity: Activity) : Plugin(initialActivity) {
+    // The plugin outlives an activity that was swiped away, so always use the live one.
+    private val activity: Activity get() = PluginManager.activity ?: initialActivity
+
     @Command
     fun transferDocument(invoke: Invoke) {
         val writing = invoke.parseArgs(TransferArgs::class.java).writing
@@ -229,7 +233,6 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
     private var ytdlpInitialized: Boolean = false
 
     private var controllerFuture: ListenableFuture<MediaController>? = null
-    private var isDestroyed: Boolean = false
 
     init {
         // The app is here to act on button presses from now on. Ones taken while only the service
@@ -247,11 +250,7 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
         // Keep the bundled yt-dlp current without delaying startup or playback.
         mainHandler.postDelayed({ scheduleYtDlpUpdate(force = false) }, 30_000L)
 
-        mainHandler.post {
-            if (!isDestroyed) {
-                ensureControllerFuture()
-            }
-        }
+        mainHandler.post { ensureControllerFuture() }
 
         playbackExecutor.execute {
             runCatching {
@@ -261,6 +260,8 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
                 Log.w("AudioPlugin", "playbackWorker warmUp deferred: ${err.message}")
             }
         }
+
+        BackgroundBridge.register(this)
     }
 
     override fun load(webView: WebView) {
@@ -327,10 +328,6 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
 
     private fun withController(invoke: Invoke, action: (MediaController) -> Unit) {
         mainHandler.post {
-            if (isDestroyed) {
-                invoke.reject("AudioPlugin has been destroyed")
-                return@post
-            }
             val future = ensureControllerFuture()
             if (future.isDone) {
                 dispatchToController(future, invoke, action)
@@ -589,10 +586,6 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
         }
 
         mainHandler.post {
-            if (isDestroyed) {
-                invoke.reject("AudioPlugin has been destroyed")
-                return@post
-            }
             PlaybackBridgeState.applySkipSilence(args.enabled)
             invoke.resolve()
         }
@@ -997,7 +990,7 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
             val mySeq = playbackSeq.incrementAndGet()
             playbackWorker.abortIfBusy()
             playbackExecutor.execute {
-                if (playbackSeq.get() != mySeq || isDestroyed) {
+                if (playbackSeq.get() != mySeq) {
                     invoke.reject("Playback stream resolution superseded")
                     return@execute
                 }
@@ -1007,9 +1000,9 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
                         worker = playbackWorker,
                         url = url,
                         rawCookie = rawCookie,
-                        isStillRelevant = { playbackSeq.get() == mySeq && !isDestroyed },
+                        isStillRelevant = { playbackSeq.get() == mySeq },
                     )
-                    if (playbackSeq.get() != mySeq || isDestroyed) {
+                    if (playbackSeq.get() != mySeq) {
                         invoke.reject("Playback stream resolution superseded")
                     } else {
                         invoke.resolve(result)
@@ -1025,10 +1018,6 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
             }
         } else {
             backgroundExecutor.execute {
-                if (isDestroyed) {
-                    invoke.reject("AudioPlugin has been destroyed")
-                    return@execute
-                }
                 val worker = backgroundWorkerPool.take()
                 try {
                     ensureYtDlpInitialized()
@@ -1036,7 +1025,7 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
                         worker = worker,
                         url = url,
                         rawCookie = rawCookie,
-                        isStillRelevant = { !isDestroyed },
+                        isStillRelevant = { true },
                     )
                     invoke.resolve(result)
                 } catch (e: Exception) {
@@ -1234,11 +1223,6 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
     @Command
     fun signInYouTubeMusic(invoke: Invoke) {
         mainHandler.post {
-            if (isDestroyed) {
-                invoke.reject("AudioPlugin has been destroyed")
-                return@post
-            }
-
             YouTubeLoginBridge.start { cookie, error ->
                 if (!cookie.isNullOrBlank()) {
                     val result = JSObject()
@@ -1437,11 +1421,6 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
             ?: File(activity.filesDir.parentFile ?: activity.filesDir, "downloads").absolutePath
 
         mainHandler.post {
-            if (isDestroyed) {
-                invoke.reject("AudioPlugin has been destroyed")
-                return@post
-            }
-
             FolderPickerBridge.start { treeUri, error ->
                 if (treeUri == null) {
                     invoke.reject(error ?: "Folder selection cancelled")
@@ -1818,11 +1797,6 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
         }
 
         installIfSameApp(activity, apkFile, invoke, mainHandler) {
-            if (isDestroyed) {
-                invoke.reject("AudioPlugin has been destroyed")
-                return@installIfSameApp
-            }
-
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
                     !activity.packageManager.canRequestPackageInstalls()
@@ -1897,7 +1871,6 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
 
     /** Background update, rate limited; a failure leaves the current version untouched. */
     private fun scheduleYtDlpUpdate(force: Boolean) {
-        if (isDestroyed) return
         val lastOk = activity.getSharedPreferences(YTDLP_PREFS, Context.MODE_PRIVATE).getLong(PREF_UPDATE_OK_MS, 0L)
         if (!YtDlpPolicy.updateDue(System.currentTimeMillis(), lastOk, lastUpdateAttemptMs, force)) return
         if (updateRunning.get() || !updateQueued.compareAndSet(false, true)) return
@@ -1934,20 +1907,16 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
+    /**
+     * The activity is going away, possibly while playback continues in [PlaybackService] in the same
+     * process. The plugin stays usable for [BackgroundBridge], so only kill yt-dlp children when
+     * nothing is playing; they start fresh on next use.
+     */
     @Suppress("OVERRIDE_DEPRECATION")
     override fun onDestroy() {
-        mainExecutor.execute {
-            isDestroyed = true
-            controllerFuture?.let { MediaController.releaseFuture(it) }
-            controllerFuture = null
+        if (!PlaybackBridgeState.userWantsPlay.get()) {
+            maintenanceExecutor.execute { allWorkers.forEach { it.restart() } }
         }
-        playbackWorker.shutdown()
-        backgroundWorkerPool.forEach { it.shutdown() }
-        playbackExecutor.shutdownNow()
-        backgroundExecutor.shutdownNow()
-        maintenanceExecutor.shutdownNow()
-        updateExecutor.shutdownNow()
-        cliFallbackExecutor.shutdownNow()
         super.onDestroy()
     }
 }
