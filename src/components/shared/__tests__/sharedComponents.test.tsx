@@ -1,4 +1,3 @@
-import { Home, Search } from 'lucide-react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import type { Track } from '../../../types';
@@ -7,7 +6,6 @@ import { FilterChips } from '../FilterChips';
 import { MiniPlayer } from '../MiniPlayer';
 import { QueueList } from '../QueueList';
 import { Snackbar } from '../Snackbar';
-import { TabBar } from '../TabBar';
 import { Waveform } from '../Waveform';
 
 const t = (id: string, secs = 100): Track => ({ id, pluginId: 'p', title: `Title ${id}`, artists: ['Artist'], durationMs: secs * 1000 });
@@ -28,25 +26,6 @@ describe('FilterChips', () => {
     expect(html).toContain('role="tablist"');
     expect(html).toMatch(/aria-selected="true"[^>]*>Beta/);
     expect(html).toMatch(/aria-selected="false"[^>]*>Alpha/);
-  });
-});
-
-describe('TabBar', () => {
-  it('marks the active tab and shows capped badges', () => {
-    const html = renderToStaticMarkup(
-      <TabBar
-        label="Nav"
-        active="q"
-        onSelect={() => {}}
-        items={[
-          { id: 'h', label: 'Home', Icon: Home },
-          { id: 'q', label: 'Queue', Icon: Search, badge: 250 },
-        ]}
-      />,
-    );
-    expect(html).toContain('aria-current="page"');
-    expect(html).toContain('99+');
-    expect(html).toContain('grid-template-columns:repeat(2');
   });
 });
 

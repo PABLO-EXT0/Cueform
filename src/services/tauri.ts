@@ -5,7 +5,6 @@ import type {
   Artist,
   ArtistDetail,
   AudioOutputDevice,
-  AudioStream,
   CacheStats,
   CloudSyncResult,
   CloudSyncStatus,
@@ -42,6 +41,7 @@ import type {
   UpdateCheckResult,
   UserPlaylist,
 } from '../types';
+import type { ScoreData } from '../horizon/types';
 
 /** Returns `true` when running inside a Tauri v2 WebView host. */
 export function isTauriRuntime(): boolean {
@@ -165,14 +165,6 @@ export function getSearchSuggestions(
   return tauriInvoke<string[]>('get_search_suggestions', { pluginId, query });
 }
 
-/** Fetches related/up-next tracks for a track from a catalog plugin. */
-export function getRelatedTracks(
-  pluginId: string,
-  trackId: string,
-): Promise<Track[]> {
-  return tauriInvoke<Track[]>('get_related_tracks', { pluginId, trackId });
-}
-
 /** Updates or clears the YouTube Music authentication cookie. */
 export function setYtmusicCookie(cookie: string | null): Promise<void> {
   return tauriInvoke<void>('set_ytmusic_cookie', { cookie });
@@ -186,14 +178,6 @@ export function hasYtmusicCookie(): Promise<boolean> {
 /** Launches in-app YouTube Music sign-in (Android) and stores captured cookies. */
 export function signInYtmusic(): Promise<boolean> {
   return tauriInvoke<boolean>('sign_in_ytmusic');
-}
-
-/** Resolves a playable audio stream URL for a track using the active resolver. */
-export function resolveTrackStream(
-  track: Track,
-  quality: StreamQuality = 'high',
-): Promise<AudioStream> {
-  return tauriInvoke<AudioStream>('resolve_track_stream', { track, quality });
 }
 
 /** Fetches synced or plain-text lyrics for a track, if available. */
@@ -874,4 +858,19 @@ export async function listenTauriEvent<T>(
   }
   const { listen } = await import('@tauri-apps/api/event');
   return listen<T>(event, (e) => handler(e.payload));
+}
+
+/** Drums, loudness and tune of a song, or null while nothing is known about it. */
+export function getScore(pluginId: string, trackId: string): Promise<ScoreData | null> {
+  return tauriInvoke<ScoreData | null>('get_score', { pluginId, trackId });
+}
+
+/** On a phone: what the player has heard of the playing song so far. Null when nothing is new, and on desktop. */
+export function listenAlong(): Promise<{ pluginId: string; trackId: string; score: ScoreData } | null> {
+  return tauriInvoke<{ pluginId: string; trackId: string; score: ScoreData } | null>('listen_along');
+}
+
+/** Songs by when they were last heard, newest first, each once. `at` is in ms since 1970. */
+export function listHeard(limit = 400): Promise<{ track: Track; at: number }[]> {
+  return tauriInvoke<{ track: Track; at: number }[]>('list_heard', { limit });
 }

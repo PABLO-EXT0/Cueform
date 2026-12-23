@@ -4,8 +4,8 @@ import { RemoteArt } from './RemoteArt';
 import { useLivePositionMs } from './useRemoteLive';
 
 // Kept for backward compatibility with earlier tests/callers.
-export const SWIPE_REMOVE_THRESHOLD = 80;
-export const SWIPE_MAX = 120;
+const SWIPE_REMOVE_THRESHOLD = 80;
+const SWIPE_MAX = 120;
 
 /** Clamp a horizontal drag to leftward-only movement. */
 export function clampSwipe(dx: number): number {

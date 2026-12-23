@@ -8,6 +8,7 @@ pub mod plugins;
 pub mod remote;
 pub mod remote_client;
 pub mod settings;
+pub mod sound;
 pub mod sync;
 pub mod updater;
 pub mod vesper;

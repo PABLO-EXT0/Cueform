@@ -2,7 +2,7 @@ use agmusic_plugin_api::{Album, Artist, Playlist, SearchType, Track};
 use serde::Serialize;
 use tauri::State;
 
-use crate::core::{ImportBackupResult, LibraryBackup, ListeningStats, UserPlaylist};
+use crate::core::{HeardTrack, ImportBackupResult, LibraryBackup, ListeningStats, UserPlaylist};
 use crate::error::{AppError, AppResult};
 use crate::AppState;
 
@@ -50,6 +50,12 @@ pub fn list_liked_tracks(state: State<'_, AppState>) -> AppResult<Vec<Track>> {
 #[tauri::command]
 pub fn list_history(state: State<'_, AppState>, limit: Option<usize>) -> AppResult<Vec<Track>> {
     state.db.list_history(limit.unwrap_or(100))
+}
+
+/// Lists each played track once with when it was last heard, newest first (default `400`).
+#[tauri::command]
+pub fn list_heard(state: State<'_, AppState>, limit: Option<usize>) -> AppResult<Vec<HeardTrack>> {
+    state.db.list_heard(limit.unwrap_or(400))
 }
 
 /// Toggles saved status for `album`, returning whether the album is now saved.

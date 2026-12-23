@@ -1,7 +1,0 @@
-<resources xmlns:tools="http://schemas.android.com/tools">
-    <!-- Base application theme. -->
-    <style name="Theme.Cueform" parent="Theme.Material3.DayNight.NoActionBar">
-        <!-- Launch screen colour, the same as the app canvas. -->
-        <item name="android:windowBackground">#101114</item>
-    </style>
-</resources>

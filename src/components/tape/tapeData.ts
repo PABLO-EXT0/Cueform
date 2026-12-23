@@ -14,7 +14,7 @@ export function onTapeData(fn: () => void): () => void {
   redraws.add(fn);
   return () => redraws.delete(fn);
 }
-export const tapeDataChanged = (): void => redraws.forEach((fn) => fn());
+const tapeDataChanged = (): void => redraws.forEach((fn) => fn());
 
 function bounded<V>(max: number) {
   const map = new Map<string, V>();

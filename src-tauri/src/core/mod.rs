@@ -10,7 +10,7 @@ pub mod vesper_migration;
 pub use cache::{CacheManager, CacheStats};
 pub use db::{
     CachedStreamMatch, Database, DeletedDownloadEntry, DeletedEntry, DeletedLikeEntry,
-    DownloadItem, ExportedUserPlaylist, ImportBackupResult, LibraryBackup, ListeningStats,
+    DownloadItem, ExportedUserPlaylist, HeardTrack, ImportBackupResult, LibraryBackup, ListeningStats,
     LocalAudioImportEntry, OfflinePlaylist, PlaybackSession, RemoteDevice, StorageStats, SyncedDownload,
     SyncedLikedTrack, SyncedPlaylist, TopAlbumStat, TopArtistStat, TopTrackStat, UserPlaylist,
 };

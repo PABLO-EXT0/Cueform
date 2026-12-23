@@ -3,7 +3,7 @@ import { setRemoteVolumeKeyCapture } from '../services/remoteNative';
 import { useRemoteControlStore } from '../stores/useRemoteControlStore';
 
 /** Step per hardware key press (fraction of full volume). */
-export const VOLUME_KEY_STEP = 0.05;
+const VOLUME_KEY_STEP = 0.05;
 
 declare global {
   interface Window {

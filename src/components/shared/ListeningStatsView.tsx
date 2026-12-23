@@ -41,7 +41,7 @@ function formatHourLabel(hour: number): string {
 }
 
 /** Plays per hour of the day in this device's time zone, from Unix seconds. */
-export function localHourlyPlays(playTimes: number[]): number[] {
+function localHourlyPlays(playTimes: number[]): number[] {
   const hours = new Array<number>(24).fill(0);
   for (const time of playTimes) {
     hours[new Date(time * 1000).getHours()] += 1;

@@ -187,7 +187,7 @@ export function QueueList(props: QueueListProps) {
       ) : (
         <header className="q-head">
           <div>
-            <h1 className="q-title">Queue</h1>
+            <h1 className="sr-only">Queue</h1>
             {queue.length > 0 && (
               <p className="q-sub">
                 Ends at {endsAt}, {summary.left} {summary.left === 1 ? 'song' : 'songs'} left

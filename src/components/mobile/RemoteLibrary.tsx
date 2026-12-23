@@ -17,7 +17,7 @@ import {
 } from './recentSearches';
 import { useLongPress } from '../shared/useLongPress';
 
-export const SEARCH_DEBOUNCE_MS = 350;
+const SEARCH_DEBOUNCE_MS = 350;
 const PAGE = 25;
 const MAX_CLIENT_FILTER_ITEMS = 300;
 
@@ -60,7 +60,7 @@ type Notify = (message: string) => void;
 type OpenSheet = (target: SheetTarget) => void;
 
 /** True when every word of `query` appears in `haystack` (case-insensitive). */
-export function matchesQuery(query: string, ...haystack: string[]): boolean {
+function matchesQuery(query: string, ...haystack: string[]): boolean {
   const text = haystack.join(' ').toLowerCase();
   return query
     .toLowerCase()

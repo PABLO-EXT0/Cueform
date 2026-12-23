@@ -6,7 +6,7 @@ import { formatSleepTimer } from './remoteUi';
 import { RemotePlaylistPicker } from './RemotePlaylistPicker';
 import { ActionSheet } from '../shared/ActionSheet';
 
-export const SLEEP_PRESETS = [15, 30, 45, 60, 90] as const;
+const SLEEP_PRESETS = [15, 30, 45, 60, 90] as const;
 
 interface RemoteTrackActionsProps {
   lyricsOpen?: boolean;

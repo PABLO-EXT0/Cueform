@@ -121,6 +121,33 @@ pub struct PositionResponse {
     pub output_device: Option<String>,
 }
 
+/// Payload for reading what was heard after a sequence number (`0` for everything still kept).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HeardFramesRequest {
+    pub after: u64,
+}
+
+/// How loud the playing song was, frame by frame (10 ms each).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HeardFrames {
+    /// Goes up when another song starts, not on a seek.
+    pub epoch: u64,
+    /// The number to ask with next time.
+    pub next: u64,
+    pub chunks: Vec<HeardChunk>,
+}
+
+/// Consecutive frames, starting at frame `first` of the song.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HeardChunk {
+    pub first: u32,
+    /// Base64 of three bytes per frame: low, mid, high (0 is -72 dB or less, 255 is 0 dB).
+    pub data: String,
+}
+
 /// Request payload specifying where copied local audio files should be stored.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

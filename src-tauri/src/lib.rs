@@ -288,17 +288,19 @@ pub fn run() {
             // Outside the cache folder: clearing the cache keeps the measured waveforms.
             let peak_store = Arc::new(audio::peaks::PeakStore::new(app_data_dir.join("peaks")));
             app.manage(Arc::clone(&peak_store));
+            let score_store =
+                Arc::new(audio::score::ScoreStore::new(app_data_dir.join("scores")));
+            app.manage(Arc::clone(&score_store));
+            #[cfg(target_os = "android")]
+            app.manage(std::sync::Mutex::new(audio::listen::ListenAlong::default()));
             #[cfg(not(target_os = "android"))]
             {
-                use tauri::Emitter;
                 let handle = app.handle().clone();
                 desktop_audio.set_peak_analyzer(audio::peaks::PeakAnalyzer::new(
                     peak_store,
+                    score_store,
                     move |plugin_id, track_id| {
-                        let _ = handle.emit(
-                            "waveform-ready",
-                            serde_json::json!({ "pluginId": plugin_id, "trackId": track_id }),
-                        );
+                        commands::sound::tell_measured(&handle, plugin_id, track_id);
                     },
                 ));
             }
@@ -532,6 +534,8 @@ pub fn run() {
             commands::playback::report_desktop_audio_state,
             commands::playback::get_playback_state,
             commands::playback::get_waveform,
+            commands::sound::get_score,
+            commands::sound::listen_along,
             commands::playback::resolve_track_video,
             commands::playback::set_crossfade,
             commands::playback::set_skip_silence,
@@ -548,6 +552,7 @@ pub fn run() {
             commands::library::toggle_like_track,
             commands::library::list_liked_tracks,
             commands::library::list_history,
+            commands::library::list_heard,
             commands::library::toggle_save_album,
             commands::library::list_saved_albums,
             commands::library::toggle_save_artist,
