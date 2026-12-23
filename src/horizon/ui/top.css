@@ -1,0 +1,291 @@
+/* The first line and the places in the clouds, the heading of a place, and the menu of big words. */
+
+.hz-top {
+  position: absolute;
+  z-index: 20;
+  top: var(--inset-top);
+  left: 0;
+  right: 0;
+  height: 56px;
+  padding: 0 calc(var(--pad) - 10px) 0 var(--pad);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: 'National Park Variable', system-ui, sans-serif;
+  pointer-events: none;
+}
+
+.hz-top button,
+.hz-places button,
+.hz-menu button,
+.hz-menu-away {
+  pointer-events: auto;
+}
+
+.hz-top button,
+.hz-places button,
+.hz-menu button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.hz-top button:focus-visible,
+.hz-places button:focus-visible,
+.hz-menu button:focus-visible {
+  outline: 2px solid var(--focus, currentColor);
+  outline-offset: 3px;
+}
+
+.hz-until {
+  min-width: 0;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 18px;
+  white-space: nowrap;
+}
+
+.hz-until b {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The way back: its chevron slides in only in the song and the route. */
+.hz-way {
+  width: 0;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  transition: width 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.hz-top[data-view='song'] .hz-way,
+.hz-top[data-view='route'] .hz-way {
+  width: 24px;
+}
+
+.hz-top-tools {
+  display: flex;
+  align-items: center;
+}
+
+.hz-tool {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+}
+
+.hz-root:not([data-wide]) .hz-only-wide {
+  display: none;
+}
+
+/* The row of names, or the heading of a place that has one. */
+
+.hz-places {
+  position: absolute;
+  z-index: 19;
+  top: calc(var(--inset-top) + 52px);
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 0 var(--pad);
+  overflow-x: auto;
+  scrollbar-width: none;
+  font-family: 'National Park Variable', system-ui, sans-serif;
+}
+
+.hz-places::-webkit-scrollbar {
+  display: none;
+}
+
+.hz-places button {
+  flex: none;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 17px;
+  font-weight: 500;
+  opacity: 0.78;
+  white-space: nowrap;
+}
+
+.hz-places button[aria-pressed='true'] {
+  opacity: 1;
+  font-weight: 800;
+  box-shadow: inset 0 -3px 0 currentColor;
+}
+
+.hz-place-name {
+  display: block;
+  max-width: 22ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hz-head {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.hz-head-back,
+.hz-head-more {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+}
+
+.hz-head-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 44px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.hz-head-title {
+  display: block;
+  font-size: 24px;
+  font-weight: 750;
+  line-height: 1.1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hz-head-sub {
+  display: block;
+  font-size: 15px;
+  line-height: 1.2;
+  opacity: 0.85;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hz-root[data-wide] .hz-places {
+  top: calc(var(--inset-top) + 6px);
+  left: 300px;
+  right: 90px;
+  gap: 26px;
+  padding: 0;
+}
+
+/* The menu: big words lying on the sunk clouds. */
+
+.hz-menu-away {
+  position: absolute;
+  inset: 0;
+  z-index: 24;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: default;
+}
+
+.hz-menu {
+  position: absolute;
+  z-index: 25;
+  top: calc(var(--inset-top) + 56px);
+  left: var(--pad);
+  right: var(--pad);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  font-family: 'National Park Variable', system-ui, sans-serif;
+  color: inherit;
+}
+
+.hz-menu-word {
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 34px;
+  font-weight: 750;
+  line-height: 1;
+  text-align: left;
+  letter-spacing: -0.01em;
+  animation: hz-menu-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.hz-menu-count {
+  font-size: 16px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+}
+
+.hz-menu-light {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  animation: hz-menu-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.hz-menu-theme {
+  min-height: 44px;
+  font-size: 17px;
+  font-weight: 600;
+  opacity: 0.78;
+  white-space: nowrap;
+}
+
+.hz-menu-theme[aria-pressed='true'] {
+  opacity: 1;
+  font-weight: 800;
+  box-shadow: inset 0 -3px 0 currentColor;
+}
+
+.hz-root[data-wide] .hz-menu {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 40px;
+  row-gap: 4px;
+}
+
+.hz-root[data-wide] .hz-menu-light {
+  width: 100%;
+  justify-content: flex-start;
+}
+
+@keyframes hz-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-reduce-motion='off']) .hz-menu-word,
+  html:not([data-reduce-motion='off']) .hz-menu-light {
+    animation: none;
+  }
+}
+
+html[data-reduce-motion='on'] .hz-menu-word,
+html[data-reduce-motion='on'] .hz-menu-light {
+  animation: none;
+}

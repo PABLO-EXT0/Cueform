@@ -1,0 +1,299 @@
+/* The window itself: canvas, risen pages, and the cards and lines said over everything. */
+
+.hz-root {
+  --clouds: var(--clouds-land);
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  font-family: 'National Park Variable', system-ui, sans-serif;
+  font-size: 16px;
+  font-weight: 450;
+  line-height: 1.3;
+}
+
+.hz-root[data-view='song'] {
+  --clouds: var(--clouds-song);
+}
+
+.hz-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+}
+
+.hz-canvas.over {
+  cursor: pointer;
+}
+
+.hz-probe {
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* A page of paper */
+
+.hz-paper {
+  position: absolute;
+  z-index: 22;
+  top: var(--page-top);
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: var(--canvas);
+}
+
+.hz-page {
+  height: 100%;
+  padding-bottom: calc(var(--inset-bottom) + 24px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  outline: none;
+}
+
+.hz-mini {
+  position: absolute;
+  z-index: 21;
+  top: var(--inset-top);
+  left: 0;
+  right: 0;
+  height: 56px;
+  padding: 0 calc(var(--pad) - 10px);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+}
+
+.hz-mini h1 {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-family: inherit;
+  font-size: 22px;
+  font-weight: 750;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hz-mini button {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+}
+
+.hz-mini button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+
+.hz-mini svg {
+  transition: transform 0.25s;
+}
+
+.hz-mini button:active svg {
+  transform: scale(0.82);
+}
+
+.hz-mini-player {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+
+.hz-mini-song {
+  display: none;
+}
+
+.hz-root[data-wide] .hz-mini-song {
+  display: block;
+  max-width: 40vw;
+  margin-right: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Cards that need an answer. They keep the app's own colours, whatever the sky does. */
+
+.hz-notices {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  pointer-events: none;
+}
+
+.hz-root .hz-notices {
+  position: absolute;
+  z-index: 18;
+  top: calc(var(--clouds) + 14px);
+  left: 0;
+  right: 0;
+}
+
+.hz-root[data-view='route'] .hz-notices {
+  top: calc(var(--inset-top) + 64px);
+}
+
+.hz-root[data-view='page'] .hz-notices {
+  z-index: 28;
+  top: calc(var(--page-top) + 12px);
+}
+
+.hz-root[data-menu] .hz-notices {
+  visibility: hidden;
+}
+
+.hz-notice,
+.hz-notice-remote {
+  max-width: 460px;
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--canvas);
+  color: var(--ink);
+  box-shadow: 0 0 0 1px var(--line);
+  pointer-events: auto;
+}
+
+.hz-notice {
+  min-height: 52px;
+  padding: 4px 6px 4px 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 15px;
+  line-height: 1.25;
+}
+
+.hz-notice > svg {
+  flex: none;
+}
+
+.hz-notice-remote:empty {
+  display: none;
+}
+
+.hz-notice-text {
+  min-width: 0;
+  padding: 6px 6px 6px 0;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow-wrap: anywhere;
+}
+
+.hz-notice button {
+  flex: none;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 10px;
+  font-weight: 700;
+}
+
+.hz-notice .hz-notice-main {
+  background: var(--ink);
+  color: var(--canvas);
+}
+
+.hz-notice .hz-notice-close {
+  padding: 0;
+}
+
+.hz-notice button:disabled {
+  opacity: 0.6;
+}
+
+.hz-notice button:focus-visible {
+  outline: 2px solid var(--acc);
+  outline-offset: -3px;
+}
+
+.hz-notice .hz-notice-main:focus-visible {
+  outline-offset: 2px;
+}
+
+/* One line, gone after a moment */
+
+.hz-note {
+  position: absolute;
+  z-index: 30;
+  top: calc(var(--clouds) + 14px);
+  left: 50%;
+  width: max-content;
+  max-width: calc(100% - 2 * var(--pad));
+  padding: 12px 20px;
+  border-radius: 24px;
+  background: #fff;
+  color: #17181b;
+  font-weight: 650;
+  text-align: center;
+  overflow-wrap: anywhere;
+  opacity: 0;
+  transform: translate(-50%, 14px);
+  pointer-events: none;
+  transition:
+    opacity 0.25s,
+    transform 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.hz-note[data-on] {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.hz-notices ~ .hz-note {
+  margin-top: 66px;
+}
+
+.hz-root[data-view='route'] .hz-note,
+.hz-root[data-view='page'] .hz-note {
+  top: auto;
+  bottom: calc(var(--inset-bottom) + 86px);
+  margin-top: 0;
+}
+
+/* Toasts carry an Undo, so they stay clear of the buttons at the bottom. */
+
+.hz-toasts {
+  position: absolute;
+  z-index: 50;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--inset-bottom) + 80px);
+}
+
+.hz-root[data-view='song'] .hz-toasts {
+  bottom: calc(100% - var(--song-top));
+}
+
+.hz-root[data-view='page'] .hz-toasts {
+  bottom: var(--inset-bottom);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-reduce-motion='off']) .hz-note {
+    transform: translate(-50%, 0);
+  }
+}
+
+html[data-reduce-motion='on'] .hz-note {
+  transform: translate(-50%, 0);
+}

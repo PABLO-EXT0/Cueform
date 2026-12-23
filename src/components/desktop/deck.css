@@ -115,7 +115,7 @@
 }
 
 .deck-bar .seg button {
-  min-height: 36px;
+  min-height: 40px;
 }
 
 @media (max-width: 859px) {

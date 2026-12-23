@@ -5,8 +5,8 @@ use tauri::{
 };
 
 use crate::{
-    DownloadNotificationRequest, ImportLocalFolderRequest, ImportLocalFolderResponse,
-    InstallApkRequest, InstallApkResponse, ListAudioDevicesResponse, LoadTrackRequest,
+    DownloadNotificationRequest, HeardFrames, HeardFramesRequest, ImportLocalFolderRequest,
+    ImportLocalFolderResponse, InstallApkRequest, InstallApkResponse, ListAudioDevicesResponse, LoadTrackRequest,
     AppOpenedResponse, NormalizationRequest, OpenUrlRequest, PackageInstalledResponse,
     PackageNameRequest, PauseOnMuteRequest, PeekPositionRequest, PositionResponse, Result,
     ResumeOnBluetoothRequest, SeekRequest, SetAudioDeviceRequest, SkipSilenceRequest, SpeedRequest,
@@ -167,6 +167,14 @@ impl<R: Runtime> AndroidAudio<R> {
     pub fn peek_position(&self) -> Result<PositionResponse> {
         self.0
             .run_mobile_plugin("getPosition", PeekPositionRequest { peek: true })
+            .map_err(Into::into)
+    }
+
+    /// Returns how loud the playing song was, for every frame heard after `after`. Android only
+    /// listens while this is called at least every 15 seconds.
+    pub fn heard_frames(&self, after: u64) -> Result<HeardFrames> {
+        self.0
+            .run_mobile_plugin("heardFrames", HeardFramesRequest { after })
             .map_err(Into::into)
     }
 

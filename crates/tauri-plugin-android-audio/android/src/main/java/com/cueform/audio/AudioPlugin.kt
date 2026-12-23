@@ -21,6 +21,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.provider.Settings
+import android.util.Base64
 import android.util.Log
 import android.webkit.CookieManager
 import android.webkit.WebView
@@ -80,6 +81,11 @@ internal class LoadTrackArgs {
 @InvokeArg
 internal class GetPositionArgs {
     var peek: Boolean = false
+}
+
+@InvokeArg
+internal class HeardFramesArgs {
+    var after: Long = 0L
 }
 
 @InvokeArg
@@ -918,6 +924,25 @@ class AudioPlugin(private val activity: Activity) : Plugin(activity) {
             result.put("error", playerError ?: JSONObject.NULL)
             result.put("outputDevice", resolveOutputDeviceName() ?: JSONObject.NULL)
             invoke.resolve(result)
+        }
+    }
+
+    @Command
+    fun heardFrames(invoke: Invoke) {
+        try {
+            val heard = PlaybackBridgeState.songEar.heardSince(invoke.parseArgs(HeardFramesArgs::class.java).after)
+            val chunks = JSONArray()
+            for (run in heard.runs) {
+                val data = Base64.encodeToString(run.data, Base64.NO_WRAP)
+                chunks.put(JSONObject().put("first", run.first).put("data", data))
+            }
+            val result = JSObject()
+            result.put("epoch", heard.epoch)
+            result.put("next", heard.next)
+            result.put("chunks", chunks)
+            invoke.resolve(result)
+        } catch (e: Exception) {
+            invoke.reject("Failed to read what was heard: ${e.message}", e)
         }
     }
 

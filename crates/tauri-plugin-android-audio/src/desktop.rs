@@ -2,7 +2,7 @@ use serde::de::DeserializeOwned;
 use tauri::{plugin::PluginApi, AppHandle, Runtime};
 
 use crate::{
-    AppOpenedResponse, DownloadNotificationRequest, Error, ImportLocalFolderResponse,
+    AppOpenedResponse, DownloadNotificationRequest, Error, HeardFrames, ImportLocalFolderResponse,
     InstallApkResponse, PackageInstalledResponse,
     ListAudioDevicesResponse, LoadTrackRequest, PositionResponse, Result, YouTubeSignInResponse,
     YtDlpStreamResponse, YtDlpUpdateResponse,
@@ -126,6 +126,11 @@ impl<R: Runtime> AndroidAudio<R> {
             play_when_ready: None,
             output_device: None,
         })
+    }
+
+    /// Returns no frames on non-Android targets.
+    pub fn heard_frames(&self, _after: u64) -> Result<HeardFrames> {
+        Ok(HeardFrames::default())
     }
 
     /// Returns [`Error::Unsupported`] on non-Android targets.

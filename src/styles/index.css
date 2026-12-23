@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-/* Tape theme: white page, black ink, one blue. Dark is the same design with the lights off.
+/* Paper and ink: warm paper, blue ink, one accent. Dark is the same paper at night.
    The colours reach components through the Tailwind names below (bg-canvas, text-ink, border-line, ...). */
 @theme inline {
   --color-canvas: var(--canvas);
@@ -18,7 +18,7 @@
 }
 
 @theme {
-  --font-sans: Archivo, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-sans: 'National Park Variable', ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --text-xs: 13px;
   --text-xs--line-height: 1.4;
   --text-sm: 15px;
@@ -27,14 +27,14 @@
 
 :root {
   color-scheme: light;
-  --canvas: #ffffff;
-  --soft: #f1f1ef;
-  --soft-2: #e5e5e1;
-  --line: #dcdcd8;
-  --ink: #0b0b0c;
-  --ink-2: #55565b;
-  --ink-3: #66676c;
-  --acc: #1f35ff;
+  --canvas: #fbf8f1;
+  --soft: #f1ecdf;
+  --soft-2: #e6dfcd;
+  --line: #ddd5c1;
+  --ink: #1d2433;
+  --ink-2: #4b5265;
+  --ink-3: #585e71;
+  --acc: #2b56c6;
   --on-acc: #ffffff;
   --ok: #14713a;
   --warn: #8a5a00;
@@ -43,15 +43,15 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --canvas: #101114;
-  --soft: #1c1e23;
-  --soft-2: #2a2d34;
-  --line: #30333b;
-  --ink: #f4f4f1;
-  --ink-2: #b0b2ba;
-  --ink-3: #979aa3;
-  --acc: #8593ff;
-  --on-acc: #0b0b20;
+  --canvas: #171c2e;
+  --soft: #212740;
+  --soft-2: #2d3452;
+  --line: #343c5c;
+  --ink: #f3efe4;
+  --ink-2: #b9bdd0;
+  --ink-3: #a3a8bf;
+  --acc: #ffc07a;
+  --on-acc: #2a1a08;
   --ok: #7fcf96;
   --warn: #e5b45c;
   --bad: #ff8a8a;
@@ -62,16 +62,17 @@
   --dur-fast: 120ms;
   --dur-base: 220ms;
   --dur-slow: 420ms;
-  --stagger: 35ms;
+  --dur-row: 180ms;
+  --stagger: 20ms;
   --press-scale: 0.97;
   --shimmer-dur: 1.4s;
   --row-h: 60px;
   --row-gap: 12px;
-  --r-ctl: 6px;
-  --r-row: 6px;
-  --r-card: 6px;
-  --r-sheet: 12px;
-  --shadow-pop: 0 14px 36px -12px rgba(0, 0, 0, 0.4);
+  --r-ctl: 22px;
+  --r-row: 14px;
+  --r-card: 10px;
+  --r-sheet: 24px;
+  --shadow-pop: 0 14px 36px -12px rgba(29, 36, 51, 0.3);
 }
 
 html,
@@ -146,16 +147,16 @@ input[type="range"].cueform-range:disabled {
 }
 
 input[type="range"].cueform-range::-webkit-slider-runnable-track {
-  height: 3px;
+  height: 5px;
   border-radius: 9999px;
 }
 
 input[type="range"].cueform-range::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  height: 12px;
-  width: 12px;
-  margin-top: -4.5px;
+  height: 20px;
+  width: 20px;
+  margin-top: -7.5px;
   border-radius: 9999px;
   background-color: var(--ink);
   border: 0;
@@ -170,14 +171,14 @@ input[type="range"].cueform-range:hover:not(:disabled)::-webkit-slider-thumb {
 }
 
 input[type="range"].cueform-range::-moz-range-track {
-  height: 3px;
+  height: 5px;
   border-radius: 9999px;
   background: color-mix(in srgb, var(--ink) 16%, transparent);
 }
 
 input[type="range"].cueform-range::-moz-range-thumb {
-  height: 12px;
-  width: 12px;
+  height: 20px;
+  width: 20px;
   border-radius: 9999px;
   background-color: var(--ink);
   border: 0;
@@ -259,205 +260,77 @@ html[data-art-crop="fill"] [data-art-box="1"][data-square] img[data-yt="1"] {
   }
 }
 
-@keyframes cueform-screen {
-  from {
-    opacity: 0;
-    transform: translate3d(0, 10px, 0) scale(0.992);
-  }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-}
-
-@keyframes cueform-eq-bar {
-  0%, 100% {
-    transform: scaleY(0.28);
-    opacity: 0.72;
-  }
-  50% {
-    transform: scaleY(1);
-    opacity: 1;
-  }
-}
-
 @keyframes cueform-shimmer {
   to {
     background-position: -200% 0;
   }
 }
 
-.eq-bar {
-  transform-origin: bottom;
-  will-change: transform, opacity;
-  animation: cueform-eq-bar 0.9s var(--ease-cueform) infinite;
-}
-
-.eq-bar:nth-child(2) {
-  animation-delay: 0.18s;
-  animation-duration: 0.74s;
-}
-
-.eq-bar:nth-child(3) {
-  animation-delay: 0.34s;
-  animation-duration: 1.04s;
-}
-
-.eq-bar:nth-child(4) {
-  animation-delay: 0.1s;
-  animation-duration: 0.82s;
-}
-
-.eq-paused {
-  animation-play-state: paused;
-  transform: scaleY(0.32);
-  opacity: 0.55;
-}
-
 .rise {
   animation: cueform-rise var(--dur-base) var(--ease-cueform) backwards;
 }
 
-/* Flat surfaces. Class names kept for existing markup. */
-@layer components {
-  /* Rail and right dock */
-  .v-glass-shell {
-    contain: layout style;
-    background: var(--canvas);
-    border: 1px solid var(--line);
-  }
-
-  /* Player bar */
-  .v-glass-capsule {
-    contain: layout style;
-    background: var(--canvas);
-    border: 1px solid var(--line);
-    box-shadow: 0 -1px 0 rgba(0, 0, 0, 0.4);
-  }
-
-  /* Content tile */
-  .v-glass-tile {
-    border-radius: var(--r-card);
-    border: 1px solid var(--line);
-    background-color: var(--soft);
-    transition:
-      border-color var(--dur-base) var(--ease-cueform),
-      background-color var(--dur-base) var(--ease-cueform);
-  }
-
-  .v-glass-tile:hover {
-    border-color: var(--ink-3);
-    background-color: var(--soft-2);
-  }
-
-  .cf-card {
-    transition:
-      transform var(--dur-base) var(--ease-cueform),
-      border-color var(--dur-base) var(--ease-cueform),
-      background-color var(--dur-base) var(--ease-cueform);
-  }
-
-  .cf-card:hover {
-    transform: translate3d(0, -2px, 0);
-  }
-
-  .cf-card:active {
-    transform: scale(var(--press-scale));
-  }
-
-  .v-glass-island {
-    border-radius: var(--r-card);
-    border: 1px solid var(--line);
-    background: var(--soft);
-  }
-
-  .v-glass-card {
-    border-radius: var(--r-card);
-    border: 1px solid var(--line);
-    background-color: var(--soft);
-    transition:
-      background-color var(--dur-base) var(--ease-cueform),
-      border-color var(--dur-base) var(--ease-cueform),
-      transform var(--dur-base) var(--ease-cueform);
-  }
-
-  .v-glass-card:hover {
-    border-color: var(--ink-3);
-  }
-
-  .v-glass-pill {
-    border-radius: var(--r-ctl);
-    border: 1px solid var(--line);
-    background-color: var(--soft);
-    transition:
-      background-color var(--dur-fast) var(--ease-cueform),
-      border-color var(--dur-fast) var(--ease-cueform),
-      transform var(--dur-fast) var(--ease-cueform);
-  }
-
-  .v-glass-pill:hover:not(:disabled) {
-    background-color: var(--soft-2);
-    border-color: var(--ink-3);
-  }
+/* Surfaces are paper and soft fills; no boxes around plain things. */
+.sheet-surface {
+  background-color: var(--canvas);
 }
 
-.v-accent-btn {
+/* The primary button: ink on paper. Accent is for states, not for buttons. */
+.v-accent-btn,
+.v-btn-primary {
   display: inline-flex;
+  min-height: 40px;
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
   border-radius: var(--r-ctl);
   border: 0;
-  background-color: var(--acc);
-  color: var(--on-acc);
-  font-weight: 600;
+  background-color: var(--ink);
+  color: var(--canvas);
+  font-size: 16px;
+  font-weight: 650;
   transition:
     transform var(--dur-fast) var(--ease-cueform),
-    filter var(--dur-fast) var(--ease-cueform),
     background-color var(--dur-base) var(--ease-cueform);
 }
 
-.v-accent-btn:hover:not(:disabled) {
-  filter: brightness(1.08);
+.v-accent-btn:hover:not(:disabled),
+.v-btn-primary:hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--ink) 86%, var(--canvas));
 }
 
-.v-accent-btn:active:not(:disabled) {
+.v-accent-btn:active:not(:disabled),
+.v-btn-primary:active:not(:disabled) {
   transform: scale(var(--press-scale));
 }
 
-.v-accent-btn:disabled {
+.v-accent-btn:disabled,
+.v-btn-primary:disabled {
   opacity: 0.4;
   cursor: not-allowed;
 }
 
-.sheet-surface {
-  background-color: var(--canvas);
-  border-color: var(--line);
-}
-
-/* Buttons shared by desktop screens. */
+/* Plain buttons: a soft fill, no border. */
 .v-btn {
   display: inline-flex;
-  min-height: 38px;
+  min-height: 40px;
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
   border-radius: var(--r-ctl);
-  border: 1px solid var(--line);
+  border: 0;
   background-color: var(--soft);
-  padding: 0.375rem 1rem;
-  font-size: 0.75rem;
-  font-weight: 500;
+  padding: 0.375rem 1.125rem;
+  font-size: 16px;
+  font-weight: 650;
   color: var(--ink);
   transition:
     transform var(--dur-fast) var(--ease-cueform),
-    background-color var(--dur-fast) var(--ease-cueform),
-    border-color var(--dur-fast) var(--ease-cueform);
+    background-color var(--dur-fast) var(--ease-cueform);
 }
 
 .v-btn:hover:not(:disabled) {
   background-color: var(--soft-2);
-  border-color: var(--ink-3);
 }
 
 .v-btn:active:not(:disabled) {
@@ -468,28 +341,12 @@ html[data-art-crop="fill"] [data-art-box="1"][data-square] img[data-yt="1"] {
   opacity: 0.4;
 }
 
-.v-btn-primary {
-  border-color: transparent;
-  background-color: var(--acc);
-  font-weight: 600;
-  color: var(--on-acc);
-}
-
-.v-btn-primary:hover:not(:disabled) {
-  background-color: var(--acc);
-  filter: brightness(1.08);
-  border-color: transparent;
-}
-
-.v-btn-gold {
-  border-color: color-mix(in srgb, var(--acc) 40%, transparent);
-  background-color: color-mix(in srgb, var(--acc) 12%, transparent);
-  color: var(--acc);
-}
-
-.v-btn-gold:hover:not(:disabled) {
-  background-color: color-mix(in srgb, var(--acc) 24%, transparent);
-  border-color: color-mix(in srgb, var(--acc) 40%, transparent);
+@media (pointer: coarse) {
+  .v-btn,
+  .v-accent-btn,
+  .v-btn-primary {
+    min-height: 44px;
+  }
 }
 
 /* Icon button used in bars and rows. */
@@ -524,57 +381,37 @@ html[data-art-crop="fill"] [data-art-box="1"][data-square] img[data-yt="1"] {
 
 /* Text inputs and menus. */
 .v-input {
-  border-radius: var(--r-ctl);
-  border: 1px solid var(--ink-3);
-  background-color: var(--canvas);
+  border-radius: var(--r-row);
+  border: 0;
+  background-color: var(--soft);
   color: var(--ink);
   outline: none;
-  transition:
-    border-color var(--dur-fast) var(--ease-cueform),
-    background-color var(--dur-fast) var(--ease-cueform);
+  transition: background-color var(--dur-fast) var(--ease-cueform);
 }
 
 .v-input:focus {
-  border-color: var(--acc);
-  background-color: var(--canvas);
+  background-color: var(--soft-2);
+  box-shadow: inset 0 0 0 2px var(--acc);
 }
 
 .v-menu {
   border-radius: var(--r-row);
-  border: 1px solid var(--ink-3);
+  border: 1px solid var(--line);
   background-color: var(--canvas);
   box-shadow: var(--shadow-pop);
 }
 
 /* Flat everywhere: no backdrop blur on any platform. */
-.v-glass-shell,
-.v-glass-capsule,
 .v-menu,
-.v-glass-bar,
 .sheet-surface,
 [class*="backdrop-blur"] {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
 
-html[data-platform="linux"] .screen-in,
 html[data-platform="linux"] .tr-row,
 html[data-platform="linux"] .tr-row-enter {
   animation: none !important;
-}
-
-html[data-platform="linux"] .v-glass-tile,
-html[data-platform="linux"] .v-glass-card,
-html[data-platform="linux"] .cf-card,
-html[data-platform="linux"] .card-lift {
-  transition:
-    border-color 100ms ease-out,
-    background-color 100ms ease-out !important;
-}
-
-html[data-platform="linux"] .v-glass-tile:hover,
-html[data-platform="linux"] .card-lift:hover {
-  transform: none !important;
 }
 
 /* Keyboard focus: accent ring everywhere on desktop. */
@@ -589,12 +426,13 @@ input[type="range"].cueform-range:focus-visible {
 
 /* Entrance plays once per row identity (see TrackRow), so virtualized remounts stay still. */
 .tr-row-enter {
-  animation: cueform-rise var(--dur-base) var(--ease-cueform) backwards;
+  animation: cueform-rise var(--dur-row) var(--ease-cueform) backwards;
   animation-delay: calc(var(--i, 0) * var(--stagger));
 }
 
+/* The page is paper that rises by itself (the scroll container), so its content does not fade in. */
 .screen-in {
-  animation: cueform-screen var(--dur-base) var(--ease-cueform) backwards;
+  animation: none;
 }
 
 .sk {
@@ -608,7 +446,6 @@ input[type="range"].cueform-range:focus-visible {
   animation: cueform-shimmer var(--shimmer-dur) linear infinite;
 }
 
-html[data-hidden="1"] .eq-bar,
 html[data-hidden="1"] .sk {
   animation-play-state: paused !important;
 }
@@ -631,7 +468,7 @@ html[data-hidden="1"] .sk {
     background-color var(--dur-fast) var(--ease-cueform),
     border-color var(--dur-fast) var(--ease-cueform),
     transform var(--dur-fast) var(--ease-cueform);
-  animation: cueform-rise var(--dur-base) var(--ease-cueform) backwards;
+  animation: cueform-rise var(--dur-row) var(--ease-cueform) backwards;
   animation-delay: calc(var(--i, 0) * var(--stagger));
 }
 
@@ -646,7 +483,7 @@ html[data-hidden="1"] .sk {
 .tr-row button:focus-visible {
   outline: 2px solid var(--acc);
   outline-offset: -2px;
-  border-radius: 8px;
+  border-radius: var(--r-ctl);
 }
 
 /* Fade-in art wrapper */
@@ -657,53 +494,6 @@ html[data-hidden="1"] .sk {
 
 .art-img[data-loaded="1"] {
   opacity: 1;
-}
-
-/* Cards: lift on hover, press on active */
-.card-lift {
-  transition:
-    transform var(--dur-base) var(--ease-cueform),
-    background-color var(--dur-base) var(--ease-cueform),
-    border-color var(--dur-base) var(--ease-cueform);
-}
-
-.card-lift:hover {
-  transform: translateY(-2px);
-  border-color: var(--ink-3);
-}
-
-.card-lift:active {
-  transform: scale(var(--press-scale));
-}
-
-/* Play/pause icon morph (cross-rotate) */
-.pp-icon {
-  display: inline-flex;
-  position: relative;
-  align-items: center;
-  justify-content: center;
-}
-
-.pp-icon > svg {
-  transition:
-    transform var(--dur-base) var(--ease-cueform),
-    opacity var(--dur-base) var(--ease-cueform);
-}
-
-.pp-icon > svg:nth-child(2) {
-  position: absolute;
-  inset: 0;
-  margin: auto;
-}
-
-.pp-icon[data-playing="1"] > svg:nth-child(1) {
-  opacity: 0;
-  transform: scale(0.4) rotate(-45deg);
-}
-
-.pp-icon[data-playing="0"] > svg:nth-child(2) {
-  opacity: 0;
-  transform: scale(0.4) rotate(45deg);
 }
 
 /* Now Playing sheet slide-up */
@@ -750,8 +540,7 @@ html[data-hidden="1"] .sk {
     scroll-behavior: auto !important;
   }
 
-  html:not([data-reduce-motion="off"]) .sk,
-  html:not([data-reduce-motion="off"]) .eq-bar {
+  html:not([data-reduce-motion="off"]) .sk {
     animation: none;
     transform: none;
   }
@@ -765,15 +554,9 @@ html[data-hidden="1"] .sk {
 
   html:not([data-reduce-motion="off"]) .v-btn:active,
   html:not([data-reduce-motion="off"]) .v-accent-btn:active,
-  html:not([data-reduce-motion="off"]) .v-glass-pill:active,
   html:not([data-reduce-motion="off"]) .v-icon-btn:active,
   html:not([data-reduce-motion="off"]) .tr-row:active,
-  html:not([data-reduce-motion="off"]) .press:active,
-  html:not([data-reduce-motion="off"]) .v-glass-tile:hover,
-  html:not([data-reduce-motion="off"]) .cf-card:hover,
-  html:not([data-reduce-motion="off"]) .cf-card:active,
-  html:not([data-reduce-motion="off"]) .card-lift:hover,
-  html:not([data-reduce-motion="off"]) .card-lift:active {
+  html:not([data-reduce-motion="off"]) .press:active {
     transform: none;
   }
 }
@@ -790,7 +573,6 @@ html[data-reduce-motion="on"] *::after {
 }
 
 html[data-reduce-motion="on"] .sk,
-html[data-reduce-motion="on"] .eq-bar,
 html[data-reduce-motion="on"] .np-sheet,
 html[data-reduce-motion="on"] .rise,
 html[data-reduce-motion="on"] .tr-row-enter,
@@ -800,30 +582,23 @@ html[data-reduce-motion="on"] .screen-in {
 
 html[data-reduce-motion="on"] .v-btn:active,
 html[data-reduce-motion="on"] .v-accent-btn:active,
-html[data-reduce-motion="on"] .v-glass-pill:active,
 html[data-reduce-motion="on"] .v-icon-btn:active,
 html[data-reduce-motion="on"] .tr-row:active,
-html[data-reduce-motion="on"] .press:active,
-html[data-reduce-motion="on"] .v-glass-tile:hover,
-html[data-reduce-motion="on"] .cf-card:hover,
-html[data-reduce-motion="on"] .cf-card:active,
-html[data-reduce-motion="on"] .card-lift:hover,
-html[data-reduce-motion="on"] .card-lift:active {
+html[data-reduce-motion="on"] .press:active {
   transform: none;
 }
 
-/* Headings: condensed and heavy (unlayered on purpose, so they win over font-* utilities). */
+/* Headings: heavy National Park (no width axis, so weight does the work). Unlayered so they win over font-* utilities. */
 h1,
 h2,
 h3,
 .cond {
-  font-stretch: 75%;
-  font-weight: 800;
-  letter-spacing: -0.008em;
+  font-weight: 750;
+  letter-spacing: -0.005em;
 }
 
 main h2 {
-  font-size: 25px;
+  font-size: 23px;
   line-height: 1.05;
 }
 
@@ -846,20 +621,20 @@ main h2 {
   cursor: copy;
 }
 
-/* Two- and three-way switches */
+/* Two- and three-way switches: pills, the chosen one in accent */
 .seg {
   display: inline-flex;
   gap: 2px;
-  border-radius: 6px;
+  border-radius: var(--r-ctl);
   padding: 3px;
 }
 
 .seg button {
-  min-height: 32px;
-  border-radius: 4px;
-  padding: 0 11px;
-  font-size: 14px;
-  font-weight: 600;
+  min-height: 40px;
+  border-radius: var(--r-ctl);
+  padding: 0 14px;
+  font-size: 16px;
+  font-weight: 650;
   color: var(--ink-2);
   white-space: nowrap;
 }
@@ -876,7 +651,7 @@ main h2 {
 
 @media (pointer: coarse) {
   .seg button {
-    min-height: 40px;
+    min-height: 44px;
   }
 }
 
@@ -886,7 +661,7 @@ main h2 {
   height: 44px;
   padding: 0 12px;
   font-size: 16px;
-  font-weight: 600;
+  font-weight: 650;
   color: var(--ink-2);
   white-space: nowrap;
 }
@@ -929,8 +704,7 @@ main h2 {
   align-items: baseline;
   padding: 7px 0;
   text-align: left;
-  font-size: clamp(27px, 3.3vw, 45px);
-  font-stretch: 75%;
+  font-size: clamp(25px, 3vw, 41px);
   font-weight: 750;
   line-height: 1.08;
   opacity: 0.62;
@@ -939,7 +713,6 @@ main h2 {
 
 .words-line small {
   font-size: 14px;
-  font-stretch: 100%;
   font-weight: 500;
 }
 
