@@ -4,8 +4,8 @@ import { clockAt, layoutTape, sleepPoint } from '../../components/tape/tapeMath'
 import { usePlayerStore } from '../../stores/usePlayerStore';
 import { useSettingsStore } from '../../stores/useSettingsStore';
 import type { PlaybackState, Track } from '../../types';
-import { trackKey } from '../lands';
-import type { PlaceEntry, QueueEntry } from '../types';
+import { entryOfTrack, trackKey } from '../lands';
+import type { QueueEntry } from '../types';
 
 interface Plan {
   /** What the layout counts: the queue, or the playing song alone when the queue does not hold it. */
@@ -22,17 +22,6 @@ function planOf(p: PlaybackState): Plan {
   const index = currentIndexOf(p);
   if (index < 0 && p.currentTrack) return { tracks: [p.currentTrack], at: 0, from: 0, queued: false };
   return { tracks: p.queue, at: index, from: Math.max(0, index), queued: true };
-}
-
-function entryOf(track: Track, key: string): PlaceEntry {
-  return {
-    key,
-    item: { type: 'track', track },
-    title: track.title,
-    by: track.artists.join(', '),
-    artworkUrl: track.artworkUrl,
-    sign: '',
-  };
 }
 
 /**
@@ -54,11 +43,20 @@ export function buildRoute(prev: QueueEntry[], p: PlaybackState): QueueEntry[] {
     if (old && old.key === key && old.index === index && trackKey(old.track) === base) {
       next.push(old);
     } else {
-      next.push({ key, index, entry: entryOf(track, key), track });
+      next.push({ key, index, entry: { ...entryOfTrack(track), key }, track });
     }
   }
   if (next.length === prev.length && next.every((e, i) => e === prev[i])) return prev;
   return next;
+}
+
+/** Whether a song is the first of the route, or waits in it. Asks for the song, because a repeat has another key in each list. */
+export function onRoute(track: Track, route: QueueEntry[]): { current: boolean; queued: boolean } {
+  const key = trackKey(track);
+  return {
+    current: route.length > 0 && trackKey(route[0].track) === key,
+    queued: route.some((q, i) => i > 0 && trackKey(q.track) === key),
+  };
 }
 
 /** The playing song and everything after it. */
@@ -73,16 +71,14 @@ export function useRoute(): QueueEntry[] {
 
 const speedNow = (): number => useSettingsStore.getState().playbackSpeed || 1;
 
-const MINUTE = 60_000;
 const minutes = new Map<number, string>();
 
-/** `clockAt`, written out once per minute of the day: a long route asks for hundreds every second. */
-function clockTime(ms: number, speed: number): string {
-  const now = Date.now();
-  const minute = Math.floor((now + ms / speed) / MINUTE);
+/** `clockAt`, written out once per minute of the day: a long route goes on for weeks and asks for thousands every second. */
+function clockTime(ms: number, speed: number, now: number): string {
+  const at = new Date(now + ms / speed);
+  const minute = at.getHours() * 60 + at.getMinutes();
   let text = minutes.get(minute);
   if (text === undefined) {
-    if (minutes.size >= 3000) minutes.clear();
     text = clockAt(ms, speed, now);
     minutes.set(minute, text);
   }
@@ -95,9 +91,10 @@ export function routeTimes(): string[] {
   const { tracks, at, from } = planOf(p);
   const layout = layoutTape(tracks, at, playheadMs(), p.durationMs);
   const speed = speedNow();
+  const now = Date.now();
   const times: string[] = [];
   for (let i = from; i < tracks.length; i += 1) {
-    times.push(i === from ? 'Now' : clockTime(layout.starts[i], speed));
+    times.push(i === from ? 'Now' : clockTime(layout.starts[i], speed, now));
   }
   return times;
 }

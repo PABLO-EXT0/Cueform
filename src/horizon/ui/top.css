@@ -92,11 +92,12 @@
   z-index: 19;
   top: calc(var(--inset-top) + 52px);
   left: 0;
-  right: 0;
+  /* Ends before the two tool buttons at the right (search or options, and the menu): the top bar's padding plus 2 x 44 px. */
+  right: calc(var(--pad) + 78px);
   display: flex;
   align-items: center;
   gap: 20px;
-  padding: 0 var(--pad);
+  padding: 0 0 0 var(--pad);
   overflow-x: auto;
   scrollbar-width: none;
   font-family: 'National Park Variable', system-ui, sans-serif;
@@ -182,7 +183,6 @@
 .hz-root[data-wide] .hz-places {
   top: calc(var(--inset-top) + 6px);
   left: 300px;
-  right: 90px;
   gap: 26px;
   padding: 0;
 }

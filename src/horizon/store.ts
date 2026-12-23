@@ -79,20 +79,28 @@ const isPageTab = (tab: string): tab is PagedTab => PAGE_TABS.includes(tab);
 /** How long a note stays: long enough to read it. */
 export const noteMs = (text: string): number => Math.max(2000, text.length * 75);
 
-/** What the window shows for a tab. `music` is false while nothing is playing or queued. */
-export function viewOf(tab: AppTab, list: PageName | null, music: boolean): { view: View; page: PageName | null } {
+/** What the window shows for a tab. `playing` is false while no song is on: the song view needs its title and buttons. */
+export function viewOf(tab: AppTab, list: PageName | null, playing: boolean): { view: View; page: PageName | null } {
   if (list) return { view: 'page', page: list };
   if (isPageTab(tab)) return { view: 'page', page: tab };
-  if (tab === 'lyrics' && music) return { view: 'song', page: null };
+  if (tab === 'lyrics' && playing) return { view: 'song', page: null };
   if (tab === 'queue') return { view: 'route', page: null };
   return { view: 'land', page: null };
 }
 
-const hasMusic = (s: { playback: { currentTrack?: unknown; queue: unknown[] } }): boolean =>
-  Boolean(s.playback.currentTrack) || s.playback.queue.length > 0;
+const isPlaying = (s: { playback: { currentTrack?: unknown } }): boolean => Boolean(s.playback.currentTrack);
 
 const nav = () => useNavigationStore.getState();
-const viewNow = (): View => viewOf(nav().activeTab, useHorizon.getState().list, hasMusic(usePlayerStore.getState())).view;
+const viewNow = (): View => viewOf(nav().activeTab, useHorizon.getState().list, isPlaying(usePlayerStore.getState())).view;
+
+/** Set while the song is asked for and the first row is starting. */
+let songWhenOn = false;
+usePlayerStore.subscribe((s) => {
+  if (songWhenOn && s.playback.currentTrack) {
+    songWhenOn = false;
+    nav().setActiveTab('lyrics');
+  }
+});
 
 let noteUntil = 0;
 /** Kept here too, so that closed storage does not repeat a hint all evening. */
@@ -133,6 +141,14 @@ export const useHorizon = create<HorizonState & Shell>((set, get) => ({
 
   go: (view) => {
     set(CLOSED);
+    songWhenOn = false;
+    const { playback } = usePlayerStore.getState();
+    if (view === 'song' && !playback.currentTrack && playback.queue.length > 0) {
+      // Nothing is on: the first row plays, and the song comes up once it is.
+      songWhenOn = true;
+      void usePlayerStore.getState().playIndex(0);
+      return;
+    }
     nav().setActiveTab(view === 'land' ? 'home' : view === 'song' ? 'lyrics' : 'queue');
   },
 
@@ -232,8 +248,8 @@ export const placeId = (ref: PlaceRef): string => {
 export function useView(): { view: View; page: PageName | null } {
   const tab = useNavigationStore((s) => s.activeTab);
   const list = useHorizon((s) => s.list);
-  const music = usePlayerStore(hasMusic);
-  return viewOf(tab, list, music);
+  const playing = usePlayerStore(isPlaying);
+  return viewOf(tab, list, playing);
 }
 
 /** What the way back from a page leads to, for its button. */
@@ -241,8 +257,8 @@ export function useBackLabel(): string {
   const target = useNavigationStore((s) => s.activeTab);
   const list = useHorizon((s) => s.list);
   const from = useHorizon((s) => s.trail.at(-1) ?? 'home');
-  const music = usePlayerStore(hasMusic);
-  const { view } = viewOf(list ? target : from, null, music);
+  const playing = usePlayerStore(isPlaying);
+  const { view } = viewOf(list ? target : from, null, playing);
   return view === 'page' ? 'Back' : `Back to the ${view}`;
 }
 
@@ -280,10 +296,6 @@ useNavigationStore.subscribe((s, prev) => {
 });
 
 usePlayerStore.subscribe((s, prev) => {
-  if (s.nowPlayingOpen && !prev.nowPlayingOpen) {
-    s.closeNowPlaying();
-    useHorizon.getState().go('song');
-  }
   // "View lyrics" for the playing song opens the page of words; for any other song the drawer shows them.
   if (s.lyricsOpen && !prev.lyricsOpen) {
     const asked = nav().contextTrack;

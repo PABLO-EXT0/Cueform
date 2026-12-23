@@ -40,24 +40,6 @@
   text-align: center;
 }
 
-.np-screen {
-  background: var(--canvas);
-  color: var(--ink);
-}
-
-.np-playing {
-  display: flex;
-  min-height: 0;
-  flex: 1;
-  flex-direction: column;
-}
-
-.np-stage {
-  position: relative;
-  min-height: 0;
-  flex: 1;
-}
-
 .np-controls {
   flex-shrink: 0;
   padding: 10px 16px 4px;
@@ -122,19 +104,6 @@
   color: var(--acc);
 }
 
-.seg.np-views button,
-.seg.np-speeds button {
-  min-height: 44px;
-  min-width: 0;
-  flex: 1;
-  padding: 0 4px;
-  white-space: nowrap;
-}
-
-.seg.np-speeds {
-  display: flex;
-}
-
 .np-range {
   height: 24px;
 }
@@ -154,9 +123,6 @@
 }
 
 @media (orientation: landscape) and (max-height: 500px) {
-  .np-playing {
-    flex-direction: row;
-  }
 
   .np-controls {
     display: flex;
@@ -172,11 +138,6 @@
     padding: 0;
   }
 
-  .np-screen > .sig-nav button {
-    min-height: 44px;
-    flex-direction: row;
-    gap: 8px;
-  }
 }
 
 .np-switch {

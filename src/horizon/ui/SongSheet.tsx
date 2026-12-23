@@ -7,6 +7,7 @@ import {
   Film,
   Gauge,
   ListPlus,
+  MoreHorizontal,
   Loader2,
   Mic2,
   Moon,
@@ -29,6 +30,7 @@ import { TrackArt } from '../../components/shared/TrackArt';
 import { usePlatform } from '../../hooks/usePlatform';
 import { isTauriRuntime } from '../../services/tauri';
 import { useDownloadStore } from '../../stores/useDownloadStore';
+import { useNavigationStore } from '../../stores/useNavigationStore';
 import { usePlayerStore } from '../../stores/usePlayerStore';
 import { useSettingsStore } from '../../stores/useSettingsStore';
 import { mediaKey } from '../../stores/utils';
@@ -356,6 +358,15 @@ export function SongSheet({ onClose }: { onClose: () => void }) {
             icon={<ScrollText className={ICON} strokeWidth={1.6} />}
             label="Playback logs"
             onClick={() => setPage('logs')}
+          />
+          <ActionSheetItem
+            icon={<MoreHorizontal className={ICON} strokeWidth={1.6} />}
+            label="More for this song"
+            onClick={() => {
+              onClose();
+              // The queue place too, so that "Play now" keeps to this copy of a repeated song.
+              useNavigationStore.getState().openContextMenu(track, usePlayerStore.getState().playback.queueIndex);
+            }}
           />
         </div>
       )}

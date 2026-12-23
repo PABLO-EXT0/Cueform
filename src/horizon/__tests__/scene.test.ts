@@ -150,6 +150,43 @@ describe('Governor', () => {
     g.feed(2400);
     expect(g.dpr).toBe(1);
   });
+
+  it('helps a device that takes very long for every frame', () => {
+    const g = new Governor(2);
+    run(g, 400, 12);
+    expect(g.dpr).toBe(1);
+    expect(g.halved).toBe(true);
+  });
+});
+
+describe('the route while the player is ahead or behind', () => {
+  const L = computeLayout(400, 800, { top: 0, bottom: 0 }, 1);
+  const landsOf = (list: QueueEntry[]) => list.map((e) => makeLand(e.entry));
+
+  it('keeps a held row under the finger when the song changes', () => {
+    const route = new Route(L);
+    const list = queueOf(['a', 'b', 'c', 'd', 'e']);
+    const lands = landsOf(list);
+    route.setQueue(list, lands);
+    for (const land of lands) land.queued.set(1);
+    const { tall } = route.rows;
+    route.carry(lands[3], -tall, lands);
+    expect(lands[3].row.x).toBeCloseTo(2);
+    // The first song is over: every row moves up by one, the hand does not.
+    route.setQueue(queueOf(['b', 'c', 'd', 'e'], 1), lands);
+    route.carry(lands[3], -tall, lands);
+    expect(lands[3].row.x).toBeCloseTo(2);
+    expect(route.drop(lands)).toBeNull();
+  });
+
+  it('names a second row as the player knows it, before the first change came back', () => {
+    const route = new Route(L);
+    const list = queueOf(['a', 'b', 'c', 'd']);
+    const lands = landsOf(list);
+    route.setQueue(list, lands);
+    expect(route.remove(lands[1], lands)).toBe(1);
+    expect(route.remove(lands[2], lands)).toBe(2);
+  });
 });
 
 describe('the sun', () => {
@@ -297,6 +334,16 @@ describe('Scene', () => {
     run(3);
     expect(alive()).toEqual([]);
     expect(events.front.mock.lastCall?.[0]).toBeNull();
+  });
+
+  it('shows the words of an empty place', () => {
+    const styles = new Map<string, string>();
+    const stand = { style: { setProperty: (k: string, v: string) => styles.set(k, v) } };
+    scene.layer('stand', stand as unknown as HTMLElement);
+    scene.set({ place: place([], 'album:3') });
+    run(3);
+    expect(styles.get('visibility')).not.toBe('hidden');
+    expect(Number(styles.get('opacity'))).toBeGreaterThan(0.9);
   });
 
   it('goes down into the song, changes it, and comes back', () => {

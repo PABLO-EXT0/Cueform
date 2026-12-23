@@ -225,8 +225,8 @@ export function setRemoteClientForMock(c: RemoteClient | null): void {
   client = c;
 }
 
-export const FEATURE_TARGET_TRACK = 'target_track';
-export const FEATURE_SAVE_QUEUE = 'save_queue_playlist';
+const FEATURE_TARGET_TRACK = 'target_track';
+const FEATURE_SAVE_QUEUE = 'save_queue_playlist';
 
 /** Estimated live position (ms), extrapolating from the last snapshot while playing. */
 export function estimatePositionMs(snap: RemoteSnapshot, now: number = Date.now()): number {

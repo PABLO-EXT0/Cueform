@@ -26,7 +26,7 @@ vi.mock('../data/usePlace', () => ({
   usePlaceHeading: () => ({ title: '', sub: '' }),
 }));
 vi.mock('../../stores/usePlayerStore', () => ({
-  usePlayerStore: Object.assign((select: (s: unknown) => unknown) => select({ playback: { queue: h.queue, queueIndex: 0, status: 'playing' } }), {
+  usePlayerStore: Object.assign((select: (s: unknown) => unknown) => select({ playback: { queue: h.queue, queueIndex: 0, status: 'playing' }, sleepTimer: { mode: 'off' } }), {
     subscribe: () => () => {},
   }),
 }));
@@ -100,6 +100,11 @@ describe('MenuList', () => {
     const some = renderToStaticMarkup(<MenuList downloads={3} theme="system" onPick={() => {}} onTheme={() => {}} />);
     expect(none).not.toContain('hz-menu-count');
     expect(some).toMatch(/Library<span class="hz-menu-count">3<\/span>/);
+  });
+
+  it('says when a remote is on', () => {
+    const html = renderToStaticMarkup(<MenuList downloads={0} remote theme="system" onPick={() => {}} onTheme={() => {}} />);
+    expect(html).toMatch(/Remote<span class="hz-menu-count">On<\/span>/);
   });
 
   it('presses the chosen light', () => {

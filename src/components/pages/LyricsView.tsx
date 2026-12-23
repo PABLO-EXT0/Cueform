@@ -174,7 +174,6 @@ function Words({ track }: { track: Track }) {
 function Stage({ track }: { track: Track }) {
   const mediaMode = usePlayerStore((s) => s.mediaMode);
   const setMediaMode = usePlayerStore((s) => s.setMediaMode);
-  const nowPlayingOpen = usePlayerStore((s) => s.nowPlayingOpen);
   const stream = usePlayerStore((s) => s.playback.currentStream);
   const isLiked = useLibraryStore((s) => Boolean(s.likedIds[mediaKey(track.pluginId, track.id)]));
   const toggleLike = useLibraryStore((s) => s.toggleLike);
@@ -189,8 +188,7 @@ function Stage({ track }: { track: Track }) {
     >
       <aside>
         {video ? (
-          // The full-screen phone player has its own video; only one may run.
-          !nowPlayingOpen && <VideoStage />
+          <VideoStage />
         ) : (
           <TrackArt src={track.artworkUrl} alt={`Cover of ${track.album || track.title}`} className="lyrics-cover" iconClassName="h-14 w-14" />
         )}

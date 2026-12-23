@@ -43,15 +43,20 @@ describe('empty place on the stand', () => {
   });
 
   it('says Looking while the place loads', () => {
-    expect(emptyStand({ ...none, loading: true }, false)).toEqual({ text: 'Looking', search: false });
+    expect(emptyStand({ ...none, loading: true }, false)).toEqual({ text: 'Looking', offer: null });
   });
 
-  it('shows the error in place of the empty text', () => {
-    expect(emptyStand({ ...none, error: 'Offline' }, false)).toEqual({ text: 'Offline', search: false });
+  it('shows the error in place of the empty text, with another try', () => {
+    expect(emptyStand({ ...none, error: 'Offline' }, false)).toEqual({ text: 'Offline', offer: 'again' });
   });
 
   it('offers Search on an empty land', () => {
-    expect(emptyStand(none, true)).toEqual({ text: 'Nothing here yet', search: true });
+    expect(emptyStand(none, true)).toEqual({ text: 'Nothing here yet', offer: 'search' });
+    expect(emptyStand(none, false)).toEqual({ text: 'Nothing here yet', offer: null });
+  });
+
+  it('leads to the plugins while there is no catalog to search', () => {
+    expect(emptyStand(none, true, false)).toEqual({ text: 'Nothing here yet', offer: 'plugins' });
   });
 });
 
@@ -90,6 +95,7 @@ describe('the place sheet lines', () => {
       'Add all to the route',
       'Save',
       'Download all',
+      'Look for changes',
       'See as a list',
     ]);
   });
@@ -106,6 +112,7 @@ describe('the place sheet lines', () => {
       'Shuffle',
       'Add all to the route',
       'Save',
+      'Look for changes',
       'See as a list',
     ]);
   });
@@ -118,6 +125,7 @@ describe('the place sheet lines', () => {
       'Add all to the route',
       'Save to your library',
       'Download all',
+      'Look for changes',
     ]);
   });
 
@@ -128,6 +136,7 @@ describe('the place sheet lines', () => {
   });
 
   it('leaves out every line that needs songs when the place has none', () => {
-    expect(sheetActions({ kind: 'new' }, false, false)).toEqual([]);
+    expect(sheetActions({ kind: 'new' }, false, false).map((a) => a.id)).toEqual(['again']);
+    expect(sheetActions({ kind: 'liked' }, false, false).map((a) => a.id)).toEqual(['list']);
   });
 });

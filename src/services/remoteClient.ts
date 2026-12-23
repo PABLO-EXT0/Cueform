@@ -22,7 +22,7 @@ import { REMOTE_MAX_PAGE_LIMIT, REMOTE_MAX_QUERY_CHARS, REMOTE_MAX_SLEEP_MINUTES
  * Album art is fetched over authenticated HTTP (`fetchArt`).
  */
 
-export const PROTOCOL_VERSION = 1;
+const PROTOCOL_VERSION = 1;
 
 /** Snapshot pushed by the server. Outer keys are snake_case, `playback` / `queue` are camelCase. */
 export interface RemoteStatePayload {
@@ -83,10 +83,10 @@ export type RemoteConnectionStatus =
   | 'unauthorized';
 
 /** WebSocket close code the server uses for an invalid or revoked token. */
-export const CLOSE_UNAUTHORIZED = 4401;
+const CLOSE_UNAUTHORIZED = 4401;
 
 /** Close code sent when the desktop turns remote control off or quits: show "desktop offline". */
-export const CLOSE_DESKTOP_SHUTDOWN = 4503;
+const CLOSE_DESKTOP_SHUTDOWN = 4503;
 
 /** Error from the server (`code` from protocol `error_code`) or a local failure. */
 export class RemoteError extends Error {
@@ -136,7 +136,7 @@ function validPort(port: unknown): port is number {
 }
 
 /** Normalizes a typed pairing code (case-insensitive, ignores spaces and dashes). */
-export function normalizePairingCode(code: string): string {
+function normalizePairingCode(code: string): string {
   return code.replace(/[\s-]/g, '').toUpperCase();
 }
 

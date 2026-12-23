@@ -12,6 +12,8 @@ import './land.css';
 
 const PENDING_SEARCH_KEY = 'cueform:pendingSearch';
 const RECENT_LIMIT = 10;
+/** A search is remembered once its results have been on screen this long. */
+const RECORD_MS = 1500;
 
 export interface SearchRowProps {
   /** Words to fill the field with: recent searches, or suggestions while typing. */
@@ -20,6 +22,8 @@ export interface SearchRowProps {
   list: boolean;
   /** The catalog is being asked. */
   looking: boolean;
+  /** The catalog could not be asked; what you own is still there. */
+  trouble?: boolean;
   onPick: (text: string) => void;
   onList: () => void;
   /** Given for recent searches only. */
@@ -27,7 +31,7 @@ export interface SearchRowProps {
 }
 
 /** The row under the search field. */
-export function SearchRow({ items, list, looking, onPick, onList, onForget }: SearchRowProps) {
+export function SearchRow({ items, list, looking, trouble, onPick, onList, onForget }: SearchRowProps) {
   return (
     <div className="hz-search-row">
       {list && (
@@ -46,6 +50,7 @@ export function SearchRow({ items, list, looking, onPick, onList, onForget }: Se
         </button>
       )}
       {looking && <span className="hz-looking">Looking</span>}
+      {trouble && !looking && <span className="hz-looking">The catalog did not answer</span>}
     </div>
   );
 }
@@ -101,6 +106,13 @@ export function SearchBar() {
     return () => clearTimeout(timer);
   }, [typed]);
 
+  const found = typed !== '' && !place.loading && !place.error && place.entries.length > 0;
+  useEffect(() => {
+    if (!found) return;
+    const timer = setTimeout(() => void recordSearch(typed), RECORD_MS);
+    return () => clearTimeout(timer);
+  }, [found, typed, recordSearch]);
+
   const suggestions = useQuery({
     queryKey: ['searchSuggestions', pluginId, asked],
     queryFn: () => getSearchSuggestions(pluginId, asked),
@@ -151,6 +163,7 @@ export function SearchBar() {
         items={items}
         list={Boolean(typed) && !place.loading && place.entries.length > 0}
         looking={Boolean(typed) && place.loading}
+        trouble={Boolean(typed) && place.error !== undefined && place.entries.length > 0}
         onPick={setQuery}
         onList={onList}
         onForget={!typed && history.length > 0 ? () => void clearSearchHistory() : undefined}

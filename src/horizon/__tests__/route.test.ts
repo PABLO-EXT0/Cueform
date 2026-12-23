@@ -4,7 +4,7 @@ import { usePlayerStore } from '../../stores/usePlayerStore';
 import { useSettingsStore } from '../../stores/useSettingsStore';
 import type { PlaybackState, SleepTimerState, Track } from '../../types';
 import { toggleRoute } from '../data/actions';
-import { buildRoute, musicUntil } from '../data/route';
+import { buildRoute, musicUntil, onRoute, routeTimes } from '../data/route';
 import type { PlaceEntry } from '../types';
 
 const { say } = vi.hoisted(() => ({ say: vi.fn() }));
@@ -37,7 +37,27 @@ const setPlayback = (playback: PlaybackState) => usePlayerStore.setState({ playb
 
 const keysOf = (route: { key: string }[]) => route.map((e) => e.key);
 
+describe('routeTimes', () => {
+  it('writes the clock right for a route of many days', () => {
+    vi.useFakeTimers({ now: new Date(2026, 0, 5, 14, 0) });
+    setPlayback(playbackOf(Array.from({ length: 3000 }, (_, i) => track(`${i}`, 150_000)), 0));
+    const times = routeTimes();
+    expect(times[0]).toBe('Now');
+    expect(times.slice(1).every((text, i) => text === clockAt((i + 1) * 150_000, 1))).toBe(true);
+    vi.useRealTimers();
+  });
+});
+
 describe('route', () => {
+  it('knows a repeated song by itself, not by its key', () => {
+    const [a, b, c] = [track('a'), track('b'), track('c')];
+    const route = buildRoute([], playbackOf([a, b, a], 0));
+    expect(onRoute(a, route)).toEqual({ current: true, queued: true });
+    expect(onRoute(b, route)).toEqual({ current: false, queued: true });
+    expect(onRoute(c, route)).toEqual({ current: false, queued: false });
+    expect(onRoute(a, [])).toEqual({ current: false, queued: false });
+  });
+
   it('gives repeats keys of their own, counted from the playing song', () => {
     const [a, b, c] = [track('a'), track('b'), track('c')];
     const route = buildRoute([], playbackOf([a, b, a, c], 0));

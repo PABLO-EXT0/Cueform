@@ -256,7 +256,10 @@
 .hz-root[data-wide] .hz-note {
   top: auto;
   bottom: 28px;
-  max-width: min(240px, 24%);
+  max-width: min(420px, 40%);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* A short window has no room under the land's words: the line goes under the clouds, above the sun. */
@@ -264,7 +267,10 @@
   .hz-root[data-view='land'] .hz-note {
     top: calc(var(--clouds) + 6px);
     bottom: auto;
-    max-width: min(300px, 30%);
+    max-width: min(420px, 60%);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 }
 
@@ -272,6 +278,7 @@
 .hz-root[data-view='song'] .hz-note {
   top: var(--song-top);
   bottom: auto;
+  max-width: min(420px, calc(100% - 2 * var(--pad)));
   transform: translate(-50%, calc(-100% - 12px + 14px));
 }
 
@@ -283,6 +290,7 @@
 .hz-root[data-view='page'] .hz-note {
   top: auto;
   bottom: calc(var(--inset-bottom) + 86px);
+  max-width: min(420px, calc(100% - 2 * var(--pad)));
 }
 
 /* Toasts carry an Undo, so they stay clear of the buttons at the bottom. */

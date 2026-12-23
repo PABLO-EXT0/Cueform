@@ -80,11 +80,12 @@ export class Loop {
     this.raf = 0;
     const ms = now - this.lastFrame;
     this.lastFrame = now;
-    if (!this.wasFull) this.governor.rest();
+    const inARow = this.wasFull;
+    if (!inARow) this.governor.rest();
     else if (this.governor.feed(ms)) this.job.lower();
     try {
-      // After a rest the first frame is an ordinary one, not a leap.
-      this.job.frame(ms > 0 && ms < 250 ? Math.min(MAX_STEP, ms / 1000) : 0.016);
+      // After a rest the first frame is an ordinary one, not a leap. On a very slow device every frame is a long one.
+      this.job.frame(ms > 0 && (inARow || ms < 250) ? Math.min(MAX_STEP, ms / 1000) : 0.016);
     } finally {
       this.next();
     }

@@ -385,6 +385,8 @@ export class Scene {
     this.heads.set(this.heads.to);
     forgetWidths();
     this.wake();
+    // A new size empties the canvas, and the next frame would come after the window has shown that.
+    if (this.stopNews) this.frame(0);
   }
 
   private setSize(w: number, h: number, inset: Inset): void {

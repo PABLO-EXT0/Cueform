@@ -5,7 +5,6 @@ import type {
   Artist,
   ArtistDetail,
   AudioOutputDevice,
-  AudioStream,
   CacheStats,
   CloudSyncResult,
   CloudSyncStatus,
@@ -166,14 +165,6 @@ export function getSearchSuggestions(
   return tauriInvoke<string[]>('get_search_suggestions', { pluginId, query });
 }
 
-/** Fetches related/up-next tracks for a track from a catalog plugin. */
-export function getRelatedTracks(
-  pluginId: string,
-  trackId: string,
-): Promise<Track[]> {
-  return tauriInvoke<Track[]>('get_related_tracks', { pluginId, trackId });
-}
-
 /** Updates or clears the YouTube Music authentication cookie. */
 export function setYtmusicCookie(cookie: string | null): Promise<void> {
   return tauriInvoke<void>('set_ytmusic_cookie', { cookie });
@@ -187,14 +178,6 @@ export function hasYtmusicCookie(): Promise<boolean> {
 /** Launches in-app YouTube Music sign-in (Android) and stores captured cookies. */
 export function signInYtmusic(): Promise<boolean> {
   return tauriInvoke<boolean>('sign_in_ytmusic');
-}
-
-/** Resolves a playable audio stream URL for a track using the active resolver. */
-export function resolveTrackStream(
-  track: Track,
-  quality: StreamQuality = 'high',
-): Promise<AudioStream> {
-  return tauriInvoke<AudioStream>('resolve_track_stream', { track, quality });
 }
 
 /** Fetches synced or plain-text lyrics for a track, if available. */

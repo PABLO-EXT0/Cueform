@@ -2,7 +2,7 @@ import { ChevronDown, ChevronUp, ListMusic, ListPlus, Loader2, Moon, MoreHorizon
 import { useCallback, useState } from 'react';
 import type { FormEvent } from 'react';
 import { ActionSheet, sheetAction } from '../../components/shared/ActionSheet';
-import { fillTape } from '../../components/shared/HomeHero';
+import { fillTape } from '../data/fillTape';
 import { currentIndexOf, playheadMs } from '../../components/tape/playhead';
 import { layoutTape } from '../../components/tape/tapeMath';
 import { saveQueueAsLocalPlaylist } from '../../stores/localQueueActions';
@@ -99,17 +99,35 @@ function leftMs(): number {
   return layoutTape(queue, index, index >= 0 ? playheadMs() : 0, playback.durationMs).end / speed;
 }
 
+/** The rows, computed only while the route is on screen. */
+function RouteRows() {
+  const route = useRoute();
+  const times = routeTimes();
+  return (
+    <RouteList
+      route={route}
+      times={times}
+      onPlay={(index) => void usePlayerStore.getState().playIndex(index)}
+      onMove={(from, to) => void usePlayerStore.getState().reorderQueue(from, to)}
+      onRemove={(index) => void usePlayerStore.getState().removeFromQueue(index)}
+    />
+  );
+}
+
 /** What lies over the route's rows: the buttons at the bottom, and the rows as a list. */
 export function RoutePanel() {
   const layer = useLayer('route');
   const { view } = useView();
   const openPage = useHorizon((s) => s.openPage);
   const place = usePlace();
-  const route = useRoute();
-  const times = routeTimes();
   const shuffle = usePlayerStore((s) => s.playback.shuffle);
   const sleep = usePlayerStore((s) => s.sleepTimer.mode);
-  const playing = usePlayerStore((s) => Boolean(s.playback.currentTrack));
+  // The same as the route having one row: the playing song and nothing after it.
+  const nothingAfter = usePlayerStore((s) => {
+    const { playback } = s;
+    const at = currentIndexOf(playback);
+    return Boolean(playback.currentTrack) && (at < 0 ? 1 : playback.queue.length - at) === 1;
+  });
   const showToast = useToastStore((s) => s.showToast);
 
   const [busy, setBusy] = useState(false);
@@ -185,7 +203,6 @@ export function RoutePanel() {
   };
 
   const sleepLabel = sleep === 'off' ? 'Off' : sleep === 'endOfTrack' ? 'End of this song' : `${sleep.minutes} minutes`;
-  const nothingAfter = playing && route.length === 1;
 
   return (
     <div ref={layer} className="hz-route">
@@ -202,15 +219,7 @@ export function RoutePanel() {
         </div>
       </div>
 
-      {view === 'route' && (
-        <RouteList
-          route={route}
-          times={times}
-          onPlay={(index) => void usePlayerStore.getState().playIndex(index)}
-          onMove={(from, to) => void usePlayerStore.getState().reorderQueue(from, to)}
-          onRemove={(index) => void usePlayerStore.getState().removeFromQueue(index)}
-        />
-      )}
+      {view === 'route' && <RouteRows />}
 
       {sheet && (
         <ActionSheet label="More for the route" onClose={closeSheet}>

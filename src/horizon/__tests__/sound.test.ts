@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Track } from '../../types';
+import { usePlayerStore } from '../../stores/usePlayerStore';
 import { beatSeconds, curveOf, foresee, scoreOf, stretchLoudness, toSeconds } from '../data/score';
 
 describe('sound data', () => {
@@ -76,5 +77,14 @@ describe('sound data', () => {
     expect(score.level(201)).toBe(0);
     expect(score.level(50)).toBeGreaterThanOrEqual(0);
     expect(score.level(50)).toBeLessThanOrEqual(1);
+  });
+
+  it('learns the length of a song that came without one, once it plays', () => {
+    const live = { id: 'no-length', pluginId: 'p', title: 'x', artists: [], durationMs: 0 };
+    expect(scoreOf(live).dur).toBe(180);
+    const before = usePlayerStore.getState().playback;
+    usePlayerStore.setState({ playback: { ...before, currentTrack: live, durationMs: 95_000 } });
+    expect(scoreOf(live).dur).toBe(95);
+    usePlayerStore.setState({ playback: before });
   });
 });

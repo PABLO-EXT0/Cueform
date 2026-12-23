@@ -15,6 +15,8 @@ const REST = 0.14;
 
 interface Carrying {
   land: Land;
+  /** Row it had when it was lifted. The hand's way counts from there, also when the song changes meanwhile. */
+  start: number;
   from: number;
   to: number;
   /** How far the hand has taken it along the rows. */
@@ -152,7 +154,7 @@ export class Route {
   carry(land: Land, dy: number, lands: Land[]): void {
     if (land.rowIndex < 1) return;
     if (this.held?.land !== land) {
-      this.held = { land, from: land.rowIndex, to: land.rowIndex, dy };
+      this.held = { land, start: land.rowIndex, from: land.rowIndex, to: land.rowIndex, dy };
     }
     this.held.dy = dy;
     this.follow();
@@ -162,7 +164,7 @@ export class Route {
   private follow(): void {
     const { held, rows } = this;
     if (!held) return;
-    held.land.row.set(held.from + held.dy / rows.tall);
+    held.land.row.set(held.start + held.dy / rows.tall);
     held.to = clamp(Math.round(held.land.row.x), 1, rows.count - 1);
   }
 
@@ -176,12 +178,18 @@ export class Route {
       this.seat(held.land);
       return null;
     }
+    // The player may not have heard of the last change yet, so the rows are named as it knows them.
+    const asked = { from: this.playerRow(list[from].key), to: this.playerRow(list[to].key) };
     this.trust = TRUST;
     this.show(withMoved(list, from, to), lands);
-    return { from, to };
+    return asked.from < 0 || asked.to < 0 ? null : asked;
   }
 
-  /** Takes a row out. Returns the row it had. */
+  private playerRow(key: string): number {
+    return this.queue.findIndex((e) => e.key === key);
+  }
+
+  /** Takes a row out. Returns the row the player has it in. */
   remove(land: Land, lands: Land[]): number | null {
     const row = this.rowOf.get(land.key);
     if (row === undefined || row < 1) return null;
@@ -190,7 +198,7 @@ export class Route {
     // It has left sideways, so it does not sink away from its row as well.
     land.queued.set(0);
     land.slide.set(0);
-    return row;
+    return this.playerRow(land.key);
   }
 
   // ---------- every frame ----------

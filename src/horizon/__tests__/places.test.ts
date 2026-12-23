@@ -9,6 +9,7 @@ import {
   searchEntries,
   trackEntries,
   type Heard,
+  keepOnly,
 } from '../data/places';
 import { trackKey } from '../lands';
 
@@ -226,5 +227,19 @@ describe('searchEntries', () => {
 
   it('is empty for an empty query', () => {
     expect(searchEntries('  ', own, null, noneHidden)).toEqual([]);
+  });
+});
+
+describe('keepOnly', () => {
+  const entry = (key: string, sign = '') => ({ key, sign, title: key, by: '', item: { type: 'track' } }) as never;
+  const list = [entry('a', 'Songs'), entry('b'), entry('c', 'Albums'), entry('d', 'Mixes'), entry('e')];
+
+  it('hands the signpost to the next ridge of the group, not to the next group', () => {
+    const kept = keepOnly(list, (e) => ['b', 'e'].includes(e.key));
+    expect(kept.map((e) => [e.key, e.sign])).toEqual([['b', 'Songs'], ['e', 'Mixes']]);
+  });
+
+  it('keeps entries that did not change', () => {
+    expect(keepOnly(list, () => true).every((e, i) => e === list[i])).toBe(true);
   });
 });

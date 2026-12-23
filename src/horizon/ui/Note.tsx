@@ -1,12 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
-import { noteMs, useHorizon } from '../store';
+import { noteMs, useHorizon, useView } from '../store';
 
-/** One line said to the person, gone after a moment. */
+/** One line said to the person, gone after a moment or when the view changes. */
 export function Note() {
   const note = useHorizon((s) => s.note);
+  const { view, page } = useView();
+  const place = `${view}:${page ?? ''}`;
   // What was said before this was on screen stays said.
   const old = useRef(note);
   const [on, setOn] = useState(false);
+
+  useEffect(() => {
+    setOn(false);
+  }, [place]);
 
   useEffect(() => {
     if (!note || note === old.current) return;

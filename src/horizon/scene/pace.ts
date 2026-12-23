@@ -31,6 +31,7 @@ const STEPS = [2, 1.5, 1.25, 1];
 /** Starting up is slow on any device and says nothing about painting. */
 const WARM_UP_MS = 4000;
 const WINDOW_MS = 2000;
+const LONG_STOP = 250;
 const TOO_SLOW = 24;
 const STILL_TOO_SLOW = 30;
 
@@ -42,6 +43,8 @@ export class Governor {
   private ms = 0;
   private frames = 0;
   private warm = 0;
+  /** The last frame took very long. */
+  private stopped = false;
 
   constructor(dpr: number) {
     this.dpr = Math.min(STEPS[0], dpr);
@@ -49,8 +52,10 @@ export class Governor {
 
   /** Told the time between two full-rate frames. True when `dpr` has changed. */
   feed(ms: number): boolean {
-    // A single long stop is something else at work, not slow painting.
-    if (ms > 250) return false;
+    // A single long stop is something else at work, not slow painting. Several in a row are slow painting.
+    const lone = ms > LONG_STOP && !this.stopped;
+    this.stopped = ms > LONG_STOP;
+    if (lone) return false;
     if (this.warm < WARM_UP_MS) {
       this.warm += ms;
       return false;

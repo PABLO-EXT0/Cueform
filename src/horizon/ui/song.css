@@ -229,3 +229,14 @@
 .hz-root[data-wide] .hz-deck .hz-volume {
   width: 96px;
 }
+
+/* Narrower wide windows: the slider goes, the mute button stays, so the title keeps its room. */
+@media (max-width: 1000px) {
+  .hz-root[data-wide] .hz-deck .hz-volume {
+    display: none;
+  }
+
+  .hz-root[data-wide] .hz-song-title {
+    font-size: 34px;
+  }
+}

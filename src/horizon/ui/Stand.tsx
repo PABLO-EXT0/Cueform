@@ -2,10 +2,11 @@ import { ArrowRight, Check, MoreHorizontal, Pause, Play, Plus } from 'lucide-rea
 import { useEffect, useState } from 'react';
 import { useNavigationStore } from '../../stores/useNavigationStore';
 import { usePlayerStore } from '../../stores/usePlayerStore';
+import { usePluginStore } from '../../stores/usePluginStore';
 import { pulse } from '../../utils/pulse';
 import { playEntry, toggleRoute } from '../data/actions';
-import { useRoute } from '../data/route';
-import { usePlace } from '../data/usePlace';
+import { onRoute, useRoute } from '../data/route';
+import { lookAgain, usePlace } from '../data/usePlace';
 import { useHorizon } from '../store';
 import type { PlaceRef } from '../store';
 import type { LandItem, Place } from '../types';
@@ -27,12 +28,24 @@ export function standLabels(state: StandState): { go: string; add: string } {
   return { go: 'Play', add: state.queued ? 'On the route' : 'Add' };
 }
 
+export interface EmptyStand {
+  text: string;
+  /** The one button next to it. */
+  offer: 'search' | 'plugins' | 'again' | null;
+}
+
+const OFFERS = { search: 'Search', plugins: 'Plugins', again: 'Try again' } as const;
+
 /** What the stand says instead of buttons for a place with no ridges; null when there are some. */
-export function emptyStand(place: Pick<Place, 'entries' | 'loading' | 'error' | 'empty'>, isLand: boolean): { text: string; search: boolean } | null {
+export function emptyStand(
+  place: Pick<Place, 'entries' | 'loading' | 'error' | 'empty'>,
+  isLand: boolean,
+  catalog = true,
+): EmptyStand | null {
   if (place.entries.length > 0) return null;
-  if (place.loading) return { text: 'Looking', search: false };
-  if (place.error) return { text: place.error, search: false };
-  return { text: place.empty, search: isLand };
+  if (place.loading) return { text: 'Looking', offer: null };
+  if (place.error) return { text: place.error, offer: 'again' };
+  return { text: place.empty, offer: !isLand ? null : catalog ? 'search' : 'plugins' };
 }
 
 /** The place a ridge opens to, or null for a song. */
@@ -55,10 +68,13 @@ function placeRefOf(item: LandItem): PlaceRef | null {
 export function Stand() {
   const layer = useLayer('stand');
   const front = useHorizon((s) => s.front);
-  const kind = useHorizon((s) => s.place.kind);
+  const ref = useHorizon((s) => s.place);
+  const searching = useHorizon((s) => s.searching);
+  const openPage = useHorizon((s) => s.openPage);
   const openPlace = useHorizon((s) => s.openPlace);
   const openSearch = useHorizon((s) => s.openSearch);
   const go = useHorizon((s) => s.go);
+  const catalog = usePluginStore((s) => Boolean(s.activeCatalogPluginId));
   const place = usePlace();
   const route = useRoute();
   const status = usePlayerStore((s) => s.playback.status);
@@ -74,13 +90,12 @@ export function Stand() {
     return () => clearTimeout(timer);
   }, [title, by]);
 
-  const empty = emptyStand(place, kind === 'all');
+  const empty = emptyStand(place, ref.kind === 'all' && !searching, catalog);
   const entry = front;
-  const current = Boolean(entry && route[0]?.key === entry.key);
-  const queued = Boolean(entry && route.some((q) => q.key === entry.key));
   const kindOf = entry?.item.type ?? 'track';
-  const labels = standLabels({ kind: kindOf, current, playing: status === 'playing', queued });
   const track = entry?.item.type === 'track' ? entry.item.track : null;
+  const { current, queued } = track ? onRoute(track, route) : { current: false, queued: false };
+  const labels = standLabels({ kind: kindOf, current, playing: status === 'playing', queued });
 
   const onGo = () => {
     if (!entry) return;
@@ -104,8 +119,14 @@ export function Stand() {
       void toggleRoute(entry);
       return;
     }
-    const ref = placeRefOf(entry.item);
-    if (ref) openPlace(ref);
+    const opens = placeRefOf(entry.item);
+    if (opens) openPlace(opens);
+  };
+
+  const onOffer = (offer: NonNullable<EmptyStand['offer']>) => {
+    if (offer === 'search') openSearch();
+    else if (offer === 'plugins') openPage('plugins');
+    else void lookAgain(ref, searching);
   };
 
   const goIcon = labels.go === 'Pause' ? <Pause size={20} strokeWidth={2.6} fill="currentColor" aria-hidden="true" /> : <Play size={20} strokeWidth={2.6} aria-hidden="true" />;
@@ -123,9 +144,9 @@ export function Stand() {
       {empty ? (
         <>
           <span className="hz-stand-text">{empty.text}</span>
-          {empty.search && (
-            <button type="button" className="hz-go" onClick={() => openSearch()}>
-              <span>Search</span>
+          {empty.offer && (
+            <button type="button" className="hz-go" onClick={() => empty.offer && onOffer(empty.offer)}>
+              <span>{OFFERS[empty.offer]}</span>
             </button>
           )}
         </>

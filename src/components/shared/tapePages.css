@@ -37,22 +37,6 @@
 }
 
 /* Covers in a sideways row, bleeding to the page edge */
-.tp-covers {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: 148px;
-  gap: 14px;
-  overflow-x: auto;
-  margin: 0 -16px;
-  padding: 3px 16px;
-  scroll-padding-left: 16px;
-  scroll-snap-type: x proximity;
-  scrollbar-width: none;
-}
-
-.tp-covers::-webkit-scrollbar {
-  display: none;
-}
 
 .tp-grid {
   display: grid;
@@ -94,20 +78,6 @@
 }
 
 /* Quick picks: columns of rows */
-.tp-cols {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(330px, 100%), 1fr));
-  column-gap: 28px;
-}
-
-.tp-row {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 4px;
-  padding: 7px 0;
-  border-top: 1px solid var(--line);
-}
 
 /* Track rows separated by lines, without a box around them */
 .tp-lines > .tr-row,
@@ -173,13 +143,6 @@
 
   .tp-h1 {
     font-size: clamp(38px, 4vw, 52px);
-  }
-
-  .tp-covers {
-    grid-auto-columns: clamp(150px, 15.3vw, 214px);
-    margin: 0 -28px;
-    padding: 3px 28px;
-    scroll-padding-left: 28px;
   }
 
   .tp-head {

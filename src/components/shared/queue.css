@@ -9,7 +9,6 @@
 
 .q-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; padding: 0 0 20px; }
 .q-head-compact { justify-content: flex-end; padding: 0 0 4px; }
-.q-title { margin: 0; font-size: clamp(38px, 4.2vw, 55px); line-height: 1; }
 .q-sub { margin: 8px 0 0; font-size: 17px; font-variant-numeric: tabular-nums; color: var(--ink-2); }
 .q-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .q-btn { display: inline-flex; height: 40px; align-items: center; gap: 9px; padding: 0 17px; border-radius: var(--r-ctl); background: var(--soft); font-size: 16px; font-weight: 650; white-space: nowrap; }

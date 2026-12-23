@@ -1,6 +1,8 @@
 import './top.css';
 import { useEffect, useRef, type RefObject } from 'react';
 import { useDownloadStore } from '../../stores/useDownloadStore';
+import { useRemoteControlStore } from '../../stores/useRemoteControlStore';
+import { useRemoteStore } from '../../stores/useRemoteStore';
 import { useSettingsStore, type ThemeMode } from '../../stores/useSettingsStore';
 import { useHorizon } from '../store';
 import { useLayer } from './SceneContext';
@@ -24,12 +26,15 @@ const LIGHT: [ThemeMode, string][] = [
 /** The big words and the light choices. They take the colour of the element they are in. */
 export function MenuList({
   downloads,
+  remote,
   theme,
   firstRef,
   onPick,
   onTheme,
 }: {
   downloads: number;
+  /** A phone or computer is connected, or this computer lets phones in. */
+  remote?: boolean;
   theme: ThemeMode;
   firstRef?: RefObject<HTMLButtonElement | null>;
   onPick: (id: MenuPick) => void;
@@ -48,6 +53,7 @@ export function MenuList({
         >
           {word.label}
           {word.id === 'library' && downloads > 0 && <span className="hz-menu-count">{downloads}</span>}
+          {word.id === 'remote' && remote && <span className="hz-menu-count">On</span>}
         </button>
       ))}
       <div className="hz-menu-light" style={{ animationDelay: `${WORDS.length * 35}ms` }}>
@@ -73,6 +79,8 @@ export function CloudMenu({ onRemote }: { onRemote: () => void }) {
   const setMenu = useHorizon((s) => s.setMenu);
   const openPage = useHorizon((s) => s.openPage);
   const downloads = useDownloadStore((s) => s.activeCount);
+  const running = useRemoteStore((s) => s.status?.running ?? false);
+  const connected = useRemoteControlStore((s) => s.status === 'connected');
   const theme = useSettingsStore((s) => s.theme);
   const setTheme = useSettingsStore((s) => s.setTheme);
   const first = useRef<HTMLButtonElement>(null);
@@ -102,6 +110,7 @@ export function CloudMenu({ onRemote }: { onRemote: () => void }) {
       <nav ref={topLayer} className="hz-menu" aria-label="Menu">
         <MenuList
           downloads={downloads}
+          remote={running || connected}
           theme={theme}
           firstRef={first}
           onPick={pick}

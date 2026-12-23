@@ -31,6 +31,9 @@ export function TopBar() {
   const queue = usePlayerStore((s) => s.playback.queue);
   const index = usePlayerStore((s) => s.playback.queueIndex);
   const status = usePlayerStore((s) => s.playback.status);
+  const playing = usePlayerStore((s) => Boolean(s.playback.currentTrack));
+  const repeat = usePlayerStore((s) => s.playback.repeatMode);
+  const sleep = usePlayerStore((s) => s.sleepTimer.mode);
   const [tick, setTick] = useState(0);
   const [sheet, setSheet] = useState(false);
 
@@ -43,11 +46,12 @@ export function TopBar() {
     if (view !== 'song') setSheet(false);
   }, [view]);
 
-  const until = useMemo(() => musicUntil(), [queue, index, status, tick]);
+  const until = useMemo(() => musicUntil(), [queue, index, status, playing, repeat, sleep, tick]);
 
   if (searching || view === 'page') return null;
 
-  const empty = queue.length === 0;
+  // A song can be on without a queue.
+  const empty = queue.length === 0 && !playing;
   const repeating = !empty && until === null;
   const back = view !== 'land';
 

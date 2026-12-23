@@ -452,6 +452,23 @@ describe('keys', () => {
     expect(keys('land', focus('[role="slider"]')).press('ArrowRight')).toBe(false);
   });
 
+  it('leaves the player alone while nothing is on', () => {
+    const k = keys('land');
+    k.hands.timeAt = () => 0;
+    expect([k.press(' '), k.press('ArrowRight'), k.press('ArrowLeft', { shiftKey: true })]).toEqual([false, false, false]);
+    expect(k.did()).toEqual([]);
+  });
+
+  it('lets what is open over the picture take Escape first', () => {
+    const k = keys('page');
+    const over = vi.fn((e: Event) => e.preventDefault());
+    window.addEventListener('cueform:back', over);
+    k.press('Escape');
+    window.removeEventListener('cueform:back', over);
+    k.press('Escape');
+    expect([over.mock.calls.length, k.on.back.mock.calls.length]).toEqual([1, 1]);
+  });
+
   it('toggles once while Space is held down, and stops listening', () => {
     const k = keys('land');
     k.press(' ');

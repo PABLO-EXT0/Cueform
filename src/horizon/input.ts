@@ -445,9 +445,12 @@ function usesKey(el: Element, key: string): boolean {
 
 /** Keys that travel, play and seek while nothing else has them. Returns a function that stops listening. */
 export function attachKeys(hands: Hands, on: { search: () => void; back: () => void; enter: () => void }): () => void {
-  const seekBy = (ms: number) => {
-    const end = hands.timeAt(hands.layout.w);
-    hands.events.seek(clamp(playheadMs() + ms, 0, end > 0 ? end : Number.POSITIVE_INFINITY));
+  /** The song's length in ms, 0 when none is on. */
+  const end = () => hands.timeAt(hands.layout.w);
+  const seekBy = (ms: number) => hands.events.seek(clamp(playheadMs() + ms, 0, end()));
+  /** What is open over the picture closes first: a playlist on a page, the selection. */
+  const back = () => {
+    if (window.dispatchEvent(new CustomEvent('cueform:back', { cancelable: true }))) on.back();
   };
 
   const act = (e: KeyboardEvent): (() => void) | null => {
@@ -455,14 +458,15 @@ export function attachKeys(hands: Hands, on: { search: () => void; back: () => v
     const land = view === 'land';
     switch (e.key) {
       case 'Escape':
-        return on.back;
+        return back;
       case '/':
         return on.search;
       case ' ':
-        return events.toggle;
+        return end() > 0 ? events.toggle : null;
     }
     // a page scrolls with the other keys
     if (view === 'page') return null;
+    if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && !(end() > 0)) return null;
     switch (e.key) {
       case 'Enter':
         return land ? on.enter : null;

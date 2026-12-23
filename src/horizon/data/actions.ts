@@ -26,6 +26,13 @@ function withUntil(head: string): string {
 
 const addedWords = (n: number): string => withUntil(n === 1 ? 'Added.' : `Added ${n} songs.`);
 
+/** The player keeps its errors to itself and shows them, so "Added" must not be said over one. */
+const failed = (): boolean => {
+  const { error, playback } = usePlayerStore.getState();
+  // The playing song may have an error of its own, which says nothing about the last request.
+  return error !== null && error !== playback.error;
+};
+
 const songsWord = (n: number): string => `${n} ${n === 1 ? 'song' : 'songs'}`;
 
 function shuffledCopy<T>(items: T[]): T[] {
@@ -100,7 +107,7 @@ export async function playEntry(entry: PlaceEntry, place: Place): Promise<void> 
       const track = entry.item.track;
       const { playback, togglePlayPause, play } = usePlayerStore.getState();
       if (sameTrack(playback.currentTrack, track)) {
-        if (playback.status === 'paused') await togglePlayPause();
+        if (playback.status !== 'playing' && playback.status !== 'loading') await togglePlayPause();
         return;
       }
       await play(track, queueFor(entry, place));
@@ -108,6 +115,7 @@ export async function playEntry(entry: PlaceEntry, place: Place): Promise<void> 
     }
     const tracks = await tracksOf(entry.item);
     if (tracks.length > 0) await usePlayerStore.getState().play(tracks[0], tracks);
+    else say('No songs to play there');
   } catch {
     say('Could not play that');
   }
@@ -122,10 +130,12 @@ export async function toggleRoute(entry: PlaceEntry): Promise<void> {
       const at = lastWaitingAt(player.playback, track);
       if (at >= 0) {
         await player.removeFromQueue(at);
+        if (failed()) return;
         say(`Took ${track.title} off the route`);
         return;
       }
       await player.enqueue(track);
+      if (failed()) return;
       say(addedWords(1));
       return;
     }
@@ -144,7 +154,10 @@ export async function toggleRoute(entry: PlaceEntry): Promise<void> {
 export async function playPlace(place: Place, shuffle: boolean): Promise<void> {
   try {
     const tracks = await songsOf(place);
-    if (tracks.length === 0) return;
+    if (tracks.length === 0) {
+      say('No songs to play there');
+      return;
+    }
     const list = shuffle ? shuffledCopy(tracks) : tracks;
     await usePlayerStore.getState().play(list[0], list);
   } catch {

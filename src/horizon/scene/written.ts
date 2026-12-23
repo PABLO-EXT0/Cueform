@@ -26,7 +26,7 @@ export function writeOver(layers: Layers, P: Paint, input: SceneInput, ground: G
   layers.style('mini', 'color', ink);
   const home = (1 - smooth(q * 3)) * free * now.open;
   layers.fade('places', input.searching || input.menu ? 0 : home);
-  writeStand(layers, ground, input.menu ? 0 : home);
+  writeStand(layers, ground, P, input.menu ? 0 : home);
 
   const song = land ? smooth((q - 0.55) / 0.35) * free : 0;
   layers.fade('song', song);
@@ -48,13 +48,18 @@ export function writeOver(layers: Layers, P: Paint, input: SceneInput, ground: G
 }
 
 /** The buttons for the ridge in front; away while travelling. */
-function writeStand(layers: Layers, ground: Ground, home: number): void {
+function writeStand(layers: Layers, ground: Ground, P: Paint, home: number): void {
   const { x, v } = ground.travel;
-  const rest = ground.count ? clamp(1 - Math.abs(x - Math.round(x)) * 3.4) * clamp(1.3 - Math.abs(v) * 0.3) : 0;
+  const rest = ground.count ? clamp(1 - Math.abs(x - Math.round(x)) * 3.4) * clamp(1.3 - Math.abs(v) * 0.3) : 1;
   layers.fade('stand', home * rest);
   layers.style('stand', 'transform', `translateY(${((1 - rest) * 16).toFixed(1)}px)`);
   const front = ground.front && ground.get(ground.front.key);
-  if (!front) return;
+  if (!front) {
+    // Without ridges the stand says why, straight on the sky.
+    layers.style('stand', '--ink', css(P.sky.ink));
+    layers.style('stand', '--face', css(P.sky.c[6]));
+    return;
+  }
   layers.style('stand', '--ink', css(front.colors.ink));
   layers.style('stand', '--face', css(front.colors.face));
 }

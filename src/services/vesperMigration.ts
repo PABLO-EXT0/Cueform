@@ -4,13 +4,13 @@ import { getSetting, isTauriRuntime } from './tauri';
 import { useLibraryStore } from '../stores/useLibraryStore';
 
 /** Legacy Vesper app package id. Cueform only ever queries or launches this one package. */
-export const VESPER_PACKAGE_NAME = 'com.agmusic.app';
+const VESPER_PACKAGE_NAME = 'com.agmusic.app';
 
 /** localStorage flag set once the user taps "Not now" or "Done" on the Android migration card. */
-export const VESPER_MIGRATION_DISMISSED_KEY = 'vesper_migration_dismissed';
+const VESPER_MIGRATION_DISMISSED_KEY = 'vesper_migration_dismissed';
 
 /** localStorage flag set once the desktop "library imported" notice has been shown. */
-export const VESPER_MIGRATION_ACKNOWLEDGED_KEY = 'vesper_migration_acknowledged';
+const VESPER_MIGRATION_ACKNOWLEDGED_KEY = 'vesper_migration_acknowledged';
 
 export interface VesperMigrationStatus {
   supported: boolean;

@@ -54,6 +54,19 @@ export function signFirst(entries: PlaceEntry[], sign: string): PlaceEntry[] {
   return entries.map((entry, i) => ({ ...entry, sign: i === 0 ? sign : '' }));
 }
 
+/** Only the entries that `keep` wants. A group whose first ridge has gone gives its signpost to the next one. */
+export function keepOnly(entries: PlaceEntry[], keep: (entry: PlaceEntry) => boolean): PlaceEntry[] {
+  let sign = '';
+  const kept: PlaceEntry[] = [];
+  for (const entry of entries) {
+    if (entry.sign) sign = entry.sign;
+    if (!keep(entry)) continue;
+    kept.push(entry.sign === sign ? entry : { ...entry, sign });
+    sign = '';
+  }
+  return kept;
+}
+
 const songsText = (n: number): string => `${n} ${n === 1 ? 'song' : 'songs'}`;
 
 export function albumEntry(album: Album, withArtist: boolean): PlaceEntry {

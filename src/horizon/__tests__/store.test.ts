@@ -40,6 +40,7 @@ describe('viewOf', () => {
     expect(viewOf('home', null, true)).toEqual({ view: 'land', page: null });
     expect(viewOf('search', null, true)).toEqual({ view: 'land', page: null });
     expect(viewOf('lyrics', null, true)).toEqual({ view: 'song', page: null });
+    expect(viewOf('lyrics', null, false)).toEqual({ view: 'land', page: null });
     expect(viewOf('queue', null, false)).toEqual({ view: 'route', page: null });
     expect(viewOf('sound', null, false)).toEqual({ view: 'page', page: 'sound' });
   });
@@ -179,11 +180,6 @@ describe('old code', () => {
     expect([tab(), h().searching, h().query]).toEqual(['home', true, 'Halden Row']);
     nav().setActiveTab('search');
     expect([h().searching, h().query]).toEqual([true, '']);
-  });
-
-  it('turns the old player sheet into the song', () => {
-    usePlayerStore.getState().openNowPlaying();
-    expect([usePlayerStore.getState().nowPlayingOpen, tab()]).toEqual([false, 'lyrics']);
   });
 
   it('shows words of the playing song on the page, and of other songs in the drawer', () => {

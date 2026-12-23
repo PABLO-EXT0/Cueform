@@ -29,6 +29,8 @@ interface Rec {
   heardKicks: Float32Array;
   heardSnares: Float32Array;
   used: number;
+  /** The length was measured, so it is not a guess any more. */
+  measured: boolean;
 }
 
 const recs = new Map<string, Rec>();
@@ -134,7 +136,10 @@ function withForesight(heard: Float32Array, beat: number, until: number | null):
 
 function applyData(rec: Rec, data: ScoreData, playingNow: boolean): void {
   const { score } = rec;
-  if (data.durationMs > 0) score.dur = data.durationMs / 1000;
+  if (data.durationMs > 0) {
+    score.dur = data.durationMs / 1000;
+    rec.measured = true;
+  }
   score.beat = beatSeconds(data.beatMs);
   rec.heardKicks = toSeconds(data.kicks);
   rec.heardSnares = toSeconds(data.snares);
@@ -151,17 +156,33 @@ function applyData(rec: Rec, data: ScoreData, playingNow: boolean): void {
   score.version += 1;
 }
 
-function createRec(track: Track): Rec {
+function waveLevel(track: Track, dur: number): Curve {
   const wave = waveOf(track);
+  return curveOf(wave, dur / (wave.length - 1));
+}
+
+/** Some songs come without a length. The player knows it once the song is on. */
+function learnLength(rec: Rec, track: Track): void {
+  if (rec.measured || track.durationMs > 0) return;
+  const { currentTrack, durationMs } = usePlayerStore.getState().playback;
+  if (!(durationMs > 0) || rec.score.dur === durationMs / 1000) return;
+  if (currentTrack?.id !== track.id || currentTrack.pluginId !== track.pluginId) return;
+  rec.score.dur = durationMs / 1000;
+  rec.level = waveLevel(track, rec.score.dur);
+  rec.score.version += 1;
+}
+
+function createRec(track: Track): Rec {
   const dur = lengthOf(track) / 1000;
   const rec: Rec = {
     pluginId: track.pluginId,
     trackId: track.id,
-    level: curveOf(wave, dur / (wave.length - 1)),
+    level: waveLevel(track, dur),
     tune: null,
     heardKicks: EMPTY,
     heardSnares: EMPTY,
     used: 0,
+    measured: false,
     score: {
       dur,
       beat: 0.5,
@@ -212,11 +233,13 @@ export function scoreOf(track: Track): Score {
   const known = recs.get(key);
   if (known) {
     known.used = ++tick;
+    learnLength(known, track);
     return known.score;
   }
   if (recs.size >= CACHE) evict();
   const rec = createRec(track);
   rec.used = ++tick;
+  learnLength(rec, track);
   recs.set(key, rec);
   if (isTauriRuntime()) {
     listenForScores();

@@ -16,7 +16,8 @@ import { usePlayerStore } from '../../stores/usePlayerStore';
 import { usePluginStore } from '../../stores/usePluginStore';
 import { useSettingsStore } from '../../stores/useSettingsStore';
 import { toErrorMessage } from '../../stores/utils';
-import type { Track } from '../../types';
+import { queryClient } from '../../services/queryClient';
+import type { Album, Artist, Track } from '../../types';
 import { trackKey } from '../lands';
 import { type PlaceRef, useHorizon } from '../store';
 import type { Place } from '../types';
@@ -27,6 +28,7 @@ import {
   artistEntries,
   artistEntry,
   feedEntries,
+  keepOnly,
   playlistEntry,
   searchEntries,
   signFirst,
@@ -36,7 +38,6 @@ import {
 import { useHeard } from './heard';
 
 const SEARCH_PAUSE_MS = 250;
-const SEARCH_RECORD_MS = 1500;
 
 const errorOf = (error: unknown): string | undefined => (error ? toErrorMessage(error) : undefined);
 
@@ -51,6 +52,35 @@ function sameTrack(a: Track, b: Track): boolean {
       a.durationMs === b.durationMs &&
       a.artists.join('|') === b.artists.join('|'))
   );
+}
+
+/** Nothing is there yet and it is being asked for, also again after an error. */
+const waiting = (query: { data: unknown; isFetching: boolean }): boolean => query.data === undefined && query.isFetching;
+
+/** What a place reads from the network, by the start of its query key. Empty for what is on the device. */
+function askedFor(ref: PlaceRef): string[][] {
+  switch (ref.kind) {
+    case 'all':
+      return [['homeFeed']];
+    case 'new':
+      return [['homeFeed'], ['userPlaylists']];
+    case 'catalog':
+      return [['playlistTracks', ref.playlist.pluginId, ref.playlist.id]];
+    case 'album':
+      return [['album', ref.pluginId, ref.albumId]];
+    case 'artist':
+      return [['artist', ref.pluginId, ref.artistId]];
+    case 'playlist':
+      return [['userPlaylistTracks', ref.id]];
+    default:
+      return [];
+  }
+}
+
+/** Asks again for what a place shows, or for what is being searched. */
+export async function lookAgain(ref: PlaceRef, searching: boolean): Promise<void> {
+  const keys = searching ? [['searchCatalog']] : askedFor(ref);
+  await Promise.all(keys.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
 }
 
 /** Keeps the old list while it holds the same songs, so the place does not change on every poll. */
@@ -97,7 +127,6 @@ export function usePlace(): Place {
   const likedTracks = useLibraryStore((s) => s.likedTracks);
   const savedAlbums = useLibraryStore((s) => s.savedAlbums);
   const savedArtists = useLibraryStore((s) => s.savedArtists);
-  const recordSearch = useLibraryStore((s) => s.recordSearch);
   const downloads = useDownloadStore((s) => s.downloads);
   const currentTrack = usePlayerStore((s) => s.playback.currentTrack);
   const heard = useHeard();
@@ -119,12 +148,6 @@ export function usePlace(): Place {
     queryFn: () => searchCatalog(plugin, asked, 'all'),
     enabled: canCatalog && searchActive && asked === q,
   });
-  const searchReady = searchActive && asked === q && searchQuery.isSuccess;
-  useEffect(() => {
-    if (!searchReady) return;
-    const timer = setTimeout(() => void recordSearch(q), SEARCH_RECORD_MS);
-    return () => clearTimeout(timer);
-  }, [searchReady, q, recordSearch]);
 
   const kind = ref.kind;
   const feedQuery = useQuery({
@@ -174,7 +197,7 @@ export function usePlace(): Place {
 
   const place = useMemo((): Place => {
     const visible = (tracks: Track[] | undefined) => (tracks ?? []).filter((t) => !hidden(t));
-    const feedLoading = feedQuery.isLoading;
+    const feedLoading = waiting(feedQuery);
     const feedError = errorOf(feedQuery.error);
 
     if (searchActive) {
@@ -183,7 +206,7 @@ export function usePlace(): Place {
         id: 'search',
         title: 'Search',
         entries: searchEntries(q, library, result, hidden),
-        loading: canCatalog && (asked !== q || searchQuery.isLoading),
+        loading: canCatalog && (asked !== q || waiting(searchQuery)),
         error: asked === q ? errorOf(searchQuery.error) : undefined,
         empty: `Nothing called “${q}” was found`,
       };
@@ -199,7 +222,7 @@ export function usePlace(): Place {
           entries: useFeed ? feedEntries(feedQuery.data ?? [], hidden) : library,
           loading: useFeed && feedLoading,
           error: useFeed ? feedError : undefined,
-          empty: 'Nothing here yet. Search for a song to start',
+          empty: activeCatalogPluginId ? 'Nothing here yet. Search for a song to start' : 'Turn on a catalog plugin to find music',
         };
       }
       case 'new':
@@ -210,7 +233,7 @@ export function usePlace(): Place {
             ...signFirst((userPlaylistsQuery.data ?? []).map(playlistEntry), 'Your playlists'),
             ...feedEntries(feedQuery.data ?? [], hidden),
           ]),
-          loading: canCatalog && (feedLoading || userPlaylistsQuery.isLoading),
+          loading: canCatalog && (feedLoading || waiting(userPlaylistsQuery)),
           error: feedError ?? errorOf(userPlaylistsQuery.error),
           empty: 'Turn on a catalog plugin to find new music',
         };
@@ -246,7 +269,7 @@ export function usePlace(): Place {
           id: `playlist:${ref.id}`,
           title: ref.title,
           entries: trackEntries(visible(ownQuery.data)),
-          loading: ownQuery.isLoading,
+          loading: waiting(ownQuery),
           error: errorOf(ownQuery.error),
           empty: 'This playlist has no songs yet',
         };
@@ -255,7 +278,7 @@ export function usePlace(): Place {
           id: `catalog:${ref.playlist.pluginId}:${ref.playlist.id}`,
           title: ref.playlist.title,
           entries: trackEntries(visible(catalogQuery.data)),
-          loading: catalogQuery.isLoading,
+          loading: waiting(catalogQuery),
           error: errorOf(catalogQuery.error),
           empty: 'This playlist has no songs yet',
         };
@@ -265,7 +288,7 @@ export function usePlace(): Place {
           id: `album:${ref.pluginId}:${ref.albumId}`,
           title: data?.album.title ?? ref.album?.title ?? '',
           entries: albumEntries(visible(data?.tracks)),
-          loading: albumQuery.isLoading,
+          loading: waiting(albumQuery),
           error: errorOf(albumQuery.error),
           empty: 'This album has no songs',
         };
@@ -278,7 +301,7 @@ export function usePlace(): Place {
           entries: data
             ? artistEntries({ ...data, topTracks: visible(data.topTracks) })
             : [],
-          loading: artistQuery.isLoading,
+          loading: waiting(artistQuery),
           error: errorOf(artistQuery.error),
           empty: 'This artist has no songs yet',
         };
@@ -289,34 +312,35 @@ export function usePlace(): Place {
     q,
     asked,
     searchQuery.data,
-    searchQuery.isLoading,
+    searchQuery.isFetching,
     searchQuery.error,
     canCatalog,
+    activeCatalogPluginId,
     library,
     hidden,
     ref,
     kind,
     feedQuery.data,
-    feedQuery.isLoading,
+    feedQuery.isFetching,
     feedQuery.error,
     userPlaylistsQuery.data,
-    userPlaylistsQuery.isLoading,
+    userPlaylistsQuery.isFetching,
     userPlaylistsQuery.error,
     likedVisible,
     downloadedVisible,
     savedAlbums,
     savedArtists,
     ownQuery.data,
-    ownQuery.isLoading,
+    ownQuery.isFetching,
     ownQuery.error,
     albumQuery.data,
-    albumQuery.isLoading,
+    albumQuery.isFetching,
     albumQuery.error,
     artistQuery.data,
-    artistQuery.isLoading,
+    artistQuery.isFetching,
     artistQuery.error,
     catalogQuery.data,
-    catalogQuery.isLoading,
+    catalogQuery.isFetching,
     catalogQuery.error,
   ]);
 
@@ -325,9 +349,10 @@ export function usePlace(): Place {
     if (!offline) return place;
     return {
       ...place,
-      entries: place.entries.filter(
-        (e) => e.item.type === 'track' && downloadedKeys.has(trackKey(e.item.track)),
-      ),
+      entries: keepOnly(place.entries, (e) => e.item.type === 'track' && downloadedKeys.has(trackKey(e.item.track))),
+      // What the network says does not matter now.
+      error: undefined,
+      empty: 'You are offline, and nothing here is downloaded',
     };
   }, [place, offline, downloadedKeys]);
 }
@@ -356,6 +381,16 @@ export function usePlaceNames(): { ref: PlaceRef; title: string }[] {
 }
 
 const songsText = (n: number): string => `${n} ${n === 1 ? 'song' : 'songs'}`;
+
+/** The album or artist that is open, also when it was opened by its number only. */
+export function useOpened(): { album?: Album; artist?: Artist } {
+  const ref = useHorizon((s) => s.place);
+  const { albumQuery, artistQuery } = useOpenDetail(ref, false);
+  return {
+    album: ref.kind === 'album' ? (albumQuery.data?.album ?? ref.album) : undefined,
+    artist: ref.kind === 'artist' ? (artistQuery.data?.artist ?? ref.artist) : undefined,
+  };
+}
 
 /** Heading of an album, artist or catalog playlist: "Glass Meridian" and "Halden Row, 2024, 10 songs". */
 export function usePlaceHeading(): { title: string; sub: string } {

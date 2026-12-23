@@ -4,13 +4,13 @@ import { useDownloadStore } from '../../stores/useDownloadStore';
 import { useLibraryStore } from '../../stores/useLibraryStore';
 import { useSettingsStore } from '../../stores/useSettingsStore';
 import { addPlace, playPlace } from '../data/actions';
-import { usePlace } from '../data/usePlace';
+import { lookAgain, useOpened, usePlace } from '../data/usePlace';
 import { useHorizon } from '../store';
 import type { PageName, PlaceRef } from '../store';
 import type { Track } from '../../types';
 import './land.css';
 
-export type SheetActionId = 'play' | 'shuffle' | 'addAll' | 'save' | 'import' | 'download' | 'list';
+export type SheetActionId = 'play' | 'shuffle' | 'addAll' | 'save' | 'import' | 'download' | 'again' | 'list';
 
 export interface SheetAction {
   id: SheetActionId;
@@ -47,6 +47,9 @@ export function sheetActions(ref: PlaceRef, songs: boolean, saved: boolean): She
   if (songs && (ref.kind === 'catalog' || (ref.kind === 'album' && ref.album))) {
     actions.push({ id: 'download', label: 'Download all' });
   }
+  if (ref.kind === 'new' || ref.kind === 'catalog' || ref.kind === 'album' || ref.kind === 'artist') {
+    actions.push({ id: 'again', label: 'Look for changes' });
+  }
   if (listPageOf(ref)) {
     actions.push({ id: 'list', label: 'See as a list' });
   }
@@ -55,7 +58,12 @@ export function sheetActions(ref: PlaceRef, songs: boolean, saved: boolean): She
 
 /** What can be done with a whole place: play, shuffle, add all, save, download, see as a list. */
 export function PlaceSheet({ onClose }: { onClose: () => void }) {
-  const ref = useHorizon((s) => s.place);
+  const open = useHorizon((s) => s.place);
+  const opened = useOpened();
+  // An album or artist opened by its number is known by now.
+  const ref: PlaceRef =
+    open.kind === 'album' ? { ...open, album: opened.album } : open.kind === 'artist' ? { ...open, artist: opened.artist } : open;
+  const say = useHorizon((s) => s.say);
   const openPage = useHorizon((s) => s.openPage);
   const place = usePlace();
   const saved = useLibraryStore((s) => {
@@ -90,7 +98,12 @@ export function PlaceSheet({ onClose }: { onClose: () => void }) {
         if (ref.kind === 'artist' && ref.artist) void useLibraryStore.getState().toggleSaveArtist(ref.artist);
         return;
       case 'import':
-        if (ref.kind === 'catalog') void useLibraryStore.getState().importPlaylist(ref.playlist);
+        if (ref.kind === 'catalog') void useLibraryStore.getState().importPlaylist(ref.playlist).then((kept) => kept && say('Saved to your library'));
+        onClose();
+        return;
+      case 'again':
+        void lookAgain(ref, false);
+        onClose();
         return;
       case 'download': {
         const playlist =
@@ -106,7 +119,11 @@ export function PlaceSheet({ onClose }: { onClose: () => void }) {
                   trackCount: tracks.length,
                 }
               : null;
-        if (playlist) void downloadPlaylist(playlist, tracks, downloadQuality);
+        if (playlist) {
+          void downloadPlaylist(playlist, tracks, downloadQuality);
+          say(`Downloading ${tracks.length} ${tracks.length === 1 ? 'song' : 'songs'}`);
+        }
+        onClose();
         return;
       }
       case 'list': {

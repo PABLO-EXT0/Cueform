@@ -394,15 +394,7 @@ html[data-art-crop="fill"] [data-art-box="1"][data-square] img[data-yt="1"] {
   box-shadow: inset 0 0 0 2px var(--acc);
 }
 
-.v-menu {
-  border-radius: var(--r-row);
-  border: 1px solid var(--line);
-  background-color: var(--canvas);
-  box-shadow: var(--shadow-pop);
-}
-
 /* Flat everywhere: no backdrop blur on any platform. */
-.v-menu,
 .sheet-surface,
 [class*="backdrop-blur"] {
   backdrop-filter: none !important;
@@ -432,9 +424,6 @@ input[type="range"].cueform-range:focus-visible {
 }
 
 /* The page is paper that rises by itself (the scroll container), so its content does not fade in. */
-.screen-in {
-  animation: none;
-}
 
 .sk {
   background: linear-gradient(
@@ -524,9 +513,7 @@ html[data-hidden="1"] .sk {
 }
 
 @media (min-width: 768px) {
-  .np-sheet.np-dock {
-    animation-name: cueform-panel-in;
-  }
+
 }
 
 /* Default: honor the OS setting. "Off" in Appearance opts out of this block. */
@@ -548,8 +535,7 @@ html[data-hidden="1"] .sk {
 
   html:not([data-reduce-motion="off"]) .np-sheet,
   html:not([data-reduce-motion="off"]) .rise,
-  html:not([data-reduce-motion="off"]) .tr-row-enter,
-  html:not([data-reduce-motion="off"]) .screen-in {
+  html:not([data-reduce-motion="off"]) .tr-row-enter {
     animation: none;
   }
 
@@ -576,8 +562,7 @@ html[data-reduce-motion="on"] *::after {
 html[data-reduce-motion="on"] .sk,
 html[data-reduce-motion="on"] .np-sheet,
 html[data-reduce-motion="on"] .rise,
-html[data-reduce-motion="on"] .tr-row-enter,
-html[data-reduce-motion="on"] .screen-in {
+html[data-reduce-motion="on"] .tr-row-enter {
   animation: none;
 }
 
@@ -604,23 +589,6 @@ main h2 {
 }
 
 /* The tape */
-.tape-canvas {
-  touch-action: none;
-  cursor: grab;
-  outline-offset: -3px;
-}
-
-.tape-canvas:active {
-  cursor: grabbing;
-}
-
-.tape-strip.is-target {
-  box-shadow: inset 0 0 0 3px var(--acc);
-}
-
-.tape-strip.is-target .tape-canvas {
-  cursor: copy;
-}
 
 /* Two- and three-way switches: pills, the chosen one in accent */
 .seg {
@@ -657,36 +625,9 @@ main h2 {
 }
 
 /* Top navigation */
-.topnav button {
-  position: relative;
-  height: 44px;
-  padding: 0 12px;
-  font-size: 16px;
-  font-weight: 650;
-  color: var(--ink-2);
-  white-space: nowrap;
-}
-
-.topnav button:hover,
-.topnav [aria-current] {
-  color: var(--ink);
-}
-
-.topnav [aria-current]::after {
-  content: "";
-  position: absolute;
-  bottom: 3px;
-  left: 50%;
-  width: 8px;
-  height: 8px;
-  background: var(--acc);
-  transform: translateX(-50%) rotate(45deg);
-}
 
 @media (max-width: 1120px) {
-  .topnav button {
-    padding: 0 8px;
-  }
+
 }
 
 /* Lyrics: the page takes the song's colours and the words are set large. */
