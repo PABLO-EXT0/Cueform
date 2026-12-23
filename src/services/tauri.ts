@@ -205,9 +205,12 @@ export function togglePlayPause(): Promise<PlaybackState> {
   return tauriInvoke<PlaybackState>('toggle_play_pause');
 }
 
-/** Seeks playback position to `positionMs` milliseconds. */
+/**
+ * Seeks playback position to `positionMs` milliseconds.
+ * The backend only takes whole milliseconds (u64), so the value is rounded and clamped to 0 first.
+ */
 export function seekTo(positionMs: number): Promise<PlaybackState> {
-  return tauriInvoke<PlaybackState>('seek_to', { positionMs });
+  return tauriInvoke<PlaybackState>('seek_to', { positionMs: Math.max(0, Math.round(positionMs)) });
 }
 
 /** Advances playback to the next track in the queue. */

@@ -299,7 +299,17 @@ export function installLocalMock(options: LocalMockOptions = optionsFromUrl(wind
       setCurrent(Math.max(0, (state.queueIndex ?? 0) - 1));
       return state;
     },
-    seek_to: (a) => (state = { ...state, positionMs: Number(a.positionMs) }),
+    seek_to: (a) => {
+      // Mirror the Rust `u64` argument: Tauri rejects fractions and negatives.
+      const ms = a.positionMs;
+      if (typeof ms !== 'number' || !Number.isInteger(ms)) {
+        throw new Error('invalid args `positionMs` for command `seek_to`: invalid type: floating point, expected u64');
+      }
+      if (ms < 0) {
+        throw new Error(`invalid args \`positionMs\` for command \`seek_to\`: invalid value: integer \`${ms}\`, expected u64`);
+      }
+      return (state = { ...state, positionMs: ms });
+    },
     set_volume: (a) => (state = { ...state, volume: Number(a.volume) }),
     set_repeat_mode: (a) => (state = { ...state, repeatMode: a.repeatMode as PlaybackState['repeatMode'] }),
     toggle_shuffle: () => {
