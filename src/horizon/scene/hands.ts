@@ -64,7 +64,10 @@ export function makeHands(scene: Scene): Hands {
       travelOn(clamp(travel.to + by, -0.3, Math.max(-0.3, ground.count - 0.7)));
       wheel = scene.after(WHEEL_REST_MS, () => travelOn(ridgeAt(travel.to, ground.count)));
     },
-    step: (by) => travelOn(ridgeAt(Math.round(travel.to) + by, ground.count)),
+    step: (by) => {
+      ground.travelTo(ridgeAt(Math.round(travel.to) + by, ground.count));
+      travelOn(travel.to);
+    },
     travelTo: (land) => {
       const i = ground.placeOf(land.key);
       if (i !== undefined) travelOn(i);

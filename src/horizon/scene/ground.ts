@@ -6,6 +6,8 @@ import { FAR, aliveWindow, arriveAt, followBy, indexOf, isSearch, isSigned, ridg
 
 /** Ridges further from their new place than this jump there instead of gliding. */
 const JUMP = 20;
+/** Ridges that pass at the end of a long way. */
+const LAST = 6;
 /** Too low to be seen. */
 const DOWN = 0.02;
 
@@ -38,11 +40,12 @@ export class Ground {
     return this.entries[ridgeAt(this.travel.x, this.count)] ?? null;
   }
 
-  /** Glides to a ridge, or stands there at once when it is far away. */
+  /** Glides to a ridge. Only the last part of a long way is seen. */
   travelTo(i: number): void {
     const { travel } = this;
-    if (Math.abs(i - travel.x) > FAR) travel.set(i);
-    else travel.to = i;
+    const way = i - travel.x;
+    if (Math.abs(way) > FAR) travel.x = i - Math.sign(way) * LAST;
+    travel.to = i;
   }
 
   /** `wait` is how long the opening still keeps ridges down. */
@@ -56,7 +59,9 @@ export class Ground {
     this.entries = place.entries;
     this.index = indexOf(place.entries);
     if (arrived) {
-      this.travelTo(arriveAt(place.id, this.index, stageKey));
+      const at = arriveAt(place.id, this.index, stageKey);
+      if (Math.abs(at - travel.x) > FAR) travel.set(at);
+      else travel.to = at;
     } else if (isSearch(place.id)) {
       this.travelTo(0);
     } else {

@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import { playSplash } from './splash/splash';
 import './styles/archivo.css';
 import './styles/nationalpark.css';
 import './styles/index.css';
@@ -14,6 +15,8 @@ const queryClient = new QueryClient({
     },
   },
 });
+
+playSplash();
 
 async function mount() {
   const root = createRoot(document.getElementById('root')!);

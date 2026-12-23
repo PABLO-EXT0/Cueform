@@ -30,7 +30,8 @@ use url::Url;
 use uuid::Uuid;
 
 use crate::audio::controller::{BackendPlaybackSnapshot, OUTPUT_DEVICE_LOST_ERROR};
-use crate::audio::peaks::{compute_peaks, PeakAnalyzer};
+use crate::audio::peaks::{compute_peaks, Measured, PeakAnalyzer};
+use crate::audio::score::{score, Listener};
 use crate::audio::{AudioBackend, AudioOutputDevice, AudioOutputDiagnostics};
 use crate::error::{AppError, AppResult};
 
@@ -189,7 +190,7 @@ pub struct DesktopAudioBackend {
 }
 
 impl DesktopAudioBackend {
-    /// Turns on waveform measuring for every song loaded from now on.
+    /// Turns on measuring the waveform and the drums for every song loaded from now on.
     pub fn set_peak_analyzer(&self, analyzer: Arc<PeakAnalyzer>) {
         let _ = self.peaks.set(analyzer);
     }
@@ -1296,11 +1297,22 @@ fn handle_load(
     Ok(())
 }
 
-/// Peaks of everything `src` still has to play; `None` if decoding failed part way.
-fn measure_source(mut src: SymphoniaSource) -> Option<Vec<u8>> {
-    let peaks = compute_peaks(&mut src)?;
-    let failed = src.stream_error.lock().map_or(true, |e| e.is_some());
-    (!failed).then_some(peaks)
+/// Peaks and score of everything `src` still has to play; `None` if decoding failed part way.
+fn measure_source(mut src: SymphoniaSource) -> Option<Measured> {
+    let mut listener = Listener::default();
+    let peaks = compute_peaks(std::iter::from_fn(|| {
+        let sample = src.next()?;
+        listener.hear(sample, src.sample_rate(), src.channels());
+        Some(sample)
+    }))?;
+    if src.stream_error.lock().map_or(true, |e| e.is_some()) {
+        return None;
+    }
+    let frames = listener.finish();
+    Some(Measured {
+        peaks,
+        score: score(&frames, frames.duration_ms()),
+    })
 }
 
 fn measure_file_peaks(
@@ -3455,15 +3467,24 @@ mod tests {
     }
 
     #[test]
-    fn a_loaded_file_gets_its_waveform_stored() {
+    fn a_loaded_file_gets_its_waveform_and_score_stored() {
         let dir = std::env::temp_dir().join(format!("cueform-peaks-{}", Uuid::new_v4()));
         let store = Arc::new(crate::audio::peaks::PeakStore::new(dir.clone()));
         let (tx, rx) = mpsc::channel();
         let tx = Mutex::new(tx);
         let slot = PeakSlot::default();
-        let _ = slot.set(PeakAnalyzer::new(Arc::clone(&store), move |_, id| {
-            let _ = tx.lock().unwrap().send(id.to_string());
-        }));
+        let scores = Arc::new(crate::audio::score::ScoreStore::new(dir.join("scores")));
+        let _ = slot.set(PeakAnalyzer::new(
+            Arc::clone(&store),
+            Arc::clone(&scores),
+            move |_, id| {
+                let _ = tx.lock().unwrap().send(id.to_string());
+            },
+        ));
+        // Measured by an earlier version, which knew no scores.
+        store
+            .put("local", "song", &[1; crate::audio::peaks::PEAK_COUNT])
+            .unwrap();
         // 16-bit mono PCM: silence, then full scale.
         let data: Vec<u8> = (0..16_000i32)
             .flat_map(|i| {
@@ -3493,6 +3514,9 @@ mod tests {
         assert_eq!(rx.recv_timeout(Duration::from_secs(10)).unwrap(), "song");
         let peaks = store.get("local", "song").unwrap();
         assert_eq!((peaks[0], peaks[239]), (0, 255));
+        let score = scores.get("local", "song").unwrap();
+        assert_eq!((score.duration_ms, score.known), (2_000, 1.0));
+        assert_eq!((score.loud[5], score.loud[15]), (0, 255));
         let _ = fs::remove_file(path);
         let _ = fs::remove_dir_all(dir);
     }

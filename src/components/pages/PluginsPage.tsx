@@ -26,7 +26,7 @@ export function PluginsPage() {
 
   return (
     <div className="tp-page">
-      <h1 className="tp-h1 text-ink">Where your music comes from</h1>
+      <h2 className="tp-h1 text-ink">Where your music comes from</h2>
       <p className="tp-sub">Each song passes along this line. Plugins do the work at every stop.</p>
       {error && (
         <p role="alert" className="mt-3 text-sm text-bad">

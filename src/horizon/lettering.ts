@@ -2,6 +2,20 @@ const FAMILY = "'National Park Variable', 'National Park', system-ui, sans-serif
 
 export const fontOf = (px: number, weight = 750): string => `${weight} ${px.toFixed(1)}px ${FAMILY}`;
 
+const SET = 40;
+
+/**
+ * Writes text `px` tall at x, y of a canvas scaled by `dpr`. The type is always set at one size and then
+ * scaled: a new font size for every frame of a moving title costs more than all the rest of the picture.
+ */
+export function write(g: CanvasRenderingContext2D, dpr: number, text: string, x: number, y: number, px: number, weight?: number): void {
+  const k = (px / SET) * dpr;
+  g.font = fontOf(SET, weight);
+  g.setTransform(k, 0, 0, k, x * dpr, y * dpr);
+  g.fillText(text, 0, 0);
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
 const MAX = 600;
 const widths = new Map<string, number>();
 
@@ -9,8 +23,8 @@ const widths = new Map<string, number>();
 export function titleWidth(g: CanvasRenderingContext2D, text: string): number {
   let w = widths.get(text);
   if (w === undefined) {
-    g.font = fontOf(40);
-    w = g.measureText(text).width / 40;
+    g.font = fontOf(SET);
+    w = g.measureText(text).width / SET;
     if (widths.size >= MAX) widths.clear();
     widths.set(text, w);
   }

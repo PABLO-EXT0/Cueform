@@ -1,10 +1,12 @@
 import { layoutTape, takeUntil } from '../../components/tape/tapeMath';
 import { currentIndexOf } from '../../components/tape/playhead';
+import { queryClient } from '../../services/queryClient';
 import { getAlbum, getArtist, getPlaylistTracks, getUserPlaylistTracks } from '../../services/tauri';
 import { useLibraryStore } from '../../stores/useLibraryStore';
+import { usePluginStore } from '../../stores/usePluginStore';
 import { usePlayerStore } from '../../stores/usePlayerStore';
 import { useSettingsStore } from '../../stores/useSettingsStore';
-import type { PlaybackState, Track } from '../../types';
+import type { FeedSection, PlaybackState, Track } from '../../types';
 import { useHorizon } from '../store';
 import type { LandItem, Place, PlaceEntry } from '../types';
 import { trackKey } from '../lands';
@@ -170,13 +172,15 @@ export async function thirtyMore(): Promise<void> {
     const { playback, enqueueMany } = usePlayerStore.getState();
     const { isTrackHidden, playbackSpeed } = useSettingsStore.getState();
     const { likedTracks, history } = useLibraryStore.getState();
+    const feed = queryClient.getQueryData<FeedSection[]>(['homeFeed', usePluginStore.getState().activeCatalogPluginId]) ?? [];
+    const feedTracks = feed.flatMap((section) => section.tracks);
     const queued = new Set(playback.queue.map(trackKey));
     const waiting = playback.queue.slice(Math.max(0, currentIndexOf(playback)));
     const routeArtists = new Set([...(playback.currentTrack ? [playback.currentTrack] : []), ...waiting].flatMap((t) => t.artists));
 
     const seen = new Set<string>();
     const pool: Track[] = [];
-    for (const t of [...likedTracks, ...history]) {
+    for (const t of [...likedTracks, ...history, ...feedTracks]) {
       const key = trackKey(t);
       if (seen.has(key) || queued.has(key) || isTrackHidden(t)) continue;
       seen.add(key);

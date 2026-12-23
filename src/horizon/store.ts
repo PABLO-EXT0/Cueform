@@ -284,15 +284,13 @@ usePlayerStore.subscribe((s, prev) => {
     s.closeNowPlaying();
     useHorizon.getState().go('song');
   }
-  // "View lyrics" in a song's menu once opened a drawer; the page of words has those of the playing song.
+  // "View lyrics" for the playing song opens the page of words; for any other song the drawer shows them.
   if (s.lyricsOpen && !prev.lyricsOpen) {
-    s.closeLyrics();
     const asked = nav().contextTrack;
     const playing = s.playback.currentTrack;
-    if (playing && (!asked || (asked.id === playing.id && asked.pluginId === playing.pluginId))) {
+    if (playing && asked && asked.id === playing.id && asked.pluginId === playing.pluginId) {
+      s.closeLyrics();
       useHorizon.getState().openPage('words');
-    } else {
-      useHorizon.getState().say('Its words show while it plays');
     }
   }
 });

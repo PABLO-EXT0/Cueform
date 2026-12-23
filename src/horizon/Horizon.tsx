@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from
 import { loadWords } from '../components/tape/tapeData';
 import { ToastHost } from '../components/shared/ToastHost';
 import { syncSystemBars } from '../services/systemBars';
+import { behindSplash } from '../splash/splash';
 import { restoreRemovedLocal } from '../stores/localQueueActions';
 import { useNavigationStore } from '../stores/useNavigationStore';
 import { usePlayerStore } from '../stores/usePlayerStore';
@@ -34,6 +35,8 @@ import { Words } from './ui/Words';
 
 /** How long a closed page stays, so that it can sink. */
 const SINK_MS = 500;
+/** How long a pressed song may take to come on before the song opens anyway. */
+const COME_ON_MS = 1200;
 
 /** The place that an album, artist or playlist opens; null for a song. */
 function placeOf(item: LandItem): PlaceRef | null {
@@ -51,6 +54,32 @@ function placeOf(item: LandItem): PlaceRef | null {
   }
 }
 
+/** Goes into the song once it is the one that is on, not into the one before it. Stays when it could not be played. */
+function enterWhenOn(key: string, played: Promise<void>): void {
+  const isOn = () => {
+    const { currentTrack } = usePlayerStore.getState().playback;
+    return !!currentTrack && trackKey(currentTrack) === key;
+  };
+  const enter = () => useHorizon.getState().go('song');
+  if (isOn()) {
+    enter();
+    return;
+  }
+  const stop = () => {
+    clearTimeout(timer);
+    unsubscribe();
+  };
+  const arrive = () => {
+    stop();
+    enter();
+  };
+  const timer = setTimeout(arrive, COME_ON_MS);
+  const unsubscribe = usePlayerStore.subscribe(() => {
+    if (isOn()) arrive();
+  });
+  void played.finally(stop);
+}
+
 function press(entry: PlaceEntry, place: Place): void {
   const { go, openPlace } = useHorizon.getState();
   const { item } = entry;
@@ -60,8 +89,12 @@ function press(entry: PlaceEntry, place: Place): void {
     return;
   }
   const { playback, togglePlayPause } = usePlayerStore.getState();
-  if (!playback.currentTrack || trackKey(playback.currentTrack) !== trackKey(item.track)) void playEntry(entry, place);
-  else if (playback.status !== 'playing' && playback.status !== 'loading') void togglePlayPause();
+  const key = trackKey(item.track);
+  if (!playback.currentTrack || trackKey(playback.currentTrack) !== key) {
+    enterWhenOn(key, playEntry(entry, place));
+    return;
+  }
+  if (playback.status !== 'playing' && playback.status !== 'loading') void togglePlayPause();
   go('song');
 }
 
@@ -243,7 +276,8 @@ export function Horizon({ onRemote, onDiagnostics }: { onRemote: () => void; onD
 
   // After the effect above, so that the first frame already knows what to show.
   useLayoutEffect(() => {
-    scene?.start();
+    if (!scene) return;
+    return behindSplash(() => scene.start(), () => !latest.current.place.loading);
   }, [scene]);
 
   useEffect(() => {

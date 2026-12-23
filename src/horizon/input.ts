@@ -395,7 +395,9 @@ export function attachPointer(canvas: HTMLCanvasElement, hands: Hands): () => vo
     if (hands.view === 'land') {
       if (!held) hands.roll(by / 190);
     } else if (hands.view === 'route') {
-      hands.scrollRows(by);
+      // a wheel stops at the ends; only a finger pulls beyond them
+      const { scroll, max } = hands.rows;
+      hands.scrollRows(clamp(by, Math.min(0, -scroll), Math.max(0, max - scroll)));
     } else if (hands.view === 'song') {
       // a trackpad sends the same turn in many small parts
       climbed = Math.min(0, climbed + by);

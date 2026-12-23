@@ -2,7 +2,7 @@ import { blend, css } from './color';
 import { cut } from './cut';
 import { paintDisc } from './lands';
 import { rowY } from './layout';
-import { fontOf, isRtl, titleWidth } from './lettering';
+import { fontOf, isRtl, titleWidth, write } from './lettering';
 import { clamp, hash, mix, persp, smooth } from './math';
 import { CELLS, crest } from './terrain';
 import { thing } from './things';
@@ -223,10 +223,11 @@ export function paintLands(P: Paint, S: RidgeScene): void {
     if (f > 0.4) writeRow(P, S.rows, l, on, r, rowR);
 
     if (l.signed && l.entry.sign && f < 0.3 && s > 0.36 && d > -0.6 && q < 0.6) {
-      const x = W * (wide ? 0.5 : 0.6);
       const z = Math.min(1.3, s);
-      const y = base - up(x);
       const w = titleWidth(g, l.entry.sign) * 16 * z + 20 * z;
+      // A long one grows to the right, away from the names.
+      const x = Math.min(W * (wide ? 0.5 : 0.6) + Math.max(0, w - 94 * z) / 2, W - 12 - w / 2);
+      const y = base - up(x);
       g.globalAlpha =
         clamp((s - 0.36) * 7) *
         clamp(1 - q * 1.7) *
@@ -240,9 +241,8 @@ export function paintLands(P: Paint, S: RidgeScene): void {
       g.roundRect(x - w * 0.5, y - 62 * z, w, 27 * z, 4 * z);
       g.fill();
       g.fillStyle = '#fff';
-      g.font = fontOf(16 * z, 700);
       g.textAlign = 'center';
-      g.fillText(l.entry.sign, x, y - 43 * z);
+      write(g, L.dpr, l.entry.sign, x, y - 43 * z, 16 * z, 700);
       g.textAlign = 'left';
       g.globalAlpha = 1;
     }
@@ -275,13 +275,11 @@ function writeName(P: Paint, l: Land, colour: Rgb, stands: number): void {
   g.globalAlpha = alpha;
   g.fillStyle = css(blend(l.colors.ink, colour, clamp(1 - s * 1.7) * 0.35));
   g.textAlign = 'left';
-  g.font = fontOf(size);
-  g.fillText(title.text, pad, y);
+  write(g, L.dpr, title.text, pad, y, size);
   if (size > 22 && entry.by) {
     const by = fitTitle(g, entry.by, wide ? 22 : 18, room);
-    g.font = fontOf(Math.min(wide ? 22 : 18, size * 0.45, room / by.width), 500);
     g.globalAlpha = alpha * clamp((size - 22) / 8) * (d > 0.4 ? clamp((gap - (wide ? 34 : 28)) / 6) : 1);
-    g.fillText(by.text, pad, y + (wide ? 32 : 26) * Math.min(1, s));
+    write(g, L.dpr, by.text, pad, y + (wide ? 32 : 26) * Math.min(1, s), Math.min(wide ? 22 : 18, size * 0.45, room / by.width), 500);
   }
   g.globalAlpha = 1;
 }
@@ -312,16 +310,13 @@ function writeRow(P: Paint, rows: Rows, l: Land, on: boolean, r: number, rowR: n
   g.globalAlpha = alpha;
   g.fillStyle = css(l.colors.ink);
   g.textAlign = 'left';
-  g.font = fontOf(Math.min(size, room / title.width), 750);
-  g.fillText(title.text, x, y);
+  write(g, L.dpr, title.text, x, y, Math.min(size, room / title.width));
   if (high && l.entry.by) {
     const by = fitTitle(g, l.entry.by, 15, room);
-    g.font = fontOf(Math.min(15, room / by.width), 500);
-    g.fillText(by.text, x, y + 19);
+    write(g, L.dpr, by.text, x, y + 19, Math.min(15, room / by.width), 500);
   }
   g.textAlign = 'right';
-  g.font = fontOf(16, 650);
-  g.fillText(when, right + slide, y + (high ? 6 : 0));
+  write(g, L.dpr, when, right + slide, y + (high ? 6 : 0), 16, 650);
   g.textAlign = 'left';
   if (!on) {
     for (let a = 0; a < 3; a += 1) {

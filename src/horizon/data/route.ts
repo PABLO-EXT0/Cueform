@@ -73,6 +73,22 @@ export function useRoute(): QueueEntry[] {
 
 const speedNow = (): number => useSettingsStore.getState().playbackSpeed || 1;
 
+const MINUTE = 60_000;
+const minutes = new Map<number, string>();
+
+/** `clockAt`, written out once per minute of the day: a long route asks for hundreds every second. */
+function clockTime(ms: number, speed: number): string {
+  const now = Date.now();
+  const minute = Math.floor((now + ms / speed) / MINUTE);
+  let text = minutes.get(minute);
+  if (text === undefined) {
+    if (minutes.size >= 3000) minutes.clear();
+    text = clockAt(ms, speed, now);
+    minutes.set(minute, text);
+  }
+  return text;
+}
+
 /** Clock time each of them starts, in the same order: "Now", "3:12 PM", ... */
 export function routeTimes(): string[] {
   const p = usePlayerStore.getState().playback;
@@ -81,7 +97,7 @@ export function routeTimes(): string[] {
   const speed = speedNow();
   const times: string[] = [];
   for (let i = from; i < tracks.length; i += 1) {
-    times.push(i === from ? 'Now' : clockAt(layout.starts[i], speed));
+    times.push(i === from ? 'Now' : clockTime(layout.starts[i], speed));
   }
   return times;
 }

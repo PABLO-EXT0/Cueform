@@ -1,8 +1,11 @@
 #[cfg(target_os = "android")]
 pub mod android;
 pub mod controller;
+pub mod listen;
 pub mod peaks;
+pub mod score;
 mod shuffle;
+mod song_files;
 #[cfg(not(target_os = "android"))]
 pub mod desktop;
 pub mod logs;

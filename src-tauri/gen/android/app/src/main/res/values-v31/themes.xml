@@ -1,0 +1,10 @@
+<resources>
+    <!-- Repeats values/themes.xml and sets the launch screen that Android 12 and later show by themselves. -->
+    <style name="Theme.Cueform" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="android:windowBackground">@color/ic_launcher_background</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowSplashScreenBackground">@color/ic_launcher_background</item>
+        <!-- The logo in index.html has the size that this drawing gets here. -->
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+    </style>
+</resources>

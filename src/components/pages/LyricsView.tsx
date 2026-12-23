@@ -231,7 +231,7 @@ export function LyricsView() {
   if (!track) {
     return (
       <div className="lyrics-empty">
-        <h1>Lyrics</h1>
+        <h1 className="sr-only">Lyrics</h1>
         <p>Play a song to see its words here.</p>
         <button type="button" className="v-btn v-btn-primary" onClick={() => setActiveTab('library')}>
           Open library

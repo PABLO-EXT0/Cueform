@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { RemoteControlPanel } from './components/mobile/RemoteControlPanel';
 import { BulkSelectionBar } from './components/shared/BulkSelectionBar';
 import { DiagnosticsModal } from './components/shared/DiagnosticsModal';
+import { LyricsDrawer } from './components/shared/SearchView';
 import { RemoteQuickModal } from './components/shared/RemoteQuickModal';
 import { ToastHost } from './components/shared/ToastHost';
 import { TrackContextMenu } from './components/shared/TrackContextMenu';
@@ -20,6 +21,7 @@ import { isTauriRuntime } from './services/tauri';
 import { useDownloadStore } from './stores/useDownloadStore';
 import { useLibraryStore } from './stores/useLibraryStore';
 import { useNavigationStore } from './stores/useNavigationStore';
+import { useRemoteStore } from './stores/useRemoteStore';
 import { usePlayerStore } from './stores/usePlayerStore';
 import { usePluginStore } from './stores/usePluginStore';
 import { useRemoteControlStore } from './stores/useRemoteControlStore';
@@ -175,6 +177,7 @@ export function App() {
     void fetchPlugins();
     void refreshState();
     void refreshSleepTimer();
+    void useRemoteStore.getState().refresh();
     void loadLibrary();
     void loadDownloads();
     void loadSettings().finally(() => setSettingsLoaded(true));
@@ -295,6 +298,7 @@ export function App() {
 
       <BulkSelectionBar />
       <TrackContextMenu />
+      <LyricsDrawer />
       <VesperMigrationPrompt />
       <DiagnosticsModal open={diagnosticsOpen} onClose={() => setDiagnosticsOpen(false)} />
       <RemoteQuickModal open={remoteModalOpen} onClose={() => setRemoteModalOpen(false)} isAndroid={isAndroid} />

@@ -3,6 +3,7 @@ import { useEffect, useRef, type RefObject } from 'react';
 import { useDownloadStore } from '../../stores/useDownloadStore';
 import { useSettingsStore, type ThemeMode } from '../../stores/useSettingsStore';
 import { useHorizon } from '../store';
+import { useLayer } from './SceneContext';
 
 export type MenuPick = 'library' | 'sound' | 'plugins' | 'settings' | 'remote';
 
@@ -75,6 +76,7 @@ export function CloudMenu({ onRemote }: { onRemote: () => void }) {
   const theme = useSettingsStore((s) => s.theme);
   const setTheme = useSettingsStore((s) => s.setTheme);
   const first = useRef<HTMLButtonElement>(null);
+  const topLayer = useLayer('top');
 
   // Focus goes to the first word, and back to whatever had it (the menu button) when the menu closes.
   useEffect(() => {
@@ -97,7 +99,7 @@ export function CloudMenu({ onRemote }: { onRemote: () => void }) {
   return (
     <>
       <button type="button" className="hz-menu-away" aria-label="Close menu" onClick={() => setMenu(false)} />
-      <nav className="hz-menu" aria-label="Menu">
+      <nav ref={topLayer} className="hz-menu" aria-label="Menu">
         <MenuList
           downloads={downloads}
           theme={theme}

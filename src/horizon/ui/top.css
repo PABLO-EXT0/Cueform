@@ -22,9 +22,8 @@
   pointer-events: auto;
 }
 
-.hz-top button,
-.hz-places button,
-.hz-menu button {
+/* Zero specificity, so that the size and weight of each button's own rule win. */
+:where(.hz-top, .hz-places, .hz-menu) button {
   padding: 0;
   border: 0;
   background: none;
@@ -36,8 +35,9 @@
 .hz-top button:focus-visible,
 .hz-places button:focus-visible,
 .hz-menu button:focus-visible {
-  outline: 2px solid var(--focus, currentColor);
+  outline: 2px solid currentColor;
   outline-offset: 3px;
+  border-radius: 8px;
 }
 
 .hz-until {
@@ -212,7 +212,7 @@
   color: inherit;
 }
 
-.hz-menu-word {
+.hz-menu .hz-menu-word {
   min-height: 52px;
   display: flex;
   align-items: center;
@@ -225,14 +225,14 @@
   animation: hz-menu-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-.hz-menu-count {
+.hz-menu .hz-menu-count {
   font-size: 16px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   opacity: 0.85;
 }
 
-.hz-menu-light {
+.hz-menu .hz-menu-light {
   min-height: 44px;
   display: flex;
   align-items: center;
@@ -240,7 +240,7 @@
   animation: hz-menu-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-.hz-menu-theme {
+.hz-menu .hz-menu-theme {
   min-height: 44px;
   font-size: 17px;
   font-weight: 600;
@@ -248,7 +248,7 @@
   white-space: nowrap;
 }
 
-.hz-menu-theme[aria-pressed='true'] {
+.hz-menu .hz-menu-theme[aria-pressed='true'] {
   opacity: 1;
   font-weight: 800;
   box-shadow: inset 0 -3px 0 currentColor;
@@ -262,7 +262,12 @@
   row-gap: 4px;
 }
 
-.hz-root[data-wide] .hz-menu-light {
+.hz-root[data-wide] .hz-menu .hz-menu-word {
+  min-height: 44px;
+  font-size: 30px;
+}
+
+.hz-root[data-wide] .hz-menu .hz-menu-light {
   width: 100%;
   justify-content: flex-start;
 }

@@ -26,7 +26,9 @@ vi.mock('../data/usePlace', () => ({
   usePlaceHeading: () => ({ title: '', sub: '' }),
 }));
 vi.mock('../../stores/usePlayerStore', () => ({
-  usePlayerStore: (select: (s: unknown) => unknown) => select({ playback: { queue: h.queue, queueIndex: 0, status: 'playing' } }),
+  usePlayerStore: Object.assign((select: (s: unknown) => unknown) => select({ playback: { queue: h.queue, queueIndex: 0, status: 'playing' } }), {
+    subscribe: () => () => {},
+  }),
 }));
 vi.mock('../../stores/useDownloadStore', () => ({ useDownloadStore: (select: (s: unknown) => unknown) => select({ activeCount: 0 }) }));
 vi.mock('../../stores/useSettingsStore', () => ({

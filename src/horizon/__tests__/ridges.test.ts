@@ -27,6 +27,7 @@ function fakeCanvas() {
   const alphas: number[] = [];
   let points: [number, number][] = [];
   let measured = 0;
+  let at = { k: 1, x: 0, y: 0 };
   let alpha = 1;
   const sizeOf = (font: string): number => Number(/([\d.]+)px/.exec(font)?.[1]);
   const g = {
@@ -62,8 +63,11 @@ function fakeCanvas() {
       measured += 1;
       return { width: Array.from(text.replace(/\u200f/g, '')).length * 0.5 * sizeOf(g.font) };
     },
+    setTransform: (k: number, _b: number, _c: number, _d: number, x: number, y: number) => {
+      at = { k: k / L.dpr, x: x / L.dpr, y: y / L.dpr };
+    },
     fillText: (text: string, x: number, y: number) =>
-      texts.push({ text, x, y, size: sizeOf(g.font), alpha, align: g.textAlign }),
+      texts.push({ text, x: at.x + x * at.k, y: at.y + y * at.k, size: sizeOf(g.font) * at.k, alpha, align: g.textAlign }),
   };
   return {
     g: g as unknown as CanvasRenderingContext2D,

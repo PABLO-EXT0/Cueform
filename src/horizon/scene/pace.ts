@@ -26,7 +26,10 @@ export function frameGap(s: PaceState): number | null {
   return s.idle > ASLEEP ? null : 1000 / 20;
 }
 
-const STEPS = [2, 1.5, 1.25, 1, 0.75];
+// Below 1 the names on the land blur, so then the frame rate gives way.
+const STEPS = [2, 1.5, 1.25, 1];
+/** Starting up is slow on any device and says nothing about painting. */
+const WARM_UP_MS = 4000;
 const WINDOW_MS = 2000;
 const TOO_SLOW = 24;
 const STILL_TOO_SLOW = 30;
@@ -38,6 +41,7 @@ export class Governor {
   halved = false;
   private ms = 0;
   private frames = 0;
+  private warm = 0;
 
   constructor(dpr: number) {
     this.dpr = Math.min(STEPS[0], dpr);
@@ -47,6 +51,10 @@ export class Governor {
   feed(ms: number): boolean {
     // A single long stop is something else at work, not slow painting.
     if (ms > 250) return false;
+    if (this.warm < WARM_UP_MS) {
+      this.warm += ms;
+      return false;
+    }
     this.ms += ms;
     this.frames += 1;
     if (this.ms < WINDOW_MS) return false;

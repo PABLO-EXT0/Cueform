@@ -54,6 +54,10 @@
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+
+.hz-page:focus,
+.hz-page:focus-visible {
   outline: none;
 }
 
@@ -92,10 +96,6 @@
   border-radius: 50%;
 }
 
-.hz-mini button:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: -2px;
-}
 
 .hz-mini svg {
   transition: transform 0.25s;
@@ -221,21 +221,14 @@
   opacity: 0.6;
 }
 
-.hz-notice button:focus-visible {
-  outline: 2px solid var(--acc);
-  outline-offset: -3px;
-}
-
-.hz-notice .hz-notice-main:focus-visible {
-  outline-offset: 2px;
-}
 
 /* One line, gone after a moment */
 
 .hz-note {
   position: absolute;
   z-index: 30;
-  top: calc(var(--clouds) + 14px);
+  top: auto;
+  bottom: calc(var(--inset-bottom) + 96px);
   left: 50%;
   width: max-content;
   max-width: calc(100% - 2 * var(--pad));
@@ -259,15 +252,37 @@
   transform: translate(-50%, 0);
 }
 
-.hz-notices ~ .hz-note {
-  margin-top: 66px;
+/* Wide windows: bottom centre, clear of the title on the left and the buttons on the right. */
+.hz-root[data-wide] .hz-note {
+  top: auto;
+  bottom: 28px;
+  max-width: min(240px, 24%);
+}
+
+/* A short window has no room under the land's words: the line goes under the clouds, above the sun. */
+@media (min-width: 768px) and (max-height: 519px) {
+  .hz-root[data-view='land'] .hz-note {
+    top: calc(var(--clouds) + 6px);
+    bottom: auto;
+    max-width: min(300px, 30%);
+  }
+}
+
+/* In the song the line hangs just above the title, on phones and wide windows alike: the deck fills the bottom. */
+.hz-root[data-view='song'] .hz-note {
+  top: var(--song-top);
+  bottom: auto;
+  transform: translate(-50%, calc(-100% - 12px + 14px));
+}
+
+.hz-root[data-view='song'] .hz-note[data-on] {
+  transform: translate(-50%, calc(-100% - 12px));
 }
 
 .hz-root[data-view='route'] .hz-note,
 .hz-root[data-view='page'] .hz-note {
   top: auto;
   bottom: calc(var(--inset-bottom) + 86px);
-  margin-top: 0;
 }
 
 /* Toasts carry an Undo, so they stay clear of the buttons at the bottom. */

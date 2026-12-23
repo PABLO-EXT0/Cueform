@@ -21,6 +21,8 @@ export class Loop {
   private lastFrame = 0;
   private wasFull = false;
   private touched = 0;
+  /** A calm frame that would come before this is put off to the screen's next one. */
+  private due = 0;
 
   constructor(private readonly job: Job) {}
 
@@ -50,6 +52,7 @@ export class Loop {
 
   /** One more frame, as soon as possible. */
   draw(): void {
+    this.due = 0;
     if (!this.running || this.raf || document.hidden) return;
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = null;
@@ -70,6 +73,10 @@ export class Loop {
   }
 
   private readonly tick = (now: number): void => {
+    if (now < this.due) {
+      this.raf = requestAnimationFrame(this.tick);
+      return;
+    }
     this.raf = 0;
     const ms = now - this.lastFrame;
     this.lastFrame = now;
@@ -100,6 +107,7 @@ export class Loop {
     this.timer = setTimeout(() => {
       this.timer = null;
       this.draw();
+      this.due = this.lastFrame + gap - 4;
     }, Math.max(0, gap - spent - 10));
   }
 }

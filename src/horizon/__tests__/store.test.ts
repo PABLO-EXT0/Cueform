@@ -186,11 +186,12 @@ describe('old code', () => {
     expect([usePlayerStore.getState().nowPlayingOpen, tab()]).toEqual([false, 'lyrics']);
   });
 
-  it('shows words only for the playing song', () => {
+  it('shows words of the playing song on the page, and of other songs in the drawer', () => {
     nav().openContextMenu(track('other'));
     usePlayerStore.setState({ lyricsOpen: true });
-    expect([h().list, usePlayerStore.getState().lyricsOpen]).toEqual([null, false]);
-    expect(h().note).not.toBeNull();
+    expect([h().list, usePlayerStore.getState().lyricsOpen]).toEqual([null, true]);
+    expect(h().note).toBeNull();
+    usePlayerStore.setState({ lyricsOpen: false });
     nav().openContextMenu(track('now'));
     usePlayerStore.setState({ lyricsOpen: true });
     expect(h().list).toBe('words');

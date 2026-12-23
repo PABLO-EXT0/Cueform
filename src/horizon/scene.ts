@@ -185,8 +185,13 @@ export class Scene {
       news = true;
     }
     // The playing song first: a new place is entered at its ridge.
+    const front = this.ground.front && this.ground.get(this.ground.front.key);
+    const queued = front ? front.rowIndex >= 0 : false;
     if (now.queue !== old.queue && this.route.setQueue(now.queue, this.ground.lands)) {
+      const { stage } = this;
       this.readStage();
+      // The ridge in front jumps a little when its song is put on the route or taken off.
+      if (front && stage === this.stage && now.view === 'land' && queued !== front.rowIndex >= 0) front.up.v += 5;
       this.second = 0;
       news = true;
     }
@@ -210,6 +215,7 @@ export class Scene {
     const { place } = this.input;
     if (!this.open.on && !place.loading) this.begin();
     if (place.id === old.id && place.entries === old.entries) return;
+    if (old.id && place.id !== old.id) this.drums.kick(0, 0, 0.8);
     const before = this.ground.lands.length;
     this.ground.setPlace(place, this.stage?.land.key ?? null, Math.max(0, OPENING.ridges - this.open.t));
     for (let i = before; i < this.ground.lands.length; i += 1) this.route.seatNew(this.ground.lands[i]);

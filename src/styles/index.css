@@ -414,10 +414,11 @@ html[data-platform="linux"] .tr-row-enter {
   animation: none !important;
 }
 
-/* Keyboard focus: accent ring everywhere on desktop. */
+/* Keyboard focus: a ring in the colour of the text it surrounds. */
 :focus-visible {
-  outline: 2px solid var(--acc);
-  outline-offset: 2px;
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+  border-radius: 8px;
 }
 
 input[type="range"].cueform-range:focus-visible {

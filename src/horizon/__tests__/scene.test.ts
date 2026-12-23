@@ -6,6 +6,7 @@ import { Scene } from '../scene';
 import { Governor, frameGap } from '../scene/pace';
 import type { PaceState } from '../scene/pace';
 import { aliveWindow, arriveAt, followBy, indexOf, isSigned, riseDelay, rowWhile, struck, withMoved } from '../scene/plan';
+import { Route } from '../scene/route';
 import { partAt, sunSpot } from '../scene/sun';
 import type { PlaceEntry, QueueEntry, SceneEvents, SceneInput, Score } from '../types';
 
@@ -122,6 +123,7 @@ describe('frameGap', () => {
 describe('Governor', () => {
   const run = (g: Governor, ms: number, seconds: number) => {
     let changes = 0;
+    for (let t = 0; t < 4000; t += ms) if (g.feed(ms)) changes += 1;
     for (let t = 0; t < seconds * 1000; t += ms) if (g.feed(ms)) changes += 1;
     return changes;
   };
@@ -136,8 +138,8 @@ describe('Governor', () => {
     const g = new Governor(2);
     expect(run(g, 40, 2.1)).toBe(1);
     expect(g.dpr).toBe(1.5);
-    run(g, 40, 6.2);
-    expect(g.dpr).toBe(0.75);
+    run(g, 40, 0.3);
+    expect(g.dpr).toBe(1);
     expect(g.halved).toBe(false);
     run(g, 40, 2.1);
     expect(g.halved).toBe(true);
@@ -366,5 +368,19 @@ describe('Scene', () => {
     scene.set({ place: place([]), view: 'page' });
     run(4);
     expect(run(2)).toBeLessThan(30);
+  });
+});
+
+describe('the rows', () => {
+  it('give way a little past an end, however hard they are pushed', () => {
+    const route = new Route(computeLayout(400, 800, { top: 0, bottom: 0 }, 1));
+    route.setQueue(queueOf(ids(40)), []);
+    route.scrollBy(300);
+    expect(route.rows.scroll).toBe(300);
+    route.scrollBy(-3000);
+    expect(route.rows.scroll).toBeLessThan(0);
+    expect(route.rows.scroll).toBeGreaterThan(-120);
+    route.scrollBy(1e5);
+    expect(route.rows.scroll).toBeLessThan(route.rows.max + 120);
   });
 });

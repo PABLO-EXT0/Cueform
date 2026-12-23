@@ -156,10 +156,6 @@ html[data-reduce-motion='on'] .hz-words p {
   opacity: 0.85;
 }
 
-.hz-route button:focus-visible {
-  outline: 3px solid var(--focus);
-  outline-offset: 3px;
-}
 
 .hz-spin {
   animation: hz-spin 0.9s linear infinite;
@@ -227,7 +223,3 @@ html[data-reduce-motion='on'] .hz-words p {
   opacity: 0.35;
 }
 
-.hz-route-tools button:focus-visible {
-  outline: 3px solid #17181b;
-  outline-offset: 2px;
-}

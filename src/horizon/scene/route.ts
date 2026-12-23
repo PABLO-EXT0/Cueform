@@ -8,6 +8,8 @@ import { rowWhile, sameQueue, withMoved } from './plan';
 /** How long a new order made by hand waits for the player to agree. */
 const TRUST = 1.5;
 const FRICTION = 3.2;
+/** How far rows can be pulled past an end. */
+const GIVE = 110;
 /** Without a push for this long, rows pulled past an end go back. */
 const REST = 0.14;
 
@@ -120,8 +122,12 @@ export class Route {
 
   scrollBy(by: number): void {
     const { scroll, rows } = this;
-    const beyond = (scroll.x <= 0 && by < 0) || (scroll.x >= rows.max && by > 0);
-    scroll.set(scroll.x + (beyond ? by * 0.4 : by));
+    const goal = scroll.x + by;
+    const end = clamp(goal, 0, rows.max);
+    // Past an end the rows give way less and less.
+    const beyond = scroll.x < 0 || scroll.x > rows.max ? Math.abs(scroll.x - end) : 0;
+    if (goal === end || Math.sign(goal - end) !== Math.sign(by)) scroll.set(goal);
+    else scroll.set(clamp(end + Math.sign(by) * beyond + (goal - end - Math.sign(by) * beyond) * 0.4 * (1 - beyond / GIVE), end - GIVE, end + GIVE));
     this.fling = 0;
     this.rest = REST;
     this.measure();

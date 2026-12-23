@@ -1,7 +1,7 @@
-<resources xmlns:tools="http://schemas.android.com/tools">
-    <!-- Base application theme. -->
+<resources>
     <style name="Theme.Cueform" parent="Theme.Material3.DayNight.NoActionBar">
-        <!-- Launch screen colour, the same as the app canvas. -->
-        <item name="android:windowBackground">#ffffff</item>
+        <!-- The splash in index.html starts on the same colour, by day and by night. -->
+        <item name="android:windowBackground">@color/ic_launcher_background</item>
+        <item name="android:windowLightStatusBar">false</item>
     </style>
 </resources>

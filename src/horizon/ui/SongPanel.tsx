@@ -254,16 +254,18 @@ export function SongPanel() {
             <h1 ref={titleRef} dir="auto" className={isRtl(title) ? 'hz-song-title hz-rtl' : 'hz-song-title'}>
               <span ref={titleTextRef}>{title}</span>
             </h1>
-            {failed ? (
-              <p role="status" dir="auto" title={failed} className="hz-song-by hz-song-error">
-                {failed}
-              </p>
-            ) : (
-              <p dir="auto" className="hz-song-by">
-                {by}
-              </p>
-            )}
-            <span ref={clockRef} className="hz-song-clock" />
+            <div className="hz-song-by-row">
+              {failed ? (
+                <p role="status" dir="auto" title={failed} className="hz-song-by hz-song-error">
+                  {failed}
+                </p>
+              ) : (
+                <p dir="auto" className="hz-song-by">
+                  {by}
+                </p>
+              )}
+              <span ref={clockRef} className="hz-song-clock" />
+            </div>
           </div>
           <SongDeck
             wide={wide}

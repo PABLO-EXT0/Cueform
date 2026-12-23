@@ -47,7 +47,9 @@
   opacity: 0.7;
 }
 
+.hz-seek-input:focus,
 .hz-seek-input:focus-visible {
+  outline: none;
   box-shadow: 0 2px 0 currentColor;
 }
 
@@ -101,7 +103,25 @@
   padding: 0;
 }
 
+.hz-root[data-wide] .hz-search {
+  display: flex;
+  align-items: center;
+  gap: 26px;
+}
+
+.hz-root[data-wide] .hz-search[hidden] {
+  display: none;
+}
+
+/* The field and its words share the first line, so that both stay above the clouds. */
+.hz-root[data-wide] .hz-seek {
+  flex: 0 1 420px;
+  min-width: 0;
+}
+
 .hz-root[data-wide] .hz-search-row {
+  flex: 1 1 auto;
+  min-width: 0;
   gap: 26px;
 }
 
