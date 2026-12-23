@@ -42,6 +42,7 @@ import type {
   UpdateCheckResult,
   UserPlaylist,
 } from '../types';
+import type { ScoreData } from '../horizon/types';
 
 /** Returns `true` when running inside a Tauri v2 WebView host. */
 export function isTauriRuntime(): boolean {
@@ -874,4 +875,19 @@ export async function listenTauriEvent<T>(
   }
   const { listen } = await import('@tauri-apps/api/event');
   return listen<T>(event, (e) => handler(e.payload));
+}
+
+/** Drums, loudness and tune of a song, or null while nothing is known about it. */
+export function getScore(pluginId: string, trackId: string): Promise<ScoreData | null> {
+  return tauriInvoke<ScoreData | null>('get_score', { pluginId, trackId });
+}
+
+/** On a phone: what the player has heard of the playing song so far. Null when nothing is new, and on desktop. */
+export function listenAlong(): Promise<{ pluginId: string; trackId: string; score: ScoreData } | null> {
+  return tauriInvoke<{ pluginId: string; trackId: string; score: ScoreData } | null>('listen_along');
+}
+
+/** Songs by when they were last heard, newest first, each once. `at` is in ms since 1970. */
+export function listHeard(limit = 400): Promise<{ track: Track; at: number }[]> {
+  return tauriInvoke<{ track: Track; at: number }[]>('list_heard', { limit });
 }
