@@ -79,7 +79,7 @@ export function doubleTapSeekDelta(x: number, left: number, width: number): numb
   return x - left < width / 2 ? -SEEK_STEP_MS : SEEK_STEP_MS;
 }
 
-export const ART_SWIPE_THRESHOLD = 56;
+const ART_SWIPE_THRESHOLD = 56;
 
 /** `next` for a left swipe, `prev` for a right swipe, else null (too short or mostly vertical). */
 export function classifyArtSwipe(dx: number, dy: number): 'next' | 'prev' | null {
@@ -89,8 +89,8 @@ export function classifyArtSwipe(dx: number, dy: number): 'next' | 'prev' | null
   return dx < 0 ? 'next' : 'prev';
 }
 
-export const DOUBLE_TAP_MS = 300;
-export const DOUBLE_TAP_DIST = 48;
+const DOUBLE_TAP_MS = 300;
+const DOUBLE_TAP_DIST = 48;
 
 export interface TapPoint {
   t: number;
@@ -209,8 +209,8 @@ export function undoInsertIndex(removedIndex: number, queueLengthAfterReAdd: num
   return Math.max(0, Math.min(removedIndex, queueLengthAfterReAdd - 1));
 }
 
-export const ROW_SWIPE_THRESHOLD = 80;
-export const ROW_SWIPE_MAX = 120;
+const ROW_SWIPE_THRESHOLD = 80;
+const ROW_SWIPE_MAX = 120;
 
 /** Horizontal row swipe: left removes, right plays next. */
 export function clampRowSwipe(dx: number): number {
@@ -228,7 +228,7 @@ export function rowSwipeAction(dx: number): 'remove' | 'playNext' | null {
 }
 
 export const LONG_PRESS_MS = 450;
-export const LONG_PRESS_SLOP = 10;
+const LONG_PRESS_SLOP = 10;
 
 /** A press that moves farther than the slop is a scroll/drag, not a long press. */
 export function exceedsLongPressSlop(dx: number, dy: number): boolean {

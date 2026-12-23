@@ -22,14 +22,14 @@ main > div > .lyrics-page {
   top: 0;
   align-self: start;
   min-width: 0;
-  padding: 26px 0;
+  padding: 12px 0 26px;
 }
 
 .lyrics-page .lyrics-cover {
   width: min(100%, 33vh);
   aspect-ratio: 1;
-  border-radius: 4px;
-  box-shadow: 0 18px 40px -16px rgba(0, 0, 0, 0.5);
+  border-radius: var(--r-card);
+  box-shadow: 0 18px 40px -16px rgba(29, 36, 51, 0.45);
 }
 
 .lyrics-title {
@@ -43,7 +43,7 @@ main > div > .lyrics-page {
 .lyrics-page .lyrics-title h2 {
   min-width: 0;
   overflow-wrap: anywhere;
-  font-size: 30px;
+  font-size: 28px;
   line-height: 1.1;
 }
 
@@ -52,9 +52,9 @@ main > div > .lyrics-page {
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 6px;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--r-ctl);
 }
 
 .lyrics-by {
@@ -93,7 +93,6 @@ main > div > .lyrics-page {
   display: block;
   margin-top: 4px;
   font-size: 0.5em;
-  font-stretch: 100%;
   font-weight: 500;
   line-height: 1.3;
 }
@@ -106,8 +105,7 @@ main > div > .lyrics-page {
 .lyrics-plain {
   white-space: pre-wrap;
   padding: 12px 0 0 54px;
-  font-size: clamp(22px, 2.4vw, 32px);
-  font-stretch: 75%;
+  font-size: clamp(21px, 2.2vw, 30px);
   font-weight: 750;
   line-height: 1.3;
 }
@@ -120,10 +118,10 @@ main > div > .lyrics-page {
 .lyrics-retry {
   margin-top: 12px;
   min-height: 44px;
-  border-radius: 6px;
+  border-radius: var(--r-ctl);
   padding: 0 18px;
-  font-size: 15px;
-  font-weight: 600;
+  font-size: 16px;
+  font-weight: 650;
   background: color-mix(in srgb, var(--i) 14%, transparent);
 }
 
@@ -132,16 +130,15 @@ main > div > .lyrics-page {
   flex-direction: column;
   align-items: flex-start;
   gap: 14px;
-  padding: 14px 28px;
+  padding: 12px 28px;
 }
 
 .lyrics-empty .v-btn {
-  min-height: 44px;
-  font-size: 15px;
+  font-size: 16px;
 }
 
 .lyrics-empty h1 {
-  font-size: 58px;
+  font-size: 54px;
   line-height: 1;
 }
 
@@ -153,7 +150,7 @@ main > div > .lyrics-page {
 
   .lyrics-page aside {
     position: static;
-    padding: 16px 0 8px;
+    padding: 12px 0 8px;
   }
 
   .lyrics-page .lyrics-cover {
@@ -189,7 +186,7 @@ main > div > .lyrics-page {
 
   .lyrics-page .words-line {
     grid-template-columns: minmax(0, 1fr);
-    font-size: 30px;
+    font-size: 28px;
   }
 
   .lyrics-page .words-line small {
@@ -207,6 +204,6 @@ main > div > .lyrics-page {
   }
 
   .lyrics-empty h1 {
-    font-size: 42px;
+    font-size: 38px;
   }
 }

@@ -80,7 +80,6 @@ export interface PlayerStoreState {
   lyrics: Lyrics | null;
   lyricsLoading: boolean;
   lyricsOpen: boolean;
-  nowPlayingOpen: boolean;
   sleepTimer: SleepTimerState;
   mediaMode: 'song' | 'video';
   videoInfo: ResolvedVideo | null;
@@ -112,8 +111,6 @@ export interface PlayerStoreState {
   setSleepTimer: (mode: SleepTimerMode) => Promise<void>;
   fetchLyrics: (track: Track, openDrawer?: boolean) => Promise<void>;
   closeLyrics: () => void;
-  openNowPlaying: () => void;
-  closeNowPlaying: () => void;
   setMediaMode: (mode: 'song' | 'video', expand?: boolean) => Promise<void>;
   setVideoExpanded: (open: boolean) => void;
   clearError: () => void;
@@ -262,7 +259,6 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
     lyrics: null,
     lyricsLoading: false,
     lyricsOpen: false,
-    nowPlayingOpen: false,
     sleepTimer: DEFAULT_SLEEP_TIMER,
     mediaMode: 'song',
     videoInfo: null,
@@ -516,10 +512,6 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
     },
 
     closeLyrics: () => set({ lyricsOpen: false }),
-
-    openNowPlaying: () => set({ nowPlayingOpen: true }),
-
-    closeNowPlaying: () => set({ nowPlayingOpen: false }),
 
     setMediaMode: async (mode, expand) => {
       activeVideoRequestId += 1;

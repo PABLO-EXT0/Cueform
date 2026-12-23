@@ -1,9 +1,9 @@
 .tp-page {
-  padding: 8px 16px 28px;
+  padding: 12px 16px 28px;
 }
 
 .tp-h1 {
-  font-size: 42px;
+  font-size: 38px;
   line-height: 1.02;
   overflow-wrap: anywhere;
 }
@@ -14,15 +14,10 @@
   color: var(--ink-2);
 }
 
-/* .v-btn is set in 12px; these screens use the larger control. */
+/* Page buttons use the .v-btn size: 40 px, 44 px on touch. */
 .v-btn.tp-btn {
-  min-height: 44px;
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.v-btn.tp-btn:not(.v-btn-primary) {
-  border-color: transparent;
+  font-size: 16px;
+  font-weight: 650;
 }
 
 .tp-icon {
@@ -42,22 +37,6 @@
 }
 
 /* Covers in a sideways row, bleeding to the page edge */
-.tp-covers {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: 148px;
-  gap: 14px;
-  overflow-x: auto;
-  margin: 0 -16px;
-  padding: 3px 16px;
-  scroll-padding-left: 16px;
-  scroll-snap-type: x proximity;
-  scrollbar-width: none;
-}
-
-.tp-covers::-webkit-scrollbar {
-  display: none;
-}
 
 .tp-grid {
   display: grid;
@@ -78,7 +57,7 @@
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  border-radius: 4px;
+  border-radius: var(--r-card);
   background: var(--soft);
 }
 
@@ -93,26 +72,12 @@
   margin-top: calc(100% - 52px);
   place-items: center;
   border-radius: 50%;
-  background: #fff;
-  color: #0b0b0c;
+  background: var(--canvas);
+  color: var(--ink);
   transition: opacity 0.15s;
 }
 
 /* Quick picks: columns of rows */
-.tp-cols {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(330px, 100%), 1fr));
-  column-gap: 28px;
-}
-
-.tp-row {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 4px;
-  padding: 7px 0;
-  border-top: 1px solid var(--line);
-}
 
 /* Track rows separated by lines, without a box around them */
 .tp-lines > .tr-row,
@@ -143,19 +108,18 @@
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  border-radius: 4px;
-  box-shadow: 0 18px 40px -16px rgba(0, 0, 0, 0.6);
+  border-radius: var(--r-card);
+  box-shadow: 0 18px 40px -16px rgba(29, 36, 51, 0.5);
 }
 
 .tp-head .v-btn.tp-btn:not(.v-btn-primary),
 .tp-head .tp-actions button {
-  min-height: 44px;
   border: 0;
   border-radius: var(--r-ctl);
   background: color-mix(in srgb, var(--i) 14%, transparent);
   padding: 0 16px;
-  font-size: 15px;
-  font-weight: 600;
+  font-size: 16px;
+  font-weight: 650;
   color: var(--i);
 }
 
@@ -174,18 +138,11 @@
 
 @media (min-width: 768px) {
   .tp-page {
-    padding: 14px 28px 28px;
+    padding: 12px 28px 28px;
   }
 
   .tp-h1 {
-    font-size: clamp(42px, 4.4vw, 56px);
-  }
-
-  .tp-covers {
-    grid-auto-columns: clamp(150px, 15.3vw, 214px);
-    margin: 0 -28px;
-    padding: 3px 28px;
-    scroll-padding-left: 28px;
+    font-size: clamp(38px, 4vw, 52px);
   }
 
   .tp-head {
@@ -330,7 +287,8 @@
   min-height: 44px;
   width: 100%;
   padding: 0 12px;
-  font-size: 15px;
+  border-radius: var(--r-row);
+  font-size: 16px;
 }
 
 .tp-dialog {

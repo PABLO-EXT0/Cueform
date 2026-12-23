@@ -1,60 +1,33 @@
-import {
-  AlertCircle,
-  ArrowUpCircle,
-  Info,
-  Loader2,
-  Monitor,
-  Moon,
-  Plug,
-  Settings,
-  Smartphone,
-  Stethoscope,
-  Sun,
-  WifiOff,
-  X,
-} from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { TopNav } from './components/desktop/TopNav';
-import { BottomNav } from './components/mobile/BottomNav';
-import { NowPlayingSheet } from './components/mobile/NowPlayingSheet';
-import { RemoteBanner } from './components/mobile/RemoteBanner';
 import { RemoteControlPanel } from './components/mobile/RemoteControlPanel';
-import { LyricsView } from './components/pages/LyricsView';
-import { PluginsPage } from './components/pages/PluginsPage';
-import { SoundView } from './components/pages/SoundView';
-import { AlbumDetailView } from './components/shared/AlbumDetailView';
-import { ArtistDetailView } from './components/shared/ArtistDetailView';
 import { BulkSelectionBar } from './components/shared/BulkSelectionBar';
 import { DiagnosticsModal } from './components/shared/DiagnosticsModal';
-import { HomeView } from './components/shared/HomeView';
-import { LibraryView } from './components/shared/LibraryView';
-import { PlayerBar } from './components/shared/PlayerBar';
-import { QueueView } from './components/shared/QueueView';
+import { LyricsDrawer } from './components/shared/SearchView';
 import { RemoteQuickModal } from './components/shared/RemoteQuickModal';
-import { LyricsDrawer, SearchView } from './components/shared/SearchView';
-import { SettingsView } from './components/shared/SettingsView';
 import { ToastHost } from './components/shared/ToastHost';
 import { TrackContextMenu } from './components/shared/TrackContextMenu';
 import { VesperMigrationPrompt } from './components/shared/VesperMigrationPrompt';
-import { installTapeDrag } from './components/tape/tapeDrag';
-import { TapeGhost } from './components/tape/TapeStrip';
-import { CueformMark } from './components/shared/CueformMark';
+import { Horizon } from './horizon/Horizon';
+import { useHorizon } from './horizon/store';
+import { Notices } from './horizon/ui/Notices';
 import { usePlatform } from './hooks/usePlatform';
+import { usePlaybackPolling } from './hooks/usePlaybackPolling';
 import { usePlaybackVolumeEvents } from './hooks/usePlaybackVolumeEvents';
 import { useRemoteEvents } from './hooks/useRemoteEvents';
 import { useRemoteNativeBridge } from './hooks/useRemoteNativeBridge';
 import { desktopAudioBridge, initDesktopAudioBridge } from './services/desktopAudio';
+import { syncSystemBars } from './services/systemBars';
 import { isTauriRuntime } from './services/tauri';
 import { useDownloadStore } from './stores/useDownloadStore';
 import { useLibraryStore } from './stores/useLibraryStore';
 import { useNavigationStore } from './stores/useNavigationStore';
+import { useRemoteStore } from './stores/useRemoteStore';
 import { usePlayerStore } from './stores/usePlayerStore';
 import { usePluginStore } from './stores/usePluginStore';
 import { useRemoteControlStore } from './stores/useRemoteControlStore';
 import { useSettingsStore } from './stores/useSettingsStore';
 import { useSyncStore } from './stores/useSyncStore';
 import { useUpdateStore } from './stores/useUpdateStore';
-import { syncSystemBars } from './services/systemBars';
 
 /** Read by index.html before the app loads, so a dark window never flashes white. */
 const THEME_KEY = 'cueform_theme_v1';
@@ -82,51 +55,24 @@ function useSystemDark(): boolean {
   return dark;
 }
 
-/** Keys that must keep their own meaning of Space. The tape has none, so Space still plays there. */
-const SPACE_OWNERS =
-  'button, a[href], input, textarea, select, summary, [contenteditable="true"], [role]:not([role="main"]):not(.tape-canvas)';
-
 declare global {
   interface Window {
     __cueformHandleBack?: () => boolean;
   }
 }
 
-/** Root shell: header, scrolling page, player. */
+/** Root shell: starts everything, then shows the landscape, or the remote for a paired desktop. */
 export function App() {
-  const { isMobileLayout, isAndroid, isLinuxDesktop } = usePlatform();
+  const { isAndroid, isLinuxDesktop } = usePlatform();
 
   const activeTab = useNavigationStore((s) => s.activeTab);
-  const detailRoute = useNavigationStore((s) => s.detailRoute);
-  const setActiveTab = useNavigationStore((s) => s.setActiveTab);
-  const closeDetail = useNavigationStore((s) => s.closeDetail);
-
-  const plugins = usePluginStore((s) => s.plugins);
-  const activeCatalogPluginId = usePluginStore((s) => s.activeCatalogPluginId);
-  const pluginError = usePluginStore((s) => s.error);
   const fetchPlugins = usePluginStore((s) => s.fetchPlugins);
-  const clearPluginError = usePluginStore((s) => s.clearError);
-
-  const queueCount = usePlayerStore((s) => s.playback.queue.length);
-  const playerError = usePlayerStore((s) => s.error);
   const refreshState = usePlayerStore((s) => s.refreshState);
   const refreshSleepTimer = usePlayerStore((s) => s.refreshSleepTimer);
-  const clearPlayerError = usePlayerStore((s) => s.clearError);
-
-  const libraryError = useLibraryStore((s) => s.error);
   const loadLibrary = useLibraryStore((s) => s.loadLibrary);
-  const clearLibraryError = useLibraryStore((s) => s.clearError);
-
-  const completedDownloadCount = useDownloadStore((s) => s.completedCount);
-  const downloadError = useDownloadStore((s) => s.error);
   const loadDownloads = useDownloadStore((s) => s.loadDownloads);
-  const clearDownloadError = useDownloadStore((s) => s.clearError);
-
   const offlineMode = useSettingsStore((s) => s.offlineMode);
-  const setOfflineMode = useSettingsStore((s) => s.setOfflineMode);
-  const settingsError = useSettingsStore((s) => s.error);
   const loadSettings = useSettingsStore((s) => s.loadSettings);
-  const clearSettingsError = useSettingsStore((s) => s.clearError);
   const density = useSettingsStore((s) => s.density);
   const artCrop = useSettingsStore((s) => s.artCrop);
   const reduceMotion = useSettingsStore((s) => s.reduceMotion);
@@ -139,11 +85,6 @@ export function App() {
     root.dataset.reduceMotion = reduceMotion;
     root.dataset.platform = isLinuxDesktop ? 'linux' : isAndroid ? 'android' : 'desktop';
   }, [density, artCrop, reduceMotion, isLinuxDesktop, isAndroid]);
-
-  const nowPlayingOpen = usePlayerStore((s) => s.nowPlayingOpen);
-  useEffect(() => {
-    document.documentElement.dataset.npOpen = nowPlayingOpen ? '1' : '0';
-  }, [nowPlayingOpen]);
 
   // Pause infinite CSS animations while the window/tab is hidden or minimized to tray.
   useEffect(() => {
@@ -158,24 +99,13 @@ export function App() {
   }, []);
 
   const syncConfigured = useSyncStore((s) => s.status.configured);
-  const syncError = useSyncStore((s) => s.error);
   const loadSyncStatus = useSyncStore((s) => s.loadStatus);
   const syncNow = useSyncStore((s) => s.syncNow);
-  const clearSyncError = useSyncStore((s) => s.clearError);
-
-  const updateInfo = useUpdateStore((s) => s.updateInfo);
-  const updateInstalling = useUpdateStore((s) => s.installing);
-  const updateDismissed = useUpdateStore((s) => s.dismissed);
-  const updateError = useUpdateStore((s) => s.error);
   const checkForUpdates = useUpdateStore((s) => s.checkForUpdates);
-  const installUpdate = useUpdateStore((s) => s.installUpdate);
-  const dismissUpdateBanner = useUpdateStore((s) => s.dismissBanner);
-  const clearUpdateError = useUpdateStore((s) => s.clearError);
 
   const inTauri = isTauriRuntime();
 
   const theme = useSettingsStore((s) => s.theme);
-  const setTheme = useSettingsStore((s) => s.setTheme);
   const systemDark = useSystemDark();
   const [settingsLoaded, setSettingsLoaded] = useState(!inTauri);
   // Until the settings arrive, stay with what the last run used.
@@ -184,7 +114,6 @@ export function App() {
   useLayoutEffect(() => {
     const root = document.documentElement;
     root.dataset.theme = dark ? 'dark' : 'light';
-    syncSystemBars(dark);
     const canvas = getComputedStyle(root).getPropertyValue('--canvas').trim();
     if (canvas) document.querySelector('meta[name="theme-color"]')?.setAttribute('content', canvas);
   }, [dark]);
@@ -196,33 +125,6 @@ export function App() {
       // Only costs a flash on the next start.
     }
   }, [theme, settingsLoaded, inTauri]);
-  const toggleTheme = () => void setTheme(dark ? 'light' : 'dark');
-
-  // The sheet exists only on phones: widening the window must not leave it open and unseen.
-  useEffect(() => {
-    if (!isMobileLayout) usePlayerStore.getState().closeNowPlaying();
-  }, [isMobileLayout]);
-
-  const rootRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (isMobileLayout || !rootRef.current) return;
-    return installTapeDrag(rootRef.current);
-  }, [isMobileLayout]);
-
-  useEffect(() => {
-    if (isMobileLayout) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.code !== 'Space' || e.repeat || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.target instanceof Element && e.target.closest(SPACE_OWNERS)) return;
-      if (document.querySelector('[aria-modal="true"]')) return;
-      const player = usePlayerStore.getState();
-      if (!player.playback.currentTrack && player.playback.queue.length === 0) return;
-      e.preventDefault();
-      void player.togglePlayPause();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [isMobileLayout]);
 
   const [remoteModalOpen, setRemoteModalOpen] = useState(false);
 
@@ -230,7 +132,6 @@ export function App() {
   const remoteMode = useRemoteControlStore(
     (s) => s.mode === 'remote' && s.activeHostId !== null,
   );
-  const remoteStatus = useRemoteControlStore((s) => s.status);
   const restoreRemote = useRemoteControlStore((s) => s.restore);
   const showRemotePanel = isAndroid && remoteMode && activeTab !== 'settings';
   useEffect(() => {
@@ -238,6 +139,11 @@ export function App() {
       setRemoteModalOpen(false);
     }
   }, [showRemotePanel]);
+  // Everywhere else the bars follow the sky.
+  useLayoutEffect(() => {
+    if (showRemotePanel) syncSystemBars(dark);
+  }, [showRemotePanel, dark]);
+  usePlaybackPolling(!showRemotePanel);
   // True while a restored remote session is being re-established on launch; that restore is not a user switch.
   const restoringRemoteRef = useRef(false);
   useEffect(() => {
@@ -271,6 +177,7 @@ export function App() {
     void fetchPlugins();
     void refreshState();
     void refreshSleepTimer();
+    void useRemoteStore.getState().refresh();
     void loadLibrary();
     void loadDownloads();
     void loadSettings().finally(() => setSettingsLoaded(true));
@@ -345,46 +252,23 @@ export function App() {
         return true;
       }
 
-      const player = usePlayerStore.getState();
-      if (player.nowPlayingOpen) {
-        player.closeNowPlaying();
-        return true;
-      }
-      if (player.lyricsOpen) {
-        player.closeLyrics();
-        return true;
-      }
-
       const navigation = useNavigationStore.getState();
       if (navigation.contextTrack) {
         navigation.closeContextMenu();
         return true;
       }
-      if (navigation.detailRoute) {
-        navigation.closeDetail();
-        return true;
-      }
 
       const remote = useRemoteControlStore.getState();
-      if (
-        navigation.activeTab !== 'settings' &&
-        remote.mode === 'remote' &&
-        remote.activeHostId !== null
-      ) {
-        if (remote.status !== 'connected') {
-          remote.disconnect();
-        } else {
-          remote.setMode('phone');
-        }
-        return true;
+      const onRemote =
+        navigation.activeTab !== 'settings' && remote.mode === 'remote' && remote.activeHostId !== null;
+      // The land is not on screen then, so there is nothing of it to close.
+      if (!onRemote) return useHorizon.getState().back();
+      if (remote.status !== 'connected') {
+        remote.disconnect();
+      } else {
+        remote.setMode('phone');
       }
-
-      if (navigation.activeTab !== 'home') {
-        navigation.setActiveTab('home');
-        return true;
-      }
-
-      return false;
+      return true;
     };
 
     return () => {
@@ -393,271 +277,31 @@ export function App() {
   }, []);
 
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
-
-  const activeError =
-    playerError ??
-    pluginError ??
-    libraryError ??
-    downloadError ??
-    settingsError ??
-    syncError ??
-    updateError;
-
-  function dismissErrors(): void {
-    clearPlayerError();
-    clearPluginError();
-    clearLibraryError();
-    clearDownloadError();
-    clearSettingsError();
-    clearSyncError();
-    clearUpdateError();
-  }
-
-  const enabledCatalogs = plugins.filter(
-    (p) => p.enabled && p.manifest.capabilities.includes('catalog'),
-  );
-  const activeCatalog =
-    enabledCatalogs.find((p) => p.manifest.id === activeCatalogPluginId) ??
-    enabledCatalogs[0];
-
-  const screenKey = detailRoute
-    ? detailRoute.kind === 'album'
-      ? `album:${detailRoute.albumId}`
-      : `artist:${detailRoute.artistId}`
-    : activeTab;
-
-  const mainRef = useRef<HTMLElement>(null);
-  useLayoutEffect(() => {
-    mainRef.current?.scrollTo(0, 0);
-  }, [screenKey]);
-
-  function renderMainContent() {
-    if (detailRoute?.kind === 'album') {
-      return (
-        <AlbumDetailView
-          pluginId={detailRoute.pluginId}
-          albumId={detailRoute.albumId}
-          initialAlbum={detailRoute.initialAlbum}
-          onBack={closeDetail}
-        />
-      );
-    }
-
-    if (detailRoute?.kind === 'artist') {
-      return (
-        <ArtistDetailView
-          pluginId={detailRoute.pluginId}
-          artistId={detailRoute.artistId}
-          initialArtist={detailRoute.initialArtist}
-          onBack={closeDetail}
-        />
-      );
-    }
-
-    switch (activeTab) {
-      case 'home':
-        return <HomeView />;
-      case 'search':
-        return <SearchView />;
-      case 'library':
-        return <LibraryView />;
-      case 'lyrics':
-        return <LyricsView />;
-      case 'sound':
-        return <SoundView />;
-      case 'plugins':
-        return <PluginsPage />;
-      case 'queue':
-        return <QueueView />;
-      case 'settings':
-        return <SettingsView />;
-    }
-  }
-
-  const HeaderButton = 'v-icon-btn relative h-11 w-11 !text-ink';
+  const openDiagnostics = () => setDiagnosticsOpen(true);
 
   return (
-    <div
-      ref={rootRef}
-      className="relative isolate flex h-dvh w-full max-w-full flex-col overflow-hidden bg-canvas pt-safe px-safe text-ink"
-    >
-      {!isMobileLayout && !showRemotePanel && (
-        <TopNav
-          dark={dark}
-          onToggleTheme={toggleTheme}
-          onOpenRemote={() => setRemoteModalOpen(true)}
-          catalogName={activeCatalog?.manifest.name}
-        />
-      )}
-
-      {isMobileLayout && !showRemotePanel && (
-        <header className="flex h-14 shrink-0 items-center justify-between gap-2 pl-4 pr-2">
-          <button
-            type="button"
-            aria-label="Cueform Home"
-            onClick={() => setActiveTab('home')}
-            className="flex h-11 items-center rounded-md"
-          >
-            <CueformMark size={28} />
-          </button>
-          <div className="flex items-center">
-            <button type="button" aria-label="Switch between light and dark" onClick={toggleTheme} className={HeaderButton}>
-              {dark ? <Sun className="h-5 w-5" strokeWidth={1.8} /> : <Moon className="h-5 w-5" strokeWidth={1.8} />}
-            </button>
-            <button type="button" aria-label="Remote" onClick={() => setRemoteModalOpen(true)} className={HeaderButton}>
-              {isAndroid ? <Monitor className="h-5 w-5" strokeWidth={1.8} /> : <Smartphone className="h-5 w-5" strokeWidth={1.8} />}
-              {remoteStatus === 'connected' && (
-                <span aria-hidden="true" className="absolute right-2 top-2 h-2 w-2 rounded-full bg-ok" />
-              )}
-            </button>
-            <button
-              type="button"
-              aria-label="Plugins"
-              aria-current={activeTab === 'plugins' && !detailRoute ? 'page' : undefined}
-              onClick={() => setActiveTab('plugins')}
-              className={`${HeaderButton} aria-[current]:!text-acc`}
-            >
-              <Plug className="h-5 w-5" strokeWidth={1.8} />
-            </button>
-            <button
-              type="button"
-              aria-label="Settings"
-              aria-current={activeTab === 'settings' && !detailRoute ? 'page' : undefined}
-              onClick={() => setActiveTab('settings')}
-              className={`${HeaderButton} aria-[current]:!text-acc`}
-            >
-              <Settings className="h-5 w-5" strokeWidth={1.8} />
-            </button>
-          </div>
-        </header>
-      )}
-
-      {!inTauri && (
-        <div className="flex items-center gap-2 border-b border-line px-4 py-1.5 text-xs text-ink-2 md:px-7">
-          <Info className="h-4 w-4 shrink-0 text-warn" strokeWidth={1.8} />
-          <span className="min-w-0 truncate">
-            Browser preview mode: Tauri native IPC unavailable. Launch via{' '}
-            <code className="rounded bg-soft px-1 py-0.5 font-mono text-ink">npm run tauri:dev:linux</code> for plugins
-            and playback.
-          </span>
-        </div>
-      )}
-
-      {activeError && (
-        <div role="alert" className="flex items-center justify-between gap-3 bg-soft px-4 py-1 text-sm text-ink md:px-7">
-          <span className="flex min-w-0 items-center gap-2">
-            <AlertCircle className="h-4 w-4 shrink-0 text-bad" strokeWidth={2} />
-            <span className="truncate" title={activeError}>{activeError}</span>
-          </span>
-          <div className="flex shrink-0 items-center gap-1.5">
-            {playerError && isTauriRuntime() && (
-              <button type="button" onClick={() => setDiagnosticsOpen(true)} className="v-btn gap-1.5 text-sm">
-                <Stethoscope className="h-4 w-4" strokeWidth={1.8} />
-                <span>Diagnostics</span>
-              </button>
-            )}
-            <button type="button" aria-label="Dismiss error" onClick={dismissErrors} className="v-icon-btn h-9 w-9">
-              <X className="h-4 w-4" strokeWidth={2} />
-            </button>
+    <div className="relative isolate h-dvh w-full max-w-full overflow-hidden bg-canvas text-ink">
+      {showRemotePanel ? (
+        <div className="flex h-full flex-col pt-safe px-safe">
+          <Notices onDiagnostics={openDiagnostics} />
+          {/* Not a stacking context: toasts must be able to rise above full-screen sheets. */}
+          <div className="relative flex min-h-0 flex-1 flex-col">
+            <main className="flex min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain">
+              <RemoteControlPanel />
+            </main>
+            <ToastHost />
           </div>
         </div>
+      ) : (
+        <Horizon onRemote={() => setRemoteModalOpen(true)} onDiagnostics={openDiagnostics} />
       )}
 
-      {/* Not a stacking context: toasts must be able to rise above full-screen sheets. */}
-      <div className="relative flex min-h-0 flex-1 flex-col">
-        <main
-          ref={mainRef}
-          className={`min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain ${
-            showRemotePanel ? 'flex flex-col' : ''
-          }`}
-        >
-          {offlineMode && (
-            <div className="mx-4 mb-3 flex items-center justify-between gap-2 rounded-md bg-soft py-1.5 pl-4 pr-1.5 text-sm text-ink md:mx-7">
-              <span className="flex min-w-0 items-center gap-2">
-                <WifiOff className="h-4 w-4 shrink-0 text-warn" strokeWidth={1.8} />
-                <span className="truncate">Offline-only mode, playing downloaded tracks only</span>
-              </span>
-              <button type="button" onClick={() => void setOfflineMode(false)} className="v-btn v-btn-primary shrink-0 text-sm">
-                Go online
-              </button>
-            </div>
-          )}
-
-          {updateInfo?.available && !updateDismissed && (
-            <div className="mx-4 mb-3 flex items-center justify-between gap-3 rounded-md bg-soft py-1.5 pl-4 pr-1.5 text-sm text-ink md:mx-7">
-              <span className="flex min-w-0 items-center gap-2">
-                <ArrowUpCircle className="h-4 w-4 shrink-0 text-acc" strokeWidth={1.8} />
-                <span className="truncate tabular-nums">
-                  Cueform v{updateInfo.latestVersion ?? 'latest'} available (current v{updateInfo.currentVersion})
-                </span>
-              </span>
-              <div className="flex shrink-0 items-center gap-1.5">
-                <button
-                  type="button"
-                  disabled={updateInstalling}
-                  onClick={() => void installUpdate()}
-                  className="v-btn v-btn-primary gap-1.5 text-sm"
-                >
-                  {updateInstalling && <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.8} />}
-                  <span>{updateInstalling ? 'Updating' : 'Update now'}</span>
-                </button>
-                <button
-                  type="button"
-                  aria-label="Dismiss update banner"
-                  onClick={dismissUpdateBanner}
-                  className="v-icon-btn h-9 w-9"
-                >
-                  <X className="h-4 w-4" strokeWidth={2} />
-                </button>
-              </div>
-            </div>
-          )}
-
-          {isAndroid && (!showRemotePanel || remoteStatus === 'unauthorized') && (
-            <RemoteBanner />
-          )}
-
-          {showRemotePanel ? (
-            <RemoteControlPanel />
-          ) : (
-            <div key={screenKey} className="screen-in min-h-full">
-              {renderMainContent()}
-            </div>
-          )}
-        </main>
-        <ToastHost />
-      </div>
-
-      {!isMobileLayout && !showRemotePanel && <PlayerBar />}
-
-      {isMobileLayout && !showRemotePanel && (
-        <div className="relative z-20 flex shrink-0 flex-col">
-          <PlayerBar />
-          <BottomNav
-            activeTab={activeTab}
-            onSelectTab={setActiveTab}
-            queueCount={queueCount}
-            downloadCount={completedDownloadCount}
-            className="w-full"
-          />
-        </div>
-      )}
-
-      {!nowPlayingOpen && <LyricsDrawer />}
-      {isMobileLayout && !showRemotePanel && <NowPlayingSheet />}
       <BulkSelectionBar />
       <TrackContextMenu />
-      {!isMobileLayout && <TapeGhost />}
+      <LyricsDrawer />
       <VesperMigrationPrompt />
-      <DiagnosticsModal
-        open={diagnosticsOpen}
-        onClose={() => setDiagnosticsOpen(false)}
-      />
-      <RemoteQuickModal
-        open={remoteModalOpen}
-        onClose={() => setRemoteModalOpen(false)}
-        isAndroid={isAndroid}
-      />
+      <DiagnosticsModal open={diagnosticsOpen} onClose={() => setDiagnosticsOpen(false)} />
+      <RemoteQuickModal open={remoteModalOpen} onClose={() => setRemoteModalOpen(false)} isAndroid={isAndroid} />
     </div>
   );
 }

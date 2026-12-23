@@ -31,31 +31,13 @@
   left: 14px;
   min-width: 18px;
   padding: 0 4px;
-  border-radius: 4px;
+  border-radius: var(--r-ctl);
   background: var(--acc);
   color: var(--on-acc);
   font-size: 13px;
   font-weight: 700;
   line-height: 17px;
   text-align: center;
-}
-
-.np-screen {
-  background: var(--canvas);
-  color: var(--ink);
-}
-
-.np-playing {
-  display: flex;
-  min-height: 0;
-  flex: 1;
-  flex-direction: column;
-}
-
-.np-stage {
-  position: relative;
-  min-height: 0;
-  flex: 1;
 }
 
 .np-controls {
@@ -75,7 +57,7 @@
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  border-radius: 6px;
+  border-radius: var(--r-ctl);
 }
 
 .np-btn:disabled {
@@ -109,28 +91,17 @@
   align-items: center;
   justify-content: center;
   gap: 2px;
-  border-radius: 6px;
+  border-radius: var(--r-card);
   color: var(--ink-2);
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 650;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .np-actions button[aria-pressed="true"] {
   color: var(--acc);
-}
-
-.seg.np-views button,
-.seg.np-speeds button {
-  min-height: 44px;
-  min-width: 0;
-  flex: 1;
-  padding: 0 4px;
-  white-space: nowrap;
-}
-
-.seg.np-speeds {
-  display: flex;
 }
 
 .np-range {
@@ -152,9 +123,6 @@
 }
 
 @media (orientation: landscape) and (max-height: 500px) {
-  .np-playing {
-    flex-direction: row;
-  }
 
   .np-controls {
     display: flex;
@@ -170,11 +138,6 @@
     padding: 0;
   }
 
-  .np-screen > .sig-nav button {
-    min-height: 44px;
-    flex-direction: row;
-    gap: 8px;
-  }
 }
 
 .np-switch {

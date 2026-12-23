@@ -305,6 +305,13 @@ pub struct LocalAudioImportEntry {
 
 const TRACK_SELECT_COLS: &str = "t.plugin_id, t.track_id, t.title, t.artists_json, t.album, t.album_id, t.duration_ms, t.isrc, t.artwork_url, t.explicit";
 
+/// A track and when it was last played, in ms since 1970.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct HeardTrack {
+    pub track: Track,
+    pub at: i64,
+}
+
 /// A phone (or other client) paired with the desktop remote control server.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1427,6 +1434,27 @@ impl Database {
             tracks.push(row?);
         }
         Ok(tracks)
+    }
+
+    /// Lists each played track once with the time it was last played, newest first.
+    pub fn list_heard(&self, limit: usize) -> AppResult<Vec<HeardTrack>> {
+        let conn = self.lock_conn()?;
+        let sql = format!(
+            "SELECT {TRACK_SELECT_COLS}, MAX(h.played_at) AS at
+             FROM listening_history h
+             JOIN track_cache t ON t.plugin_id = h.plugin_id AND t.track_id = h.track_id
+             GROUP BY h.plugin_id, h.track_id
+             ORDER BY at DESC, MAX(h.id) DESC
+             LIMIT ?1"
+        );
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt.query_map(params![i64::try_from(limit).unwrap_or(400)], |row| {
+            Ok(HeardTrack {
+                track: parse_track_from_row(row, 0)?,
+                at: row.get::<_, i64>(10)?.saturating_mul(1000),
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
     /// Toggles saved status for `album`, returning the new saved boolean.
@@ -4241,6 +4269,36 @@ mod tests {
         db.clear_downloads().unwrap();
         assert!(db.list_downloads().unwrap().is_empty());
         assert!(db.list_offline_playlists().unwrap().is_empty());
+    }
+
+    #[test]
+    fn list_heard_has_each_track_once_by_its_last_play() {
+        let db = Database::open_in_memory().unwrap();
+        for id in ["t1", "t2", "t3"] {
+            db.add_history_entry(&sample_track(id)).unwrap();
+        }
+        {
+            let conn = db.lock_conn().unwrap();
+            conn.execute("DELETE FROM listening_history", []).unwrap();
+            // t2 and t3 in the same second: the later entry is the newer one. "gone" has no track.
+            for (id, at) in [("t1", 50), ("t3", 90), ("t2", 90), ("t1", 70), ("gone", 99)] {
+                conn.execute(
+                    "INSERT INTO listening_history (plugin_id, track_id, played_at)
+                     VALUES ('ytmusic', ?1, ?2)",
+                    params![id, at],
+                )
+                .unwrap();
+            }
+        }
+        let heard: Vec<(String, i64)> = db
+            .list_heard(10)
+            .unwrap()
+            .into_iter()
+            .map(|h| (h.track.id, h.at))
+            .collect();
+        let expected = [("t2", 90_000), ("t3", 90_000), ("t1", 70_000)];
+        assert_eq!(heard, expected.map(|(id, at)| (id.to_string(), at)));
+        assert_eq!(db.list_heard(1).unwrap()[0].track, sample_track("t2"));
     }
 
     #[test]

@@ -132,6 +132,7 @@ object PlaybackBridgeState {
     val pauseOnMuteEnabled = AtomicBoolean(false)
     val resumeOnBluetoothEnabled = AtomicBoolean(false)
     val preferredAudioDeviceId = AtomicReference<String?>(null)
+    val songEar = SongEar()
 
     @Volatile
     var activePlayer: ExoPlayer? = null
@@ -866,7 +867,7 @@ class PlaybackService : MediaSessionService() {
 
         restoreResumeState()
 
-        val player = ExoPlayer.Builder(this)
+        val player = ExoPlayer.Builder(this, SongEarRenderersFactory(this, PlaybackBridgeState.songEar))
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)

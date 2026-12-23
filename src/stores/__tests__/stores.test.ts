@@ -326,7 +326,6 @@ describe('usePlayerStore', () => {
       lyrics: null,
       lyricsLoading: false,
       lyricsOpen: false,
-      nowPlayingOpen: false,
       sleepTimer: { mode: 'off' },
       mediaMode: 'song',
       videoInfo: null,
@@ -562,16 +561,6 @@ describe('usePlayerStore', () => {
     const state = usePlayerStore.getState();
     expect(state.loading).toBe(false);
     expect(state.error).toBe('No stream resolver enabled');
-  });
-
-  it('toggles nowPlayingOpen via openNowPlaying and closeNowPlaying', () => {
-    expect(usePlayerStore.getState().nowPlayingOpen).toBe(false);
-
-    usePlayerStore.getState().openNowPlaying();
-    expect(usePlayerStore.getState().nowPlayingOpen).toBe(true);
-
-    usePlayerStore.getState().closeNowPlaying();
-    expect(usePlayerStore.getState().nowPlayingOpen).toBe(false);
   });
 
   it('updates playback via refreshState without overwriting unrelated UI errors', async () => {

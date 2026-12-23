@@ -842,7 +842,7 @@ export function SearchView() {
           </section>
         ) : (
           <div className="space-y-8 px-4 pt-5 md:px-7">
-            <h1 className="text-[clamp(42px,4.6vw,60px)] leading-none text-ink">Search</h1>
+            <h1 className="sr-only">Search</h1>
             {searchHistory.length > 0 ? (
               <section>
                 <div className="mb-3 flex items-center justify-between gap-3">

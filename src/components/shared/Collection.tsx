@@ -125,7 +125,7 @@ export function CollectionHeader({
           {artworkUrl ? <Art src={artworkUrl} alt={title} loading="eager" /> : fallback}
         </div>
         <div className="w-full min-w-0 flex-1">
-          <h1 className="tp-h1">{title}</h1>
+          <h1 className="sr-only">{title}</h1>
           <div className="mb-4 mt-2 text-[17px] tabular-nums">{meta}</div>
           <div className="tp-actions flex flex-wrap items-center gap-2">{children}</div>
         </div>

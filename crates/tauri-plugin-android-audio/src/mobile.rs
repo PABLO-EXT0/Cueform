@@ -6,8 +6,8 @@ use tauri::{
 
 use crate::{
     background,
-    DownloadNotificationRequest, ImportLocalFolderRequest, ImportLocalFolderResponse,
-    InstallApkRequest, InstallApkResponse, ListAudioDevicesResponse, LoadTrackRequest,
+    DownloadNotificationRequest, HeardFrames, HeardFramesRequest, ImportLocalFolderRequest,
+    ImportLocalFolderResponse, InstallApkRequest, InstallApkResponse, ListAudioDevicesResponse, LoadTrackRequest,
     AppOpenedResponse, NormalizationRequest, OpenUrlRequest, PackageInstalledResponse,
     PackageNameRequest, PauseOnMuteRequest, PeekPositionRequest, PositionResponse, Result,
     ResumeOnBluetoothRequest, SeekRequest, SetAudioDeviceRequest, SkipSilenceRequest, SpeedRequest,
@@ -146,6 +146,12 @@ impl<R: Runtime> AndroidAudio<R> {
     /// monitor to consume.
     pub fn peek_position(&self) -> Result<PositionResponse> {
         self.call("getPosition", PeekPositionRequest { peek: true })
+    }
+
+    /// Returns how loud the playing song was, for every frame heard after `after`. Android only
+    /// listens while this is called at least every 15 seconds.
+    pub fn heard_frames(&self, after: u64) -> Result<HeardFrames> {
+        self.call("heardFrames", HeardFramesRequest { after })
     }
 
     /// Resolves a media URL using the embedded `yt-dlp` runtime.

@@ -100,7 +100,7 @@ export function SoundView() {
   return (
     <div className="sound-page">
       <div className="sound-head">
-        <h1>Sound</h1>
+        <h1 className="sr-only">Sound</h1>
         {!isAndroid && <Presets />}
       </div>
 
