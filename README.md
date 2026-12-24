@@ -46,3 +46,30 @@ npm run tauri dev          # Run desktop app
 npm test                   # Frontend unit tests
 cargo test --workspace     # Rust workspace tests
 ```
+
+## Uninstall
+
+Windows: Settings > Apps > Installed apps > Cueform > Uninstall.
+
+## Code signing policy
+
+Windows releases are not signed yet. This project is applying to SignPath Foundation. Once accepted: free code
+signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+Author, reviewer and approver: [PABLO-EXT0](https://github.com/PABLO-EXT0)
+
+## Privacy
+
+Cueform has no telemetry and no analytics. It connects to the network for what you use it for:
+
+- YouTube Music (Google) for browsing, search, playback, downloads and, if you sign in, your playlists;
+- LRCLIB for lyrics;
+- GitHub to check for updates when it starts (not in offline mode);
+- SponsorBlock, Discord status and Spotify playlist import, only if you turn them on or connect them;
+- Remote Control on your own Wi-Fi network, only if you turn it on.
+
+Plugins you install can contact other services. Each service has its own privacy policy.
+
+## License
+
+GPL-3.0-only, see [LICENSE](LICENSE).
