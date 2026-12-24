@@ -1,5 +1,6 @@
 [package]
 name = "tauri-plugin-android-audio"
+license = "GPL-3.0-only"
 links = "tauri-plugin-android-audio"
 version.workspace = true
 edition.workspace = true
