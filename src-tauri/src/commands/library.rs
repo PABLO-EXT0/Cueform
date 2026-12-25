@@ -504,8 +504,6 @@ pub async fn import_local_folder(
     #[cfg(not(target_os = "android"))]
     {
         use std::path::PathBuf;
-        use lofty::prelude::{Accessor, AudioFile, TaggedFileExt};
-        use lofty::probe::Probe;
         use tauri::Manager;
         use crate::core::LocalAudioImportEntry;
 
@@ -538,84 +536,8 @@ pub async fn import_local_folder(
             let mut entries = Vec::with_capacity(audio_files.len());
 
             for src_path in audio_files {
-                let meta = std::fs::metadata(&src_path).map_err(|err| {
-                    AppError::Download(format!("failed to read file metadata: {err}"))
-                })?;
-                let file_size = meta.len();
-                let ext = src_path
-                    .extension()
-                    .and_then(|e| e.to_str())
-                    .map(|e| e.to_ascii_lowercase())
-                    .unwrap_or_else(|| "mp3".to_string());
-
                 let rel = src_path.strip_prefix(&root_path).unwrap_or(&src_path);
-                let hash = fnv1a_64(rel.to_string_lossy().as_bytes(), file_size);
-                let track_id = format!("local_{hash:016x}");
-                let dest_path = downloads_dir.join(format!("{track_id}.{ext}"));
-
-                if !dest_path.exists() {
-                    std::fs::copy(&src_path, &dest_path).map_err(|err| {
-                        AppError::Download(format!(
-                            "failed to copy '{}': {err}",
-                            src_path.display()
-                        ))
-                    })?;
-                }
-
-                let fallback_title = src_path
-                    .file_stem()
-                    .and_then(|s| s.to_str())
-                    .filter(|s| !s.trim().is_empty())
-                    .unwrap_or("Unknown Track")
-                    .to_string();
-
-                let mut title = fallback_title;
-                let mut artists = vec!["Unknown Artist".to_string()];
-                let mut album = None;
-                let mut duration_ms: u64 = 0;
-                let mut bitrate: u32 = 192;
-
-                if let Ok(tagged) = Probe::open(&src_path).and_then(|p| p.read()) {
-                    let props = tagged.properties();
-                    let ms = props.duration().as_millis() as u64;
-                    if ms > 0 {
-                        duration_ms = ms;
-                    }
-                    if let Some(kbps) = props.audio_bitrate().filter(|&b| b > 0) {
-                        bitrate = kbps;
-                    }
-                    if let Some(tag) = tagged.primary_tag().or_else(|| tagged.first_tag()) {
-                        if let Some(t) = tag.title().filter(|v| !v.trim().is_empty()) {
-                            title = t.trim().to_string();
-                        }
-                        if let Some(a) = tag.artist().filter(|v| !v.trim().is_empty()) {
-                            artists = vec![a.trim().to_string()];
-                        }
-                        if let Some(al) = tag.album().filter(|v| !v.trim().is_empty()) {
-                            album = Some(al.trim().to_string());
-                        }
-                    }
-                }
-
-                let mime_type = desktop_audio_mime(&ext).to_string();
-                entries.push(LocalAudioImportEntry {
-                    track: agmusic_plugin_api::Track {
-                        id: track_id,
-                        plugin_id: "local".to_string(),
-                        title,
-                        artists,
-                        album,
-                        album_id: None,
-                        duration_ms,
-                        isrc: None,
-                        artwork_url: None,
-                        explicit: None,
-                    },
-                    file_path: dest_path.to_string_lossy().into_owned(),
-                    mime_type,
-                    bitrate,
-                    file_size,
-                });
+                entries.push(local_entry(&src_path, rel, &downloads_dir)?);
             }
 
             Ok(entries)
@@ -652,18 +574,8 @@ fn collect_desktop_audio_files(root: &std::path::Path) -> AppResult<Vec<std::pat
             let path = entry.path();
             if path.is_dir() {
                 stack.push(path);
-            } else if path.is_file() {
-                let ext = path
-                    .extension()
-                    .and_then(|e| e.to_str())
-                    .map(|e| e.to_ascii_lowercase())
-                    .unwrap_or_default();
-                if matches!(
-                    ext.as_str(),
-                    "mp3" | "m4a" | "flac" | "ogg" | "opus" | "wav" | "aac" | "webm"
-                ) {
-                    files.push(path);
-                }
+            } else if path.is_file() && is_audio_file(&path) {
+                files.push(path);
             }
         }
     }
@@ -671,8 +583,104 @@ fn collect_desktop_audio_files(root: &std::path::Path) -> AppResult<Vec<std::pat
     Ok(files)
 }
 
-#[cfg(not(target_os = "android"))]
-fn desktop_audio_mime(ext: &str) -> &'static str {
+pub(crate) fn is_audio_file(path: &std::path::Path) -> bool {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    matches!(
+        ext.as_str(),
+        "mp3" | "m4a" | "flac" | "ogg" | "opus" | "wav" | "aac" | "webm"
+    )
+}
+
+/// Copies one audio file into the library's folder and reads what its tags say. `name_in_source`
+/// (its path below the folder it came from) is what tells it apart from other files.
+pub(crate) fn local_entry(
+    src_path: &std::path::Path,
+    name_in_source: &std::path::Path,
+    downloads_dir: &std::path::Path,
+) -> AppResult<crate::core::LocalAudioImportEntry> {
+    use lofty::prelude::{Accessor, AudioFile, TaggedFileExt};
+    use lofty::probe::Probe;
+
+    std::fs::create_dir_all(downloads_dir).map_err(|err| {
+        AppError::Download(format!("failed to create downloads directory: {err}"))
+    })?;
+    let meta = std::fs::metadata(src_path)
+        .map_err(|err| AppError::Download(format!("failed to read file metadata: {err}")))?;
+    let file_size = meta.len();
+    let ext = src_path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .unwrap_or_else(|| "mp3".to_string());
+
+    let hash = fnv1a_64(name_in_source.to_string_lossy().as_bytes(), file_size);
+    let track_id = format!("local_{hash:016x}");
+    let dest_path = downloads_dir.join(format!("{track_id}.{ext}"));
+
+    if !dest_path.exists() {
+        std::fs::copy(src_path, &dest_path).map_err(|err| {
+            AppError::Download(format!("failed to copy '{}': {err}", src_path.display()))
+        })?;
+    }
+
+    let mut title = src_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("Unknown Track")
+        .to_string();
+    let mut artists = vec!["Unknown Artist".to_string()];
+    let mut album = None;
+    let mut duration_ms: u64 = 0;
+    let mut bitrate: u32 = 192;
+
+    if let Ok(tagged) = Probe::open(src_path).and_then(|p| p.read()) {
+        let props = tagged.properties();
+        let ms = props.duration().as_millis() as u64;
+        if ms > 0 {
+            duration_ms = ms;
+        }
+        if let Some(kbps) = props.audio_bitrate().filter(|&b| b > 0) {
+            bitrate = kbps;
+        }
+        if let Some(tag) = tagged.primary_tag().or_else(|| tagged.first_tag()) {
+            if let Some(t) = tag.title().filter(|v| !v.trim().is_empty()) {
+                title = t.trim().to_string();
+            }
+            if let Some(a) = tag.artist().filter(|v| !v.trim().is_empty()) {
+                artists = vec![a.trim().to_string()];
+            }
+            if let Some(al) = tag.album().filter(|v| !v.trim().is_empty()) {
+                album = Some(al.trim().to_string());
+            }
+        }
+    }
+
+    Ok(crate::core::LocalAudioImportEntry {
+        track: agmusic_plugin_api::Track {
+            id: track_id,
+            plugin_id: "local".to_string(),
+            title,
+            artists,
+            album,
+            album_id: None,
+            duration_ms,
+            isrc: None,
+            artwork_url: None,
+            explicit: None,
+        },
+        file_path: dest_path.to_string_lossy().into_owned(),
+        mime_type: audio_mime(&ext).to_string(),
+        bitrate,
+        file_size,
+    })
+}
+
+fn audio_mime(ext: &str) -> &'static str {
     match ext {
         "m4a" | "aac" => "audio/mp4",
         "flac" => "audio/flac",
@@ -684,7 +692,6 @@ fn desktop_audio_mime(ext: &str) -> &'static str {
     }
 }
 
-#[cfg(not(target_os = "android"))]
 fn fnv1a_64(bytes: &[u8], salt: u64) -> u64 {
     let mut hash: u64 = 0xcbf29ce484222325 ^ salt;
     for &b in bytes {

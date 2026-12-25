@@ -15,6 +15,7 @@ import { usePlaybackPolling } from './hooks/usePlaybackPolling';
 import { usePlaybackVolumeEvents } from './hooks/usePlaybackVolumeEvents';
 import { useRemoteEvents } from './hooks/useRemoteEvents';
 import { useRemoteNativeBridge } from './hooks/useRemoteNativeBridge';
+import { useSharedSongs } from './hooks/useSharedSongs';
 import { desktopAudioBridge, initDesktopAudioBridge } from './services/desktopAudio';
 import { syncSystemBars } from './services/systemBars';
 import { isTauriRuntime } from './services/tauri';
@@ -226,6 +227,7 @@ export function App() {
 
   useRemoteEvents(inTauri && !isAndroid);
   usePlaybackVolumeEvents(inTauri && !isAndroid);
+  useSharedSongs(inTauri);
 
   useEffect(() => {
     if (!inTauri || isAndroid) {
