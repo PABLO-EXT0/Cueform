@@ -8,6 +8,7 @@ pub mod media_controls;
 pub mod plugins;
 #[cfg(not(target_os = "android"))]
 pub mod remote;
+mod shared;
 
 use std::sync::Arc;
 
@@ -156,7 +157,25 @@ pub fn run() {
     let _ = tracing_subscriber::fmt().try_init();
 
     #[allow(unused_mut)]
-    let mut builder = tauri::Builder::default()
+    let mut builder = tauri::Builder::default();
+
+    // First, so that a second start hands its files over and ends before anything else happens.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            use tauri::Emitter;
+            if app
+                .state::<shared::Waiting>()
+                .add(args.into_iter().skip(1), std::path::Path::new(&cwd))
+            {
+                let _ = app.emit("shared-songs", ());
+            }
+            restore_main_window(app);
+        }));
+    }
+
+    builder = builder
+        .manage(shared::Waiting::default())
         .plugin(tauri_plugin_android_audio::init());
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -176,6 +195,15 @@ pub fn run() {
             // Refuse a mismatched feature/config before opening any user data.
             if app.config().identifier != installation::APPLICATION_ID {
                 return Err("Installation identity does not match build mode".into());
+            }
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            {
+                shared::announce();
+                let args = std::env::args_os()
+                    .skip(1)
+                    .filter_map(|arg| arg.into_string().ok());
+                let cwd = std::env::current_dir().unwrap_or_default();
+                app.state::<shared::Waiting>().add(args, &cwd);
             }
             let app_data_dir = app.path().app_data_dir()?;
             // Desktop only: import a Vesper install into cueform.db before the database is opened.
@@ -578,6 +606,7 @@ pub fn run() {
             commands::library::export_playlist_csv,
             commands::library::import_playlist_csv,
             commands::library::import_local_folder,
+            shared::import_shared_songs,
             commands::library::get_listening_stats,
             commands::downloads::download_track,
             commands::downloads::download_playlist,

@@ -521,6 +521,18 @@ export function importLocalFolder(): Promise<ImportLocalFolderResult> {
   return tauriInvoke<ImportLocalFolderResult>('import_local_folder');
 }
 
+export interface SharedImport {
+  added: number;
+  skipped: number;
+  failed: number;
+  playlist: string;
+}
+
+/** Takes in the songs other apps have sent since the last call; null when there are none. */
+export function importSharedSongs(): Promise<SharedImport | null> {
+  return tauriInvoke<SharedImport | null>('import_shared_songs');
+}
+
 // --- App Updates ---
 
 /** Checks GitHub Releases latest.json for a newer build for the active OS/architecture. */

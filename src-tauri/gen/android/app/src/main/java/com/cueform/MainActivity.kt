@@ -2,6 +2,7 @@ package com.cueform
 
 import android.Manifest
 import android.app.Activity
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
@@ -71,6 +72,25 @@ class MainActivity : TauriActivity() {
     webViewRef = WeakReference(webView)
   }
 
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    takeShared(intent)
+  }
+
+  /** Copies the songs another app shared into the inbox, then tells the window to take them in. */
+  private fun takeShared(intent: Intent?) {
+    if (intent == null) return
+    // Reopening from the recent apps list brings the old intent back, without leave to read it.
+    if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+    val uris = SharedSongs.from(intent)
+    if (uris.isEmpty()) return
+    val context = applicationContext
+    Thread {
+      SharedSongs.copy(context, uris)
+      runJs("window.__cueformSharedSongs && window.__cueformSharedSongs()")
+    }.start()
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     // The launch screen is dark: the bar icons start light, and services/systemBars.ts sets them later.
     enableEdgeToEdge(
@@ -78,6 +98,7 @@ class MainActivity : TauriActivity() {
       navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
     )
     super.onCreate(savedInstanceState)
+    if (savedInstanceState == null) takeShared(intent)
 
     if (Build.VERSION.SDK_INT >= 33 &&
       checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
