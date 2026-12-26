@@ -126,6 +126,66 @@
   border-radius: 9999px;
 }
 
+.hz-volume-anchor {
+  position: relative;
+  flex: none;
+}
+
+.hz-volume-pop {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 16px 4px 4px;
+  border: 1px solid color-mix(in srgb, var(--ink) 18%, transparent);
+  border-radius: 9999px;
+  background: var(--face);
+  color: var(--ink);
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.45);
+  pointer-events: auto;
+  transform-origin: calc(100% - 28px) 100%;
+  animation: hz-volume-in 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.25);
+}
+
+.hz-deck .hz-volume-pop .hz-volume {
+  display: block;
+  width: 150px;
+  margin: 0 8px 0 0;
+}
+
+.hz-volume-value {
+  min-width: 3ch;
+  text-align: right;
+  font-size: 14px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes hz-volume-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.85);
+  }
+}
+
+html[data-reduce-motion='on'] .hz-volume-pop {
+  animation: none;
+}
+
+/* The narrowest windows: six buttons still fit side by side. */
+@media (max-width: 420px) {
+  .hz-deck button {
+    width: 50px;
+  }
+
+  .hz-deck .hz-big {
+    width: 68px;
+    height: 68px;
+  }
+}
+
 .hz-song-video {
   position: absolute;
   z-index: 14;
@@ -230,12 +290,8 @@
   width: 96px;
 }
 
-/* Narrower wide windows: the slider goes, the mute button stays, so the title keeps its room. */
+/* Narrower wide windows: the slider moves behind the volume button, so the title keeps its room. */
 @media (max-width: 1000px) {
-  .hz-root[data-wide] .hz-deck .hz-volume {
-    display: none;
-  }
-
   .hz-root[data-wide] .hz-song-title {
     font-size: 34px;
   }

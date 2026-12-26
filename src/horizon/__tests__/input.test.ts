@@ -303,6 +303,8 @@ describe('the song', () => {
     s.send('wheel', 0, 0, 90, { deltaY: -12, deltaMode: 0 });
     expect(s.did()).toEqual([['go', 'land']]);
     s.send('wheel', 0, 0, 400, { deltaY: 190, deltaMode: 0 });
+    expect(s.did().at(-1)).toEqual(['roll', -1]);
+    s.send('wheel', 0, 0, 800, { deltaY: -190, deltaMode: 0 });
     expect(s.did().at(-1)).toEqual(['roll', 1]);
   });
 });

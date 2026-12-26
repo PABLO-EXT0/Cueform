@@ -393,7 +393,8 @@ export function attachPointer(canvas: HTMLCanvasElement, hands: Hands): () => vo
     if (leaving) return;
     const by = wheelPx(e.deltaY, e.deltaMode, hands.layout.h);
     if (hands.view === 'land') {
-      if (!held) hands.roll(by / 190);
+      // the wheel pulls the land towards you: down comes back, up goes further out
+      if (!held) hands.roll(-by / 190);
     } else if (hands.view === 'route') {
       // a wheel stops at the ends; only a finger pulls beyond them
       const { scroll, max } = hands.rows;

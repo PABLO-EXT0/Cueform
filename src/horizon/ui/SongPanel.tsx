@@ -1,5 +1,6 @@
-import { Heart, Loader2, Pause, Play, Repeat, Shuffle, SkipBack, SkipForward, Volume2, VolumeX } from 'lucide-react';
+import { Heart, Loader2, Pause, Play, Repeat, Shuffle, SkipBack, SkipForward } from 'lucide-react';
 import { useLayoutEffect, useRef, useSyncExternalStore } from 'react';
+import { usePlatform } from '../../hooks/usePlatform';
 import { VideoStage } from '../../components/shared/VideoStage';
 import { useLibraryStore } from '../../stores/useLibraryStore';
 import { usePlayerStore } from '../../stores/usePlayerStore';
@@ -10,26 +11,31 @@ import { WIDE_FROM } from '../layout';
 import { isRtl } from '../lettering';
 import { useHorizon, useView } from '../store';
 import { useLayer } from './SceneContext';
+import { VolumeControl } from './VolumeControl';
 import './song.css';
 
 /** The title may shrink to this share of its size before it is cut with an ellipsis. */
 const TITLE_MIN = 0.62;
 
 const WIDE_QUERY = `(min-width: ${WIDE_FROM}px)`;
+/** Below this width the slider has no room beside the title, so the volume button opens it. */
+const SLIDER_QUERY = '(min-width: 1001px)';
 
-const subscribeWide = (onChange: () => void): (() => void) => {
-  const query = window.matchMedia(WIDE_QUERY);
-  query.addEventListener('change', onChange);
-  return () => query.removeEventListener('change', onChange);
-};
+function useMedia(media: string): boolean {
+  return useSyncExternalStore(
+    (onChange) => {
+      const query = window.matchMedia(media);
+      query.addEventListener('change', onChange);
+      return () => query.removeEventListener('change', onChange);
+    },
+    () => window.matchMedia(media).matches,
+    () => false,
+  );
+}
 
 /** Follows the same width as the stylesheet's `data-wide`. */
 export function useWide(): boolean {
-  return useSyncExternalStore(
-    subscribeWide,
-    () => window.matchMedia(WIDE_QUERY).matches,
-    () => false,
-  );
+  return useMedia(WIDE_QUERY);
 }
 
 const REPEAT_LABEL: Record<RepeatMode, string> = {
@@ -59,8 +65,12 @@ export function RouteIcon() {
 }
 
 export interface SongDeckProps {
-  /** Wide windows add shuffle, repeat and the volume. */
+  /** Wide windows add shuffle and repeat. */
   wide: boolean;
+  /** Computers show the volume at every width; a phone has its own volume keys. */
+  withVolume: boolean;
+  /** Room for the volume slider in the row itself. */
+  slider: boolean;
   liked: boolean;
   shuffle: boolean;
   repeat: RepeatMode;
@@ -126,26 +136,7 @@ export function SongDeck(p: SongDeckProps) {
       <button type="button" aria-label="Show the route" onClick={p.onRoute}>
         <RouteIcon />
       </button>
-      {p.wide && (
-        <>
-          <button type="button" aria-label={p.volume === 0 ? 'Unmute' : 'Mute'} onClick={p.onMute}>
-            {p.volume === 0 ? <VolumeX size={24} aria-hidden="true" /> : <Volume2 size={24} aria-hidden="true" />}
-          </button>
-          <input
-            type="range"
-            aria-label="Volume"
-            min={0}
-            max={1}
-            step={0.01}
-            value={p.volume}
-            onChange={(e) => p.onVolume(Number(e.target.value))}
-            className="cueform-range hz-volume"
-            style={{
-              background: `linear-gradient(to right, var(--ink) ${p.volume * 100}%, color-mix(in srgb, var(--ink) 16%, transparent) ${p.volume * 100}%)`,
-            }}
-          />
-        </>
-      )}
+      {p.withVolume && <VolumeControl volume={p.volume} inline={p.slider} onMute={p.onMute} onVolume={p.onVolume} />}
     </div>
   );
 }
@@ -185,6 +176,8 @@ export function SongPanel() {
   const toggleLike = useLibraryStore((s) => s.toggleLike);
   const go = useHorizon((s) => s.go);
   const wide = useWide();
+  const slider = useMedia(SLIDER_QUERY);
+  const { isAndroid } = usePlatform();
   const songRef = useLayer('song');
   const clockRef = useLayer('clock');
 
@@ -269,6 +262,8 @@ export function SongPanel() {
           </div>
           <SongDeck
             wide={wide}
+            withVolume={!isAndroid}
+            slider={slider}
             liked={liked}
             shuffle={shuffle}
             repeat={repeat}
