@@ -14,6 +14,8 @@ const noop = () => {};
 
 const deck = (over: Partial<SongDeckProps> = {}): SongDeckProps => ({
   wide: false,
+  withVolume: false,
+  slider: false,
   liked: false,
   shuffle: false,
   repeat: 'off',
@@ -44,8 +46,15 @@ describe('song deck', () => {
     expect(html).not.toContain('aria-label="Volume"');
   });
 
-  it('adds shuffle, repeat and the volume on a wide window', () => {
-    const html = renderToStaticMarkup(<SongDeck {...deck({ wide: true })} />);
+  it('keeps a volume button on a computer at any width', () => {
+    for (const wide of [false, true]) {
+      const html = renderToStaticMarkup(<SongDeck {...deck({ wide, withVolume: true })} />);
+      expect(html).toContain('aria-label="Volume control"');
+    }
+  });
+
+  it('adds shuffle, repeat and the volume slider on a wide window', () => {
+    const html = renderToStaticMarkup(<SongDeck {...deck({ wide: true, withVolume: true, slider: true })} />);
     expect(html).toContain('aria-label="Shuffle"');
     expect(html).toContain('aria-label="Repeat off"');
     expect(html).toContain('aria-label="Mute"');
