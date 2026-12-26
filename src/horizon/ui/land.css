@@ -130,6 +130,7 @@
   z-index: 15;
   left: var(--pad);
   bottom: calc(var(--inset-bottom) + 24px);
+  max-width: calc(100% - 2 * var(--pad));
   display: flex;
   align-items: center;
   gap: 10px;
@@ -187,13 +188,14 @@
 }
 
 .hz-stand-text {
-  height: 52px;
+  min-width: 0;
+  min-height: 52px;
+  line-height: 1.25;
   display: flex;
   align-items: center;
   gap: 14px;
   font-size: 18px;
   font-weight: 650;
-  white-space: nowrap;
 }
 
 .hz-spin {

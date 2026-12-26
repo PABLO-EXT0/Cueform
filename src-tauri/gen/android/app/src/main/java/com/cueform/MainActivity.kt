@@ -8,6 +8,7 @@ import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
+import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -64,6 +65,11 @@ class MainActivity : TauriActivity() {
 
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
+    // No side bars, edge stretch or pinch zoom, so it behaves like an app.
+    webView.overScrollMode = View.OVER_SCROLL_NEVER
+    webView.isVerticalScrollBarEnabled = false
+    webView.isHorizontalScrollBarEnabled = false
+    webView.settings.setSupportZoom(false)
     sharedWebView = WeakReference(webView)
     webView.addJavascriptInterface(RemoteBridge(applicationContext), "CueformRemoteNative")
     webView.addJavascriptInterface(SystemBarsBridge(this), "CueformSystemBars")
