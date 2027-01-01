@@ -1,11 +1,13 @@
 package com.cueform.audio
 
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.pm.ServiceInfo
 import android.content.IntentFilter
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
@@ -24,6 +26,7 @@ import android.os.Process
 import android.util.Log
 import android.view.KeyEvent
 import androidx.annotation.OptIn
+import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -750,6 +753,7 @@ class PlaybackService : MediaSessionService() {
                 val wasRequestingFocus = requestingFocus
                 requestingFocus = true
                 try {
+                    goForegroundForPlay()
                     if (p.playbackState == Player.STATE_IDLE) {
                         p.seekTo(p.currentPosition.coerceAtLeast(0L))
                         p.prepare()
@@ -765,6 +769,32 @@ class PlaybackService : MediaSessionService() {
                     acquireTransitionWakeLock()
                 }
             }
+        }
+    }
+
+    /**
+     * Android 15 and newer refuse audio focus to an app that is neither on screen nor running a
+     * foreground service, and Media3 only goes foreground once playback has started. So a Play press
+     * after the pause grace ran out was refused until the app was opened. Go foreground first, with
+     * the media notification that is already showing.
+     */
+    @OptIn(UnstableApi::class)
+    private fun goForegroundForPlay() {
+        val shown = getSystemService(NotificationManager::class.java)
+            ?.activeNotifications
+            ?.firstOrNull { it.id == DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID }
+            ?: return
+        runCatching {
+            ContextCompat.startForegroundService(this, Intent(this, PlaybackService::class.java))
+            ServiceCompat.startForeground(
+                this,
+                shown.id,
+                shown.notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+            )
+            inForeground = true
+        }.onFailure { err ->
+            Log.w(TAG, "Could not go foreground for Play: ${err.message}")
         }
     }
 
@@ -785,6 +815,8 @@ class PlaybackService : MediaSessionService() {
         if (attempt >= FOCUS_RETRY_LIMIT) {
             // The last retry was refused too: the player is really paused now, so stop auto-retrying.
             PlaybackBridgeState.userWantsPlay.set(false)
+            // Nothing will play, so let the foreground go after the usual grace.
+            startPauseGrace(p)
             return
         }
         val runnable = Runnable {
